@@ -57,6 +57,33 @@ func validProfileMediaKey(value string) bool {
 	return true
 }
 
+func validProfileSocialLinkValue(value string) bool {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return true
+	}
+	if len(value) > 256 || strings.ContainsAny(value, "\\r\\n") {
+		return false
+	}
+	parsed, err := url.Parse(value)
+	if err != nil {
+		return false
+	}
+	if parsed.Scheme != "" {
+		return validProfileWebsite(value)
+	}
+	if strings.Contains(value, "://") || strings.HasPrefix(value, "//") {
+		return false
+	}
+	for _, r := range value {
+		if !(r >= 'a' && r <= 'z') && !(r >= 'A' && r <= 'Z') &&
+			!(r >= '0' && r <= '9') && r != '@' && r != '.' && r != '_' && r != '-' {
+			return false
+		}
+	}
+	return true
+}
+
 func validProfileSocialLinks(links map[string]string) bool {
 	if len(links) > 7 {
 		return false
@@ -67,11 +94,7 @@ func validProfileSocialLinks(links map[string]string) bool {
 		default:
 			return false
 		}
-		value = strings.TrimSpace(value)
-		if len(value) > 256 || strings.ContainsAny(value, "\r\n") {
-			return false
-		}
-		if value != "" && strings.Contains(value, "://") && !validProfileWebsite(value) {
+		if !validProfileSocialLinkValue(value) {
 			return false
 		}
 	}
