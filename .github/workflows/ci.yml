@@ -706,7 +706,7 @@ jobs:
           assert "pull_request:" in trigger and "needs: validate" in deploy, "pull requests must validate first and deployment must depend on successful validation"
           deploy_job_header = deploy.split("  deploy:", 1)[1].split("    name:", 1)[0]
           assert "confirm_production_deploy" in trigger and "inputs.confirm_production_deploy == true" in deploy_job_header, "manual production deployments must retain explicit confirmation"
-          assert "github.event_name == 'workflow_dispatch' && inputs.confirm_production_deploy == true" in deploy_job_header, "every production deployment must require explicit manual confirmation"
+          assert "github.event_name == 'workflow_dispatch'" in deploy_job_header and "inputs.confirm_production_deploy == true" in deploy_job_header and "needs['diagnose-native-mail-egress'].result == 'success'" in deploy_job_header, "every production deployment must require explicit manual confirmation and successful native mail egress verification"
           assert "github.event_name == 'push'" not in deploy_job_header, "main pushes must never deploy automatically"
           assert "github.event_name == 'pull_request' ||" not in deploy_job_header, "pull requests must never deploy to production"
           assert "github.ref == 'refs/heads/main'" in deploy and "environment: production" in deploy, "production deployment must be restricted to main and the production environment"
