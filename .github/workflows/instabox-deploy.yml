@@ -202,8 +202,8 @@ jobs:
           fi
           output="$(jq -r '.stdout // empty' <<<"$result")"
           printf '%s\n' "$output"
-          if ! jq -e '.reflectors_agree == true and .tcp25.gmail.reachable == true and .tcp25.outlook.reachable == true' <<<"$output" >/dev/null; then
-            echo "::error::InstaBox read-only diagnostic did not confirm public IPv4 agreement and outbound TCP/25 to both Gmail and Outlook MX hosts."
+          if ! jq -e '.reflectors_agree == true and .public_ipv4_global.ipify == true and .public_ipv4_global.amazon == true and .ptr_matches_mail_host == true and .tcp25.gmail.reachable == true and .tcp25.outlook.reachable == true' <<<"$output" >/dev/null; then
+            echo "::error::InstaBox read-only diagnostic requires two matching globally routable IPv4 observations, PTR=mail.testagram.site, and outbound TCP/25 to both Gmail and Outlook MX hosts. Review the JSON above; no machine state was changed."
             exit 1
           fi
           {
