@@ -87,7 +87,7 @@ func validProfileFields(fields map[string]string) bool {
 		label = strings.TrimSpace(label)
 		value = strings.TrimSpace(value)
 		if label == "" || len(label) > 32 || value == "" || len(value) > 120 ||
-			strings.ContainsAny(label+value, "\\r\\n") {
+			strings.ContainsAny(label+value, "\r\n") {
 			return false
 		}
 		for _, r := range label {
