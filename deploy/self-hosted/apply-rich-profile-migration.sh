@@ -14,7 +14,7 @@ migration_file="/docker-entrypoint-initdb.d/065_testagram_rich_profiles.sql"
   echo "Compose and .env files are required." >&2
   exit 1
 }
-for bin in docker pg_restore sha256sum; do
+for bin in docker sha256sum; do
   command -v "$bin" >/dev/null 2>&1 || { echo "$bin is required." >&2; exit 1; }
 done
 
@@ -50,19 +50,36 @@ if [[ "$(schema_ready)" == "t" ]]; then
 fi
 
 mkdir -p "$backup_dir"
+backup_dir="$(cd -- "$backup_dir" && pwd)"
 chmod 700 "$backup_dir"
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 backup="$backup_dir/testagram-pre-rich-profiles-$stamp.dump"
 checksum="$backup.sha256"
+verify_db="testagram_rich_profile_backup_verify_$stamp"
+container_backup="/tmp/testagram-pre-rich-profiles-$stamp.dump"
 
 docker compose --env-file "$env_file" -f "$compose_file" exec -T postgres \
   sh -ec 'pg_dump --format=custom --no-owner --no-acl -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > "$backup"
 test -s "$backup"
-pg_restore --list "$backup" >/dev/null
 sha256sum "$backup" > "$checksum"
 sha256sum -c "$checksum"
 chmod 600 "$backup" "$checksum"
-echo "Verified database backup: $backup"
+
+# Verify the archive by restoring it into a temporary database before changing live schema.
+cleanup_restore_test() {
+  docker compose --env-file "$env_file" -f "$compose_file" exec -T postgres \
+    sh -ec 'dropdb --if-exists -U "$POSTGRES_USER" "$1" || true; rm -f "$2"' sh "$verify_db" "$container_backup" >/dev/null 2>&1 || true
+}
+docker compose --env-file "$env_file" -f "$compose_file" exec -T postgres \
+  sh -ec 'createdb -U "$POSTGRES_USER" "$1"' sh "$verify_db"
+trap cleanup_restore_test EXIT
+cat "$backup" | docker compose --env-file "$env_file" -f "$compose_file" exec -T postgres \
+  sh -ec 'cat > "$1"' sh "$container_backup"
+docker compose --env-file "$env_file" -f "$compose_file" exec -T postgres \
+  sh -ec 'pg_restore --exit-on-error --no-owner --no-acl -U "$POSTGRES_USER" -d "$1" "$2"' sh "$verify_db" "$container_backup"
+cleanup_restore_test
+trap - EXIT
+echo "Verified SHA-256 and completed a full restore test: $backup"
 
 if [[ "${CONFIRM_RICH_PROFILE_MIGRATION:-}" != "APPLY-TESTAGRAM-RICH-PROFILES" ]]; then
   echo "::error::Rich profile schema is incomplete. Backup verified; no migration applied. Re-run the production workflow with confirm_rich_profile_migration=true after reviewing the backup and migration plan."
