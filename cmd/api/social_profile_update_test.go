@@ -31,11 +31,20 @@ func TestValidProfileMediaKey(t *testing.T) {
 }
 
 func TestValidProfileSocialLinks(t *testing.T) {
-	if !validProfileSocialLinks(map[string]string{"instagram": "@testagram", "linkedin": "https://linkedin.com/in/test", "mastodon": "https://mastodon.social/@test", "bluesky": "https://bsky.app/profile/test.bsky.social"}) {
+	if !validProfileSocialLinks(map[string]string{"x": "@testagram", "instagram": "@testagram", "linkedin": "https://linkedin.com/in/test", "mastodon": "@test@mastodon.social", "bluesky": "https://bsky.app/profile/test.bsky.social"}) {
 		t.Fatal("valid social links rejected")
 	}
-	if validProfileSocialLinks(map[string]string{"javascript": "alert(1)"}) {
-		t.Fatal("unknown social link accepted")
+	for _, links := range []map[string]string{
+		{"javascript": "alert(1)"},
+		{"x": "javascript:alert(1)"},
+		{"x": "http://x.com/test"},
+		{"x": "//evil.example/test"},
+		{"x": "https://user:pass@x.com/test"},
+		{"x": "test\nuser"},
+	} {
+		if validProfileSocialLinks(links) {
+			t.Errorf("unsafe social links accepted: %#v", links)
+		}
 	}
 }
 
