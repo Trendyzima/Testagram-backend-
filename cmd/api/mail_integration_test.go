@@ -195,7 +195,7 @@ func TestNativeSignupCreatesUnverifiedIdentityAndQueuesVerificationEmail(t *test
 
 		body, err := json.Marshal(authInput{
 			Email: email, Username: username, Password: "correct-horse-battery-staple-2026",
-			TermsAccepted: true, PrivacyAccepted: true, AgeConfirmed: true,
+		TermsAccepted: true, PrivacyAccepted: true, AgeConfirmed: true,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -440,7 +440,9 @@ func TestNativeSignupCreatesUnverifiedIdentityAndQueuesVerificationEmail(t *test
 			if payload != nil {
 				var marshalErr error
 				requestBody, marshalErr = json.Marshal(payload)
-				if marshalErr != nil { t.Fatal(marshalErr) }
+				if marshalErr != nil {
+					t.Fatal(marshalErr)
+				}
 			}
 			req := httptest.NewRequest(method, path, bytes.NewReader(requestBody))
 			req.RemoteAddr = "192.0.2.231:12345"
@@ -451,25 +453,35 @@ func TestNativeSignupCreatesUnverifiedIdentityAndQueuesVerificationEmail(t *test
 			return rec
 		}
 		initial := callAuthenticated(http.MethodGet, "/api/me/profile", nil)
-		if initial.Code != http.StatusOK { t.Fatalf("new account profile read status=%d body=%s", initial.Code, initial.Body.String()) }
+		if initial.Code != http.StatusOK {
+			t.Fatalf("new account profile read status=%d body=%s", initial.Code, initial.Body.String())
+		}
 		var initialEnvelope map[string]any
-		if err := json.Unmarshal(initial.Body.Bytes(), &initialEnvelope); err != nil { t.Fatal(err) }
+		if err := json.Unmarshal(initial.Body.Bytes(), &initialEnvelope); err != nil {
+			t.Fatal(err)
+		}
 		initialData, _ := initialEnvelope["data"].(map[string]any)
 		if initialEnvelope["ok"] != true || initialData["username"] != fixture.username || initialData["display_name"] != fixture.username {
 			t.Fatalf("new profile did not initialize from signup username: %#v", initialEnvelope)
 		}
 		updated := callAuthenticated(http.MethodPut, "/api/me/profile", map[string]any{
 			"display_name": "Hybrid Test Member", "bio": "A Testagram member", "website": "https://example.test",
-			"location": "Nairobi, Kenya", "avatar_key": "", "cover_key": "",
+			"location":     "Nairobi, Kenya", "avatar_key": "", "cover_key": "",
 			"headline": "Building in public", "pronouns": "they/them", "profile_category": "Creator",
-			"social_links": map[string]string{"x": "https://x.com/hybrid_test", "mastodon": "https://mastodon.social/@hybrid_test", "bluesky": "https://bsky.app/profile/hybrid.test", "facebook": "https://facebook.com/hybrid.test"},
+			"social_links":   map[string]string{"x": "https://x.com/hybrid_test", "mastodon": "https://mastodon.social/@hybrid_test", "bluesky": "https://bsky.app/profile/hybrid.test", "facebook": "https://facebook.com/hybrid.test"},
 			"profile_fields": map[string]string{"Profession": "Engineer", "Interests": "Open source"},
 		})
-		if updated.Code != http.StatusOK { t.Fatalf("rich profile update status=%d body=%s", updated.Code, updated.Body.String()) }
+		if updated.Code != http.StatusOK {
+			t.Fatalf("rich profile update status=%d body=%s", updated.Code, updated.Body.String())
+		}
 		persisted := callAuthenticated(http.MethodGet, "/api/me/profile", nil)
-		if persisted.Code != http.StatusOK { t.Fatalf("rich profile reload status=%d body=%s", persisted.Code, persisted.Body.String()) }
+		if persisted.Code != http.StatusOK {
+			t.Fatalf("rich profile reload status=%d body=%s", persisted.Code, persisted.Body.String())
+		}
 		var persistedEnvelope map[string]any
-		if err := json.Unmarshal(persisted.Body.Bytes(), &persistedEnvelope); err != nil { t.Fatal(err) }
+		if err := json.Unmarshal(persisted.Body.Bytes(), &persistedEnvelope); err != nil {
+			t.Fatal(err)
+		}
 		profile, _ := persistedEnvelope["data"].(map[string]any)
 		links, _ := profile["social_links"].(map[string]any)
 		facts, _ := profile["profile_fields"].(map[string]any)
@@ -484,11 +496,11 @@ func TestNativeSignupCreatesUnverifiedIdentityAndQueuesVerificationEmail(t *test
 		// Their existing full-profile PUT must not erase fields they omit.
 		legacyUpdate := callAuthenticated(http.MethodPut, "/api/me/profile", map[string]any{
 			"display_name": "Updated by Older Client",
-			"bio": "Legacy-compatible profile update",
-			"website": "https://example.test",
+			"bio":          "Legacy-compatible profile update",
+			"website":      "https://example.test",
 			"location": "Nairobi, Kenya",
-			"avatar_key": "",
-			"cover_key": "",
+			"avatar_key":   "",
+			"cover_key":    "",
 			"social_links": map[string]string{"instagram": ""},
 		})
 		if legacyUpdate.Code != http.StatusOK {
