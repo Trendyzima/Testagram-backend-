@@ -293,10 +293,6 @@ func (s *service) authRespond(w http.ResponseWriter, r *http.Request, action str
 		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_JSON", "Request body is invalid", requestID(r)))
 		return true
 	}
-	if action == "signup" && (!in.TermsAccepted || !in.PrivacyAccepted || !in.AgeConfirmed) {
-		writeJSON(w, http.StatusBadRequest, errorBody("LEGAL_ACCEPTANCE_REQUIRED", "Confirm the age declaration and accept the current Terms of Service and Privacy Notice to create an account", requestID(r)))
-		return true
-	}
 	if s.db == nil {
 		writeJSON(w, http.StatusServiceUnavailable, errorBody("AUTH_STORE_UNAVAILABLE", "Authentication store is unavailable", requestID(r)))
 		return true
@@ -419,18 +415,33 @@ func (s *service) authRespond(w http.ResponseWriter, r *http.Request, action str
 		if privacyVersion == "" {
 			privacyVersion = "2026-11-28"
 		}
-		_, consentErr := tx.Exec(ctx, `
-			INSERT INTO testagram_auth.registration_consents
-				(user_id,email,consent_type,policy_version,accepted_at,request_id)
-			VALUES
-				($1::uuid,$2,'terms',$3,now(),$4),
-				($1::uuid,$2,'privacy',$5,now(),$4),
-				($1::uuid,$2,'age_confirmation','age-self-declaration-v1',now(),$4)
-			ON CONFLICT (user_id,consent_type,policy_version) DO NOTHING
-		`, userID, email, termsVersion, requestID(r), privacyVersion)
-		if consentErr != nil {
-			writeJSON(w, http.StatusServiceUnavailable, errorBody("SIGNUP_UNAVAILABLE", "Account consent could not be recorded", requestID(r)))
-			return true
+		// Legal declarations are optional metadata at signup. Record only choices
+		// the person explicitly submitted; never manufacture acceptance records
+		// for omitted or false fields. Their absence must not block ordinary
+		// email-verified account creation.
+		consents := []struct {
+			accepted bool
+			typeName string
+			version  string
+		}{
+			{in.TermsAccepted, "terms", termsVersion},
+			{in.PrivacyAccepted, "privacy", privacyVersion},
+			{in.AgeConfirmed, "age_confirmation", "age-self-declaration-v1"},
+		}
+		for _, consent := range consents {
+			if !consent.accepted {
+				continue
+			}
+			_, consentErr := tx.Exec(ctx, `
+				INSERT INTO testagram_auth.registration_consents
+					(user_id,email,consent_type,policy_version,accepted_at,request_id)
+				VALUES ($1::uuid,$2,$3,$4,now(),$5)
+				ON CONFLICT (user_id,consent_type,policy_version) DO NOTHING
+			`, userID, email, consent.typeName, consent.version, requestID(r))
+			if consentErr != nil {
+				writeJSON(w, http.StatusServiceUnavailable, errorBody("SIGNUP_UNAVAILABLE", "Account declaration could not be recorded", requestID(r)))
+				return true
+			}
 		}
 		base := testagramMailBaseURL()
 		link := base + "/verify-email?token=" + url.QueryEscape(token)
