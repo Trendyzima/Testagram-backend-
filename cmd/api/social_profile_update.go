@@ -10,13 +10,13 @@ import (
 )
 
 type socialProfileUpdateRequest struct {
-	DisplayName string            `json:"display_name"`
-	Bio         string            `json:"bio"`
-	Website     string            `json:"website"`
-	Location    string            `json:"location"`
-	AvatarKey   string            `json:"avatar_key"`
-	CoverKey    string            `json:"cover_key"`
-	SocialLinks map[string]string `json:"social_links"`
+	DisplayName     string            `json:"display_name"`
+	Bio             string            `json:"bio"`
+	Website         string            `json:"website"`
+	Location        string            `json:"location"`
+	AvatarKey       string            `json:"avatar_key"`
+	CoverKey        string            `json:"cover_key"`
+	SocialLinks     map[string]string `json:"social_links"`
 	Headline        string            `json:"headline"`
 	Pronouns        string            `json:"pronouns"`
 	ProfileCategory string            `json:"profile_category"`
