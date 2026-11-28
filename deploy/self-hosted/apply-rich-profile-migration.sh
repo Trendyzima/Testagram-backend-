@@ -25,24 +25,23 @@ docker compose --env-file "$env_file" -f "$compose_file" exec -T postgres test -
 
 schema_ready() {
   docker compose --env-file "$env_file" -f "$compose_file" exec -T postgres \
-    sh -ec 'psql -X -v ON_ERROR_STOP=1 -A -t -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "
-      SELECT
-        (SELECT count(*)=4 FROM information_schema.columns
-         WHERE table_schema='''testagram_local'''
-           AND table_name='''accounts'''
-           AND column_name = ANY(ARRAY['''headline''','''pronouns''','''profile_category''','''profile_fields''']))
-        AND
-        (SELECT count(*)=4 FROM pg_constraint
-         WHERE conrelid='''testagram_local.accounts'''::regclass
-           AND conname = ANY(ARRAY[
-             '''testagram_local_accounts_headline_length''',
-             '''testagram_local_accounts_pronouns_length''',
-             '''testagram_local_accounts_profile_category_length''',
-             '''testagram_local_accounts_profile_fields_object'''
-           ])
-           AND convalidated)
-    "'
-  }
+    sh -ec 'psql -X -v ON_ERROR_STOP=1 -A -t -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+SELECT
+  (SELECT count(*)=4 FROM information_schema.columns
+   WHERE table_schema='testagram_local'
+     AND table_name='accounts'
+     AND column_name = ANY(ARRAY['headline','pronouns','profile_category','profile_fields']))
+  AND
+  (SELECT count(*)=4 FROM pg_constraint
+   WHERE conrelid='testagram_local.accounts'::regclass
+     AND conname = ANY(ARRAY[
+       'testagram_local_accounts_headline_length',
+       'testagram_local_accounts_pronouns_length',
+       'testagram_local_accounts_profile_category_length',
+       'testagram_local_accounts_profile_fields_object'
+     ])
+     AND convalidated);
+SQL
 }
 
 if [[ "$(schema_ready)" == "t" ]]; then
