@@ -146,13 +146,14 @@ func (s *service) socialMyProfileUpdate(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	var fieldsJSON []byte
+	var fieldsJSON any
 	if input.ProfileFields != nil {
-		fieldsJSON, err = json.Marshal(*input.ProfileFields)
-		if err != nil {
+		encodedFields, marshalErr := json.Marshal(*input.ProfileFields)
+		if marshalErr != nil {
 			writeJSON(w, http.StatusBadRequest, errorBody("INVALID_PROFILE", "Profile facts could not be encoded", requestID))
 			return
 		}
+		fieldsJSON = string(encodedFields)
 	}
 
 	ctx := r.Context()
@@ -188,7 +189,7 @@ func (s *service) socialMyProfileUpdate(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 	_, err = tx.Exec(ctx, `UPDATE testagram_local.accounts
-		SET display_name=$2, bio=$3, website=$4, location=$5, social_links=$6::jsonb,
+		SET display_name=$2, bio=$3, website=$4, location=$5, social_links=social_links || $6::jsonb,
 		    avatar_key=$7, cover_key=$8,
 		    headline=COALESCE($9,headline), pronouns=COALESCE($10,pronouns),
 		    profile_category=COALESCE($11,profile_category),
