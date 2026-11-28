@@ -898,8 +898,8 @@ jobs:
             exit 1
           fi
 
-          # A valid-password request without consent must be rejected by the
-          # current versioned signup contract before it reaches storage. This
+          # A request without consent must be rejected before password
+          # validation by the current versioned signup contract. This
           # distinguishes the current backend from older deployed binaries
           # that silently ignore the consent fields.
           consent_response="$tmp/signup-consent-probe.json"
