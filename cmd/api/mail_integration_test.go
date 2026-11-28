@@ -479,6 +479,39 @@ func TestNativeSignupCreatesUnverifiedIdentityAndQueuesVerificationEmail(t *test
 			facts["Profession"] != "Engineer" || facts["Interests"] != "Open source" {
 			t.Fatalf("rich profile fields did not persist end-to-end: %#v", profile)
 		}
+
+		// Older Flutter clients do not know about the new hybrid-profile keys.
+		// Their existing full-profile PUT must not erase fields they omit.
+		legacyUpdate := callAuthenticated(http.MethodPut, "/api/me/profile", map[string]any{
+			"display_name": "Updated by Older Client",
+			"bio": "Legacy-compatible profile update",
+			"website": "https://example.test",
+			"location": "Nairobi, Kenya",
+			"avatar_key": "",
+			"cover_key": "",
+			"social_links": map[string]string{"instagram": ""},
+		})
+		if legacyUpdate.Code != http.StatusOK {
+			t.Fatalf("legacy profile update status=%d body=%s", legacyUpdate.Code, legacyUpdate.Body.String())
+		}
+		legacyReload := callAuthenticated(http.MethodGet, "/api/me/profile", nil)
+		if legacyReload.Code != http.StatusOK {
+			t.Fatalf("profile reload after legacy update status=%d body=%s", legacyReload.Code, legacyReload.Body.String())
+		}
+		var legacyEnvelope map[string]any
+		if err := json.Unmarshal(legacyReload.Body.Bytes(), &legacyEnvelope); err != nil {
+			t.Fatal(err)
+		}
+		legacyProfile, _ := legacyEnvelope["data"].(map[string]any)
+		legacyLinks, _ := legacyProfile["social_links"].(map[string]any)
+		legacyFacts, _ := legacyProfile["profile_fields"].(map[string]any)
+		if legacyProfile["headline"] != "Building in public" || legacyProfile["pronouns"] != "they/them" ||
+			legacyProfile["profile_category"] != "Creator" ||
+			legacyLinks["mastodon"] != "https://mastodon.social/@hybrid_test" ||
+			legacyLinks["bluesky"] != "https://bsky.app/profile/hybrid.test" ||
+			legacyFacts["Profession"] != "Engineer" || legacyFacts["Interests"] != "Open source" {
+			t.Fatalf("older client erased rich profile data: %#v", legacyProfile)
+		}
 	}
 }
 
