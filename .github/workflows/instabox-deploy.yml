@@ -322,7 +322,9 @@ jobs:
 
           # Inventory is a read-only GET; do not attach an Idempotency-Key.
           inventory_response="$(mktemp)"
-          trap 'rm -f "$inventory_response"' EXIT
+          machine_response="$(mktemp)"
+          start_response="$(mktemp)"
+          trap 'rm -f "$inventory_response" "$machine_response" "$start_response"' EXIT
           inventory_status="$(curl --silent --show-error --connect-timeout 10 --max-time 30 \
             --retry 3 --retry-connrefused --retry-delay 2 --retry-max-time 45 \
             -o "$inventory_response" -w '%{http_code}' \
