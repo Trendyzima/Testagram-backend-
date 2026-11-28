@@ -775,3 +775,38 @@ func TestMailOutboxInsertRollsBackWithCallerTransaction(t *testing.T) {
 		t.Fatalf("outbox rows after rollback = %d, want %d", after, before)
 	}
 }
+
+
+func TestResendVerificationDoesNotClaimEmailQueuedWhenMailKeyIsUnavailable(t *testing.T) {
+	db := nativeRecoveryTestDatabase(t)
+	t.Setenv("TESTAGRAM_MAIL_ENCRYPTION_KEY", "")
+	svc := &service{db: db}
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/resend-verification",
+		strings.NewReader(`{"email":"resend-unavailable@example.test"}`))
+	req.RemoteAddr = "192.0.2.240:23456"
+	rec := httptest.NewRecorder()
+
+	if !svc.authRespond(rec, req, "resend-verification") {
+		t.Fatal("resend-verification route was not handled")
+	}
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "EMAIL_UNAVAILABLE") {
+		t.Fatalf("resend with unavailable mail key returned status=%d body=%s; want 503 EMAIL_UNAVAILABLE", rec.Code, rec.Body.String())
+	}
+}
+
+func TestResendVerificationKeepsUnknownAddressResponseGeneric(t *testing.T) {
+	db := nativeRecoveryTestDatabase(t)
+	t.Setenv("TESTAGRAM_MAIL_ENCRYPTION_KEY", strings.Repeat("6a", 32))
+	svc := &service{db: db}
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/resend-verification",
+		strings.NewReader(`{"email":"unknown-resend@example.test"}`))
+	req.RemoteAddr = "192.0.2.241:23456"
+	rec := httptest.NewRecorder()
+
+	if !svc.authRespond(rec, req, "resend-verification") {
+		t.Fatal("resend-verification route was not handled")
+	}
+	if rec.Code != http.StatusAccepted || !strings.Contains(rec.Body.String(), "If the address has an unverified Testagram account") {
+		t.Fatalf("unknown-address resend disclosed account state or failed: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
