@@ -351,6 +351,13 @@ func TestNativeSignupCreatesUnverifiedIdentityAndQueuesVerificationEmail(t *test
 	// The real one-time link path must activate a basic account without creating
 	// an identity-review application, and a consumed link must not be reusable.
 	linkAccount := createAccount("link")
+	var identityReviewApplications int
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM testagram_identity.identity_applications WHERE lower(email)=lower($1)`, linkAccount.email).Scan(&identityReviewApplications); err != nil {
+		t.Fatal(err)
+	}
+	if identityReviewApplications != 0 {
+		t.Fatalf("ordinary email/password signup unexpectedly created %d identity-review applications", identityReviewApplications)
+	}
 
 	// A username collision is actionable and must not masquerade as a queued
 	// verification email for a different email address.
