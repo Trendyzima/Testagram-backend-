@@ -37,6 +37,13 @@ class TestInstaBoxWebImageReleaseWiring(unittest.TestCase):
         self.assertIn("flutter_bootstrap.js", workflow)
         self.assertIn("main.dart.js", workflow)
 
+    def test_production_signup_smoke_rejects_missing_legal_acceptance(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn('consent_response="$tmp/signup-consent-probe.json"', workflow)
+        self.assertIn('"username":"signup_consent_probe","password":"short"', workflow)
+        self.assertIn('"$consent_error" != "LEGAL_ACCEPTANCE_REQUIRED"', workflow)
+        self.assertIn("A stale backend may be live.", workflow)
+
     def test_existing_vps_env_files_are_normalized_before_sourcing(self):
         deploy = DEPLOY.read_text(encoding="utf-8")
         self.assertIn("normalize_env_file()", deploy)
