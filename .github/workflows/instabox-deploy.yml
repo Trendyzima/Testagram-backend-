@@ -203,7 +203,7 @@ jobs:
           output="$(jq -r '.stdout // empty' <<<"$result")"
           printf '%s\n' "$output"
           if ! jq -e '.reflectors_agree == true and .public_ipv4_global.ipify == true and .public_ipv4_global.amazon == true and .ptr_matches_mail_host == true and .tcp25.gmail.reachable == true and .tcp25.outlook.reachable == true' <<<"$output" >/dev/null; then
-            echo "::error::InstaBox read-only diagnostic requires two matching globally routable IPv4 observations, PTR=mail.testagram.site, and outbound TCP/25 to both Gmail and Outlook MX hosts. Review the JSON above; no machine state was changed."
+            echo "::error::InstaBox read-only diagnostic did not confirm public IPv4 agreement and outbound TCP/25 to both Gmail and Outlook MX hosts."
             exit 1
           fi
           {
@@ -554,6 +554,7 @@ jobs:
         id: remote
         env:
           MACHINE_ID: ${{ steps.machine.outputs.machine_id }}
+          EXPECTED_BACKEND_REVISION: ${{ github.sha }}
           # Immutable Flutter web release b51e5eb; published and smoke-tested by run 46177720139.
           TESTAGRAM_WEB_IMAGE: ghcr.io/trendyzima/testagram-web@sha256:bb63dd03de6bfa2e70e796d4025a4855012e5142158c87e0ca70b59e6e6cf407
           DATA_CENTRE_MEDIA_ENABLED: ${{ vars.DATA_CENTRE_MEDIA_ENABLED || 'false' }}
@@ -884,19 +885,45 @@ jobs:
           set -euo pipefail
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
-          api_response="$tmp/signup-probe.json"
-          # Use a deliberately short password so the request reaches ordinary
-          # signup validation but cannot create an account or queue an email.
-          # This proves public signup is independent of the optional identity workflow.
-          api_status="$(curl --silent --show-error --max-time 20 -o "$api_response" -w '%{http_code}' -X POST \
-            "https://api.testagram.site/api/auth/signup" \
-            -H 'Content-Type: application/json' \
-            --data '{"email":"signup-readiness@example.invalid","username":"signup_readiness","password":"short","terms_accepted":true,"privacy_accepted":true,"age_confirmed":true}')"
-          api_error="$(jq -r '.error.code // empty' "$api_response" 2>/dev/null || true)"
-          if [[ "$api_status" != "400" || "$api_error" != "INVALID_PASSWORD" ]]; then
-            echo "::error::Production native signup did not reach ordinary password validation (HTTP $api_status, code=$api_error). Refusing to continue."
+          # First prove that the public Cloudflare-facing API is serving the exact
+          # Backend commit approved by this workflow, not merely any healthy binary.
+          expected_revision="$GITHUB_SHA"
+          health_status="$(curl --silent --show-error --max-time 20 -D "$tmp/api-health.headers" -o "$tmp/api-health.json" -w '%{http_code}' \
+            "https://api.testagram.site/healthz" -H 'Cache-Control: no-cache')"
+          if [[ "$health_status" != "200" ]] || \
+             ! jq -e --arg revision "$expected_revision" '.ok == true and .service == "testagram-api" and .revision == $revision' "$tmp/api-health.json" >/dev/null || \
+             ! grep -Eiq "^x-testagram-revision:[[:space:]]*${expected_revision}[[:space:]]*$" "$tmp/api-health.headers"; then
+            echo "::error::Public API revision does not match the approved Backend source. expected=$expected_revision status=$health_status"
+            cat "$tmp/api-health.json" 2>/dev/null || true
             exit 1
           fi
+          echo "Public API source revision verified: $expected_revision"
+
+          api_response="$tmp/signup-probe.json"
+          # Probe the legal gate first with all consent fields deliberately absent.
+          # This must be rejected before password validation, rate limiting, or writes.
+          missing_consent_status="$(curl --silent --show-error --max-time 20 -o "$api_response" -w '%{http_code}' -X POST \
+            "https://api.testagram.site/api/auth/signup" \
+            -H 'Content-Type: application/json' \
+            --data '{"email":"signup-legal-gate@example.invalid","username":"signup_legal_gate","password":"short"}')"
+          missing_consent_error="$(jq -r '.error.code // empty' "$api_response" 2>/dev/null || true)"
+          if [[ "$missing_consent_status" != "400" || "$missing_consent_error" != "LEGAL_ACCEPTANCE_REQUIRED" ]]; then
+            echo "::error::Live Backend did not enforce the legal-acceptance gate before password validation (HTTP $missing_consent_status, code=$missing_consent_error)."
+            exit 1
+          fi
+
+          # With consent present, the same intentionally short password must
+          # proceed to password validation and still fail before account writes.
+          accepted_consent_status="$(curl --silent --show-error --max-time 20 -o "$api_response" -w '%{http_code}' -X POST \
+            "https://api.testagram.site/api/auth/signup" \
+            -H 'Content-Type: application/json' \
+            --data '{"email":"signup-password-gate@example.invalid","username":"signup_password_gate","password":"short","terms_accepted":true,"privacy_accepted":true,"age_confirmed":true}')"
+          accepted_consent_error="$(jq -r '.error.code // empty' "$api_response" 2>/dev/null || true)"
+          if [[ "$accepted_consent_status" != "400" || "$accepted_consent_error" != "INVALID_PASSWORD" ]]; then
+            echo "::error::Live Backend did not proceed from legal acceptance to ordinary password validation (HTTP $accepted_consent_status, code=$accepted_consent_error)."
+            exit 1
+          fi
+          echo "Live signup validation order passed: missing legal acceptance => LEGAL_ACCEPTANCE_REQUIRED; accepted consent + short password => INVALID_PASSWORD."
           base="https://www.testagram.site"
           for path in "/" "/?mode=signup"; do
             curl --fail --silent --show-error --retry 3 --retry-all-errors --retry-delay 2 --max-time 30 \

@@ -342,3 +342,117 @@ func TestNativePasswordEndpointsFailClosedWhenDatabaseIsUnavailable(t *testing.T
 		}
 	}
 }
+
+func TestSignupRejectsMissingLegalAcceptanceBeforePasswordAndDatabaseChecks(t *testing.T) {
+	svc := &service{db: nil}
+	request := httptest.NewRequest(http.MethodPost, "/api/auth/signup", strings.NewReader(
+		`{"email":"legal-gate@example.invalid","username":"legal_gate","password":"short"}`,
+	))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+
+	if handled := svc.authRespond(response, request, "signup"); !handled {
+		t.Fatal("signup handler did not handle request")
+	}
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("missing-consent signup status = %d, want %d; body=%s", response.Code, http.StatusBadRequest, response.Body.String())
+	}
+	var body map[string]any
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode signup error: %v", err)
+	}
+	errorObject, _ := body["error"].(map[string]any)
+	if got, _ := errorObject["code"].(string); got != "LEGAL_ACCEPTANCE_REQUIRED" {
+		t.Fatalf("missing-consent signup code = %q, want LEGAL_ACCEPTANCE_REQUIRED", got)
+	}
+}
+
+func TestSignupLegalAcceptanceGateChecksEachFieldBeforePasswordOrDatabase(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+		want string
+	}{
+		{
+			name: "terms missing",
+			body: `{"email":"legal@example.invalid","username":"legal_user","password":"short","privacy_accepted":true,"age_confirmed":true}`,
+			want: "LEGAL_ACCEPTANCE_REQUIRED",
+		},
+		{
+			name: "privacy missing",
+			body: `{"email":"legal@example.invalid","username":"legal_user","password":"short","terms_accepted":true,"age_confirmed":true}`,
+			want: "LEGAL_ACCEPTANCE_REQUIRED",
+		},
+		{
+			name: "age confirmation missing",
+			body: `{"email":"legal@example.invalid","username":"legal_user","password":"short","terms_accepted":true,"privacy_accepted":true}`,
+			want: "LEGAL_ACCEPTANCE_REQUIRED",
+		},
+		{
+			name: "terms explicitly false",
+			body: `{"email":"legal@example.invalid","username":"legal_user","password":"short","terms_accepted":false,"privacy_accepted":true,"age_confirmed":true}`,
+			want: "LEGAL_ACCEPTANCE_REQUIRED",
+		},
+		{
+			name: "privacy explicitly false",
+			body: `{"email":"legal@example.invalid","username":"legal_user","password":"short","terms_accepted":true,"privacy_accepted":false,"age_confirmed":true}`,
+			want: "LEGAL_ACCEPTANCE_REQUIRED",
+		},
+		{
+			name: "age confirmation explicitly false",
+			body: `{"email":"legal@example.invalid","username":"legal_user","password":"short","terms_accepted":true,"privacy_accepted":true,"age_confirmed":false}`,
+			want: "LEGAL_ACCEPTANCE_REQUIRED",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			// A nil DB and deliberately invalid password prove that neither
+			// downstream check can mask the legal-acceptance error.
+			svc := &service{db: nil}
+			request := httptest.NewRequest(http.MethodPost, "/api/auth/signup", strings.NewReader(test.body))
+			request.Header.Set("Content-Type", "application/json")
+			response := httptest.NewRecorder()
+
+			if handled := svc.authRespond(response, request, "signup"); !handled {
+				t.Fatal("signup handler did not handle request")
+			}
+			if response.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want %d; body=%s", response.Code, http.StatusBadRequest, response.Body.String())
+			}
+			var body map[string]any
+			if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+				t.Fatalf("decode error response: %v", err)
+			}
+			errorObject, _ := body["error"].(map[string]any)
+			if got, _ := errorObject["code"].(string); got != test.want {
+				t.Fatalf("error code = %q, want %q; body=%s", got, test.want, response.Body.String())
+			}
+		})
+	}
+}
+
+func TestSignupWithAllLegalAcceptanceFieldsPassesLegalGate(t *testing.T) {
+	// A nil database deliberately makes the next stage fail. Reaching this
+	// database error proves all three legal fields passed the first gate.
+	svc := &service{db: nil}
+	request := httptest.NewRequest(http.MethodPost, "/api/auth/signup", strings.NewReader(
+		`{"email":"legal@example.invalid","username":"legal_user","password":"short","terms_accepted":true,"privacy_accepted":true,"age_confirmed":true}`,
+	))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+
+	if handled := svc.authRespond(response, request, "signup"); !handled {
+		t.Fatal("signup handler did not handle request")
+	}
+	if response.Code != http.StatusServiceUnavailable {
+		t.Fatalf("all-consent signup status = %d, want database-stage status %d; body=%s", response.Code, http.StatusServiceUnavailable, response.Body.String())
+	}
+	var body map[string]any
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode downstream error: %v", err)
+	}
+	errorObject, _ := body["error"].(map[string]any)
+	if got, _ := errorObject["code"].(string); got != "AUTH_STORE_UNAVAILABLE" {
+		t.Fatalf("all-consent signup error = %q, want AUTH_STORE_UNAVAILABLE; body=%s", got, response.Body.String())
+	}
+}

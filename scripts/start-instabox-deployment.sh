@@ -131,6 +131,18 @@ sync_repo() {
 }
 
 sync_repo https://github.com/Trendyzima/Testagram-backend-.git "$BACKEND"
+TESTAGRAM_BACKEND_REVISION="$(git -C "$BACKEND" rev-parse HEAD)"
+[[ "$TESTAGRAM_BACKEND_REVISION" =~ ^[a-f0-9]{40}$ ]] || {
+  echo "::error::Could not resolve the exact deployed Backend source revision."
+  exit 1
+}
+if [[ -n "${EXPECTED_BACKEND_REVISION:-}" && "$TESTAGRAM_BACKEND_REVISION" != "$EXPECTED_BACKEND_REVISION" ]]; then
+  echo "::error::Backend source moved after this release was approved. Expected $EXPECTED_BACKEND_REVISION, fetched $TESTAGRAM_BACKEND_REVISION. Refusing a moving-main deployment."
+  exit 1
+fi
+TESTAGRAM_BUILD_REVISION="$TESTAGRAM_BACKEND_REVISION"
+export TESTAGRAM_BUILD_REVISION
+echo "Backend release source revision: $TESTAGRAM_BACKEND_REVISION"
 TESTAGRAM_MAIL_EGRESS_IPV4="$(bash "$BACKEND/scripts/verify-instabox-native-mail-egress.sh")"
 export TESTAGRAM_MAIL_EGRESS_IPV4
 echo "Verified current InstaBox outbound SMTP IPv4 and PTR identity."
@@ -588,7 +600,7 @@ sudo env \
   COMPOSE_FILE="$BASE_COMPOSE" ENV_FILE="$BASE_ENV" BACKUP_DIR="$ROOT/backups" \
   bash "$BACKEND/deploy/self-hosted/apply-rich-profile-migration.sh"
 # Build the Backend once, capture its immutable local image ID, and deploy that exact image.
-sudo docker compose --env-file "$BASE_ENV" -f "$BASE_COMPOSE" build api admin-console
+sudo env TESTAGRAM_BUILD_REVISION="$TESTAGRAM_BUILD_REVISION" docker compose --env-file "$BASE_ENV" -f "$BASE_COMPOSE" build api admin-console
 api_image_ref="$(sudo docker compose --env-file "$BASE_ENV" -f "$BASE_COMPOSE" config --format json | jq -r '.services.api.image // empty')"
 if [[ -z "$api_image_ref" ]]; then
   echo "::error::Backend Compose service has no explicit image reference; refusing an unverifiable deployment."
@@ -599,7 +611,12 @@ if [[ ! "$api_expected_image_id" =~ ^sha256:[a-f0-9]{64}$ ]]; then
   echo "::error::Backend build did not produce a verifiable immutable image ID for $api_image_ref."
   exit 1
 fi
-echo "Built Backend image $api_image_ref with immutable ID $api_expected_image_id."
+api_image_revision="$(sudo docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$api_image_ref")"
+if [[ "$api_image_revision" != "$TESTAGRAM_BACKEND_REVISION" ]]; then
+  echo "::error::Backend image label revision $api_image_revision does not match source $TESTAGRAM_BACKEND_REVISION."
+  exit 1
+fi
+echo "Built Backend image $api_image_ref with immutable ID $api_expected_image_id and source revision $api_image_revision."
 sudo docker compose --env-file "$BASE_ENV" -f "$BASE_COMPOSE" up -d --force-recreate object-storage object-init api admin-console flutter-web caddy
 api_container="$(sudo docker compose --env-file "$BASE_ENV" -f "$BASE_COMPOSE" ps -q api)"
 if [[ -z "$api_container" ]]; then
@@ -614,6 +631,28 @@ if [[ "$api_actual_image_id" != "$api_expected_image_id" ]]; then
   exit 1
 fi
 echo "Verified running Backend immutable image ID: $api_actual_image_id."
+
+# Verify the application binary itself reports the exact source revision that
+# this deployment checked out and supplied as a Docker build argument.
+api_probe_dir="$(mktemp -d)"
+if ! curl --silent --show-error --fail --connect-timeout 5 --max-time 15 \
+  -D "$api_probe_dir/headers" -o "$api_probe_dir/body" \
+  http://127.0.0.1:8080/healthz; then
+  echo "::error::The deployed Backend revision endpoint is not reachable."
+  rm -rf "$api_probe_dir"
+  exit 1
+fi
+if ! jq -e --arg revision "$TESTAGRAM_BACKEND_REVISION" \
+  '.ok == true and .service == "testagram-api" and .revision == $revision' \
+  "$api_probe_dir/body" >/dev/null || \
+  ! grep -Eiq "^x-testagram-revision:[[:space:]]*$TESTAGRAM_BACKEND_REVISION[[:space:]]*$" "$api_probe_dir/headers"; then
+  echo "::error::Running Backend binary revision does not match the checked-out release source."
+  cat "$api_probe_dir/body"
+  rm -rf "$api_probe_dir"
+  exit 1
+fi
+rm -rf "$api_probe_dir"
+echo "Backend release provenance: revision=$TESTAGRAM_BACKEND_REVISION image_id=$api_actual_image_id"
 
 echo "Verifying the self-hosted Flutter web origin..."
 web_ready=false
@@ -1273,6 +1312,7 @@ payload="$(jq -nc \
   --arg cmd "bash -s" \
   --arg stdin "$REMOTE_COMMAND" \
   --arg web_image "$TESTAGRAM_WEB_IMAGE" \
+  --arg expected_backend_revision "${EXPECTED_BACKEND_REVISION:-}" \
   --arg cloudflare_dns_token "${CLOUDFLARE_API_TOKEN:-}" \
   --arg cloudflare_worker_token "${CLOUDFLARE_WORKERS_DEPLOY_TOKEN:-}" \
   --arg cloudflare_account_id "${CLOUDFLARE_ACCOUNT_ID:-}" \
@@ -1305,7 +1345,7 @@ payload="$(jq -nc \
   --arg r2_private "$r2_private" --arg r2_public "$r2_public" \
   --arg r2_access "$r2_access" --arg r2_secret "$r2_secret" \
   --arg r2_metadata_bucket "${CLOUDFLARE_R2_METADATA_BUCKET:-}" \
-  '{cmd:$cmd,stdin:$stdin,envs:{TESTAGRAM_WEB_IMAGE:$web_image,CLOUDFLARE_API_TOKEN:$cloudflare_dns_token,CLOUDFLARE_WORKERS_DEPLOY_TOKEN:$cloudflare_worker_token,CLOUDFLARE_ACCOUNT_ID:$cloudflare_account_id,TESTAGRAM_AUTH_JWT_SECRET:$auth_jwt_secret,AUTH_PUBLIC_BASE_URL:$auth_public_base_url,FEDERATION_BACKEND_INTERNAL_TOKEN:$federation_token,EDGE_PROXY_SHARED_TOKEN:$edge_proxy_token,TESTAGRAM_EDGE_RECOVERY_READINESS_TOKEN:$edge_recovery_readiness_token,DATA_CENTRE_MEDIA_ENABLED:$media_enabled,MEDIA_REPLICATION_ENABLED:$media_replication_enabled,FRESH_MEDIA_ENABLED:$fresh_media_enabled,TESTAGRAM_IDENTITY_REVIEW_WEBAUTHN_ENABLED:$identity_review_webauthn_enabled,TESTAGRAM_STAFF_WEBAUTHN_ENROLLMENT_ENABLED:$staff_webauthn_enrollment_enabled,TESTAGRAM_WEBAUTHN_READINESS_TOKEN:$webauthn_readiness_token,TESTAGRAM_WEBAUTHN_RPID:$webauthn_rpid,TESTAGRAM_WEBAUTHN_ORIGINS:$webauthn_origins,CONFIRM_NATIVE_IDENTITY_MIGRATIONS:$identity_migration_confirmation,CONFIRM_RICH_PROFILE_MIGRATION:$rich_profile_migration_confirmation,TESTAGRAM_TERMS_VERSION:$terms_version,TESTAGRAM_PRIVACY_VERSION:$privacy_version,MEDIA_MODERATION_TOKEN:$moderation_token,MPESA_ENV:$mpesa_env,MPESA_SHORTCODE:$mpesa_shortcode,MPESA_PASSKEY:$mpesa_passkey,MPESA_CONSUMER_KEY:$mpesa_consumer_key,MPESA_CONSUMER_SECRET:$mpesa_consumer_secret,MPESA_CALLBACK_URL:$mpesa_callback,ADMIN_SERVICE_AUTH_KEY:$admin_service_key,B2_S3_ENDPOINT:$b2_endpoint,B2_S3_REGION:$b2_region,B2_S3_BUCKET:$b2_bucket,B2_S3_PRIVATE_BUCKET:$b2_private,B2_S3_PUBLIC_BUCKET:$b2_public,B2_S3_ACCESS_KEY_ID:$b2_access,B2_S3_SECRET_ACCESS_KEY:$b2_secret,CLOUDFLARE_R2_ENDPOINT:$r2_endpoint,CLOUDFLARE_R2_REGION:$r2_region,CLOUDFLARE_R2_BUCKET:$r2_bucket,CLOUDFLARE_R2_PRIVATE_BUCKET:$r2_private,CLOUDFLARE_R2_PUBLIC_BUCKET:$r2_public,CLOUDFLARE_R2_METADATA_BUCKET:$r2_metadata_bucket,CLOUDFLARE_R2_ACCESS_KEY_ID:$r2_access,CLOUDFLARE_R2_SECRET_ACCESS_KEY:$r2_secret},timeoutSeconds:90}')"
+  '{cmd:$cmd,stdin:$stdin,envs:{TESTAGRAM_WEB_IMAGE:$web_image,EXPECTED_BACKEND_REVISION:$expected_backend_revision,CLOUDFLARE_API_TOKEN:$cloudflare_dns_token,CLOUDFLARE_WORKERS_DEPLOY_TOKEN:$cloudflare_worker_token,CLOUDFLARE_ACCOUNT_ID:$cloudflare_account_id,TESTAGRAM_AUTH_JWT_SECRET:$auth_jwt_secret,AUTH_PUBLIC_BASE_URL:$auth_public_base_url,FEDERATION_BACKEND_INTERNAL_TOKEN:$federation_token,EDGE_PROXY_SHARED_TOKEN:$edge_proxy_token,TESTAGRAM_EDGE_RECOVERY_READINESS_TOKEN:$edge_recovery_readiness_token,DATA_CENTRE_MEDIA_ENABLED:$media_enabled,MEDIA_REPLICATION_ENABLED:$media_replication_enabled,FRESH_MEDIA_ENABLED:$fresh_media_enabled,TESTAGRAM_IDENTITY_REVIEW_WEBAUTHN_ENABLED:$identity_review_webauthn_enabled,TESTAGRAM_STAFF_WEBAUTHN_ENROLLMENT_ENABLED:$staff_webauthn_enrollment_enabled,TESTAGRAM_WEBAUTHN_READINESS_TOKEN:$webauthn_readiness_token,TESTAGRAM_WEBAUTHN_RPID:$webauthn_rpid,TESTAGRAM_WEBAUTHN_ORIGINS:$webauthn_origins,CONFIRM_NATIVE_IDENTITY_MIGRATIONS:$identity_migration_confirmation,CONFIRM_RICH_PROFILE_MIGRATION:$rich_profile_migration_confirmation,TESTAGRAM_TERMS_VERSION:$terms_version,TESTAGRAM_PRIVACY_VERSION:$privacy_version,MEDIA_MODERATION_TOKEN:$moderation_token,MPESA_ENV:$mpesa_env,MPESA_SHORTCODE:$mpesa_shortcode,MPESA_PASSKEY:$mpesa_passkey,MPESA_CONSUMER_KEY:$mpesa_consumer_key,MPESA_CONSUMER_SECRET:$mpesa_consumer_secret,MPESA_CALLBACK_URL:$mpesa_callback,ADMIN_SERVICE_AUTH_KEY:$admin_service_key,B2_S3_ENDPOINT:$b2_endpoint,B2_S3_REGION:$b2_region,B2_S3_BUCKET:$b2_bucket,B2_S3_PRIVATE_BUCKET:$b2_private,B2_S3_PUBLIC_BUCKET:$b2_public,B2_S3_ACCESS_KEY_ID:$b2_access,B2_S3_SECRET_ACCESS_KEY:$b2_secret,CLOUDFLARE_R2_ENDPOINT:$r2_endpoint,CLOUDFLARE_R2_REGION:$r2_region,CLOUDFLARE_R2_BUCKET:$r2_bucket,CLOUDFLARE_R2_PRIVATE_BUCKET:$r2_private,CLOUDFLARE_R2_PUBLIC_BUCKET:$r2_public,CLOUDFLARE_R2_METADATA_BUCKET:$r2_metadata_bucket,CLOUDFLARE_R2_ACCESS_KEY_ID:$r2_access,CLOUDFLARE_R2_SECRET_ACCESS_KEY:$r2_secret},timeoutSeconds:90}')"
 response_file="$(mktemp)"
 if ! http_status="$(printf '%s' "$payload" | curl --silent --show-error --connect-timeout 10 --max-time 120 \
   --output "$response_file" --write-out '%{http_code}' -X POST \
