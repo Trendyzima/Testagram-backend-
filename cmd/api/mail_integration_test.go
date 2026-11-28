@@ -279,6 +279,37 @@ func TestNativeSignupCreatesUnverifiedIdentityAndQueuesVerificationEmail(t *test
 			t.Fatalf("verification link token is too short: %q", fixture.token)
 		}
 
+		// Exercise the outbox worker boundary with a deterministic sender.
+		// This verifies dispatch to the transport adapter, not real MX delivery.
+		configureMailWorkerTest(t)
+		t.Setenv("TESTAGRAM_MAIL_DELIVERY_ENABLED", "true")
+		if _, err := db.Exec(ctx, "UPDATE testagram_mail.outbox SET available_at=now()+interval '1 day' WHERE status='pending'"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(ctx, "UPDATE testagram_mail.outbox SET available_at=now()-interval '1 second' WHERE id=$1", fixture.outboxID); err != nil {
+			t.Fatal(err)
+		}
+		var handedOff queuedMail
+		worker := &service{db: db, mailSender: func(_ context.Context, message queuedMail) (string, error) {
+			handedOff = message
+			return "ci-native-signup-" + label, nil
+		}}
+		worked, workerErr := worker.processOneMail(ctx)
+		if workerErr != nil || !worked {
+			t.Fatalf("verification outbox worker handoff worked=%v err=%v", worked, workerErr)
+		}
+		if handedOff.Recipient != email || !strings.Contains(handedOff.HTML, fixture.otp) ||
+			!strings.Contains(handedOff.HTML, fixture.token) || handedOff.EnvelopeFrom == "" {
+			t.Fatalf("worker handed off an incomplete verification message: recipient=%q envelope=%q", handedOff.Recipient, handedOff.EnvelopeFrom)
+		}
+		var outboxStatus, messageID string
+		if err := db.QueryRow(ctx, "SELECT status,provider_message_id FROM testagram_mail.outbox WHERE id=$1", fixture.outboxID).Scan(&outboxStatus, &messageID); err != nil {
+			t.Fatal(err)
+		}
+		if outboxStatus != "sent" || messageID != "ci-native-signup-"+label {
+			t.Fatalf("verification email worker state=(%s,%s), want sent with adapter message ID", outboxStatus, messageID)
+		}
+
 		// An unverified account must not be able to obtain a session.
 		loginBody, _ := json.Marshal(map[string]string{
 			"email": email, "password": "correct-horse-battery-staple-2026",
