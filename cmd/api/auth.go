@@ -456,39 +456,61 @@ func (s *service) authRespond(w http.ResponseWriter, r *http.Request, action str
 		writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "message": "Check your email to verify your Testagram account."})
 		return true
 	case "resend-verification":
+		// Keep the response generic for invalid, unknown and already-verified
+		// addresses, but never report success when an eligible resend could not
+		// be prepared, queued or committed.
+		resendUnavailable := false
 		email, emailErr := authEmail(in.Email)
 		if emailErr == nil {
 			allowed, rateErr := s.authRateAllowed(ctx, "verify-resend-ip", ip, 5)
-			if rateErr == nil && allowed {
+			if rateErr != nil {
+				resendUnavailable = true
+			} else if allowed {
 				allowed, rateErr = s.authRateAllowed(ctx, "verify-resend-email", email, 3)
-			}
-			if rateErr == nil && allowed {
-				token, tokenErr := authRandomToken()
-				otp, otpErr := authRandomOTP()
-				otpHash, otpHashErr := authOTPHash(otp)
-				if tokenErr == nil && otpErr == nil && otpHashErr == nil {
-					var savedEmail string
-					tx, txErr := s.db.Begin(ctx)
-					if txErr == nil {
-						defer func() { _ = tx.Rollback(context.Background()) }()
-						updateErr := tx.QueryRow(ctx, `
-							UPDATE testagram_auth.identities
-							SET verification_token_hash=$2,verification_expires_at=now()+interval '24 hours',
-							    verification_otp_hash=$3,verification_otp_expires_at=now()+interval '10 minutes',
-							    verification_otp_attempts=0,updated_at=now()
-							WHERE email_normalized=$1 AND email_verified_at IS NULL RETURNING email
-						`, email, authTokenHash(token), otpHash).Scan(&savedEmail)
-						if updateErr == nil {
-							base := testagramMailBaseURL()
-							link := base + "/verify-email?token=" + url.QueryEscape(token)
-							updateErr = enqueueAuthEmailWith(ctx, tx, savedEmail, "Your Testagram verification code", "<p>Enter this verification code in Testagram:</p><p style=\"font-size:28px;font-weight:700;letter-spacing:8px\">"+otp+"</p><p>Your code expires in 10 minutes and can be used once.</p><p><a href=\""+link+"\">Verify email</a> using the secure link (expires in 24 hours).</p>")
-						}
-						if updateErr == nil {
-							_ = tx.Commit(ctx)
+				if rateErr != nil {
+					resendUnavailable = true
+				} else if allowed {
+					token, tokenErr := authRandomToken()
+					otp, otpErr := authRandomOTP()
+					otpHash, otpHashErr := authOTPHash(otp)
+					if tokenErr != nil || otpErr != nil || otpHashErr != nil {
+						resendUnavailable = true
+					} else {
+						var savedEmail string
+						tx, txErr := s.db.Begin(ctx)
+						if txErr != nil {
+							resendUnavailable = true
+						} else {
+							defer func() { _ = tx.Rollback(context.Background()) }()
+							updateErr := tx.QueryRow(ctx, `
+								UPDATE testagram_auth.identities
+								SET verification_token_hash=$2,verification_expires_at=now()+interval '24 hours',
+								    verification_otp_hash=$3,verification_otp_expires_at=now()+interval '10 minutes',
+								    verification_otp_attempts=0,updated_at=now()
+								WHERE email_normalized=$1 AND email_verified_at IS NULL RETURNING email
+							`, email, authTokenHash(token), otpHash).Scan(&savedEmail)
+							if errors.Is(updateErr, pgx.ErrNoRows) {
+								// Do not disclose whether an address has an account.
+							} else if updateErr != nil {
+								resendUnavailable = true
+							} else {
+								base := testagramMailBaseURL()
+								link := base + "/verify-email?token=" + url.QueryEscape(token)
+								updateErr = enqueueAuthEmailWith(ctx, tx, savedEmail, "Your Testagram verification code", "<p>Enter this verification code in Testagram:</p><p>"+otp+"</p><p>Your code expires in 10 minutes and can be used once.</p><p><a href=\""+link+"\">Verify email</a> using the secure link (expires in 24 hours).</p>")
+								if updateErr != nil {
+									resendUnavailable = true
+								} else if commitErr := tx.Commit(ctx); commitErr != nil {
+									resendUnavailable = true
+								}
+							}
 						}
 					}
 				}
 			}
+		}
+		if resendUnavailable {
+			writeJSON(w, http.StatusServiceUnavailable, errorBody("EMAIL_UNAVAILABLE", "Verification email service is temporarily unavailable. Please try again later.", requestID(r)))
+			return true
 		}
 		writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "message": "If the address has an unverified Testagram account, a verification email will be sent."})
 		return true
