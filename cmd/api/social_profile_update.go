@@ -17,9 +17,9 @@ type socialProfileUpdateRequest struct {
 	AvatarKey       string             `json:"avatar_key"`
 	CoverKey        string             `json:"cover_key"`
 	SocialLinks     map[string]string  `json:"social_links"`
-	Headline        *string           `json:"headline"`
-	Pronouns        *string           `json:"pronouns"`
-	ProfileCategory *string           `json:"profile_category"`
+	Headline        *string            `json:"headline"`
+	Pronouns        *string            `json:"pronouns"`
+	ProfileCategory *string            `json:"profile_category"`
 	ProfileFields   *map[string]string `json:"profile_fields"`
 }
 
