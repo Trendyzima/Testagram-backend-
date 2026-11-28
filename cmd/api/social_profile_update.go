@@ -62,7 +62,7 @@ func validProfileSocialLinkValue(value string) bool {
 	if value == "" {
 		return true
 	}
-	if len(value) > 256 || strings.ContainsAny(value, "\\r\\n") {
+	if len(value) > 256 || strings.ContainsAny(value, "\r\n") {
 		return false
 	}
 	parsed, err := url.Parse(value)
