@@ -17,10 +17,10 @@ type socialProfileUpdateRequest struct {
 	AvatarKey   string            `json:"avatar_key"`
 	CoverKey    string            `json:"cover_key"`
 	SocialLinks map[string]string `json:"social_links"`
-	Headline string `json:"headline"`
-	Pronouns string `json:"pronouns"`
-	ProfileCategory string `json:"profile_category"`
-	ProfileFields map[string]string `json:"profile_fields"`
+	Headline        string            `json:"headline"`
+	Pronouns        string            `json:"pronouns"`
+	ProfileCategory string            `json:"profile_category"`
+	ProfileFields   map[string]string `json:"profile_fields"`
 }
 
 func validProfileWebsite(value string) bool {
@@ -77,7 +77,6 @@ func validProfileSocialLinks(links map[string]string) bool {
 	}
 	return true
 }
-
 
 func validProfileFields(fields map[string]string) bool {
 	if len(fields) > 4 {
