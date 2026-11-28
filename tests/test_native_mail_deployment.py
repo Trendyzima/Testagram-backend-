@@ -159,11 +159,12 @@ class NativeMailDeploymentTest(unittest.TestCase):
         job_end = workflow.index("  deploy:", job_start)
         diagnostic = workflow[job_start:job_end]
         deploy = workflow[job_end:]
-        self.assertIn("inputs.diagnose_native_mail_egress == true", diagnostic)
+        self.assertIn("inputs.diagnose_native_mail_egress == true || inputs.confirm_production_deploy == true", diagnostic)
         self.assertNotIn("inputs.confirm_production_deploy != true", diagnostic)
         self.assertIn("needs: [validate, diagnose-native-mail-egress]", deploy)
         self.assertIn("inputs.confirm_production_deploy == true", deploy)
         self.assertIn("needs['diagnose-native-mail-egress'].result == 'success'", deploy)
+        self.assertNotIn("inputs.diagnose_native_mail_egress != true", deploy)
         self.assertIn("Read-only InstaBox native mail network diagnostic", diagnostic)
         self.assertIn("/v1/machines/$INSTABOX_MACHINE_ID/exec", diagnostic)
         self.assertIn("socket.create_connection", diagnostic)
