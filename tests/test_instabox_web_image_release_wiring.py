@@ -59,6 +59,9 @@ class TestInstaBoxWebImageReleaseWiring(unittest.TestCase):
         self.assertIn("pg_dump --format=custom", migration)
         self.assertIn("pg_restore --exit-on-error", migration)
         self.assertIn("sha256sum -c", migration)
+        self.assertIn("Inventory is a read-only GET", workflow)
+        self.assertIn("inventory_status", workflow)
+        self.assertNotIn('Idempotency-Key: testagram-list-', workflow)
 
     def test_deployment_preserves_the_workflow_selected_digest(self):
         deploy = DEPLOY.read_text(encoding="utf-8")
