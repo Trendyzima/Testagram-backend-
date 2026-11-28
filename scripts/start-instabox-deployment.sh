@@ -116,6 +116,20 @@ for mx_host in gmail-smtp-in.l.google.com outlook-com.olc.protection.outlook.com
   fi
   echo "Verified outbound TCP/25 reachability to $mx_host."
 done
+# Yahoo uses three equal-priority MX hosts. Require at least one reachable
+# destination; the SMTP sender will retry the remaining MX hosts on failure.
+yahoo_mx_reachable=false
+for mx_host in mta5.am0.yahoodns.net mta6.am0.yahoodns.net mta7.am0.yahoodns.net; do
+  if timeout 12 bash -c "exec 3<>/dev/tcp/$mx_host/25"; then
+    echo "Verified outbound TCP/25 reachability to Yahoo MX $mx_host."
+    yahoo_mx_reachable=true
+    break
+  fi
+done
+if [[ "$yahoo_mx_reachable" != true ]]; then
+  echo "::error::InstaBox cannot establish outbound TCP/25 to any Yahoo Mail MX host; native mail delivery cannot be accepted as production-ready."
+  exit 1
+fi
 
 
 # Native Testagram mail connects directly to recipient MX hosts; no provider preflight or credentials are used.

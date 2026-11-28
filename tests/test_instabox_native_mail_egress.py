@@ -13,6 +13,10 @@ class InstaBoxNativeMailEgressTests(unittest.TestCase):
         self.assertIn("socket.gethostbyaddr", script)
         self.assertIn("mail.testagram.site", script)
         self.assertIn("address.is_global", script)
+        deploy = (ROOT / "scripts/start-instabox-deployment.sh").read_text()
+        for host in ("mta5.am0.yahoodns.net", "mta6.am0.yahoodns.net", "mta7.am0.yahoodns.net"):
+            self.assertIn(host, deploy)
+        self.assertIn("any Yahoo Mail MX host", deploy)
 
     def test_deploy_discovers_the_verified_egress_ip(self):
         deploy = (ROOT / "scripts/start-instabox-deployment.sh").read_text()
