@@ -176,15 +176,16 @@ func TestNativeSignupCreatesUnverifiedIdentityAndQueuesVerificationEmail(t *test
 
 	svc := &service{db: db}
 
-	// A rejected legal-acceptance request must be a true pre-write gate:
-	// no identity, consent ledger row, or transactional verification email.
-	// Exercise every absent/false field against PostgreSQL, not just a nil DB.
+	// Missing or explicitly false declarations must not block signup. Only
+	// declarations affirmatively submitted as true are written to the ledger.
 	for index, test := range []struct {
-		name    string
-		field   string
-		include bool
-		value   bool
+		name       string
+		field      string
+		include    bool
+		value      bool
+		allOmitted bool
 	}{
+		{name: "all declarations omitted", allOmitted: true},
 		{name: "terms missing", field: "terms_accepted"},
 		{name: "privacy missing", field: "privacy_accepted"},
 		{name: "age missing", field: "age_confirmed"},
@@ -193,13 +194,17 @@ func TestNativeSignupCreatesUnverifiedIdentityAndQueuesVerificationEmail(t *test
 		{name: "age false", field: "age_confirmed", include: true, value: false},
 	} {
 		stamp := time.Now().UTC().UnixNano()
-		email := fmt.Sprintf("consent-reject-%d-%d@example.test", index, stamp)
-		username := fmt.Sprintf("cr%d%d", index, stamp)
+		email := fmt.Sprintf("consent-optional-%d-%d@example.test", index, stamp)
+		username := fmt.Sprintf("co%d%d", index, stamp)
 		payload := map[string]any{
 			"email": email, "username": username, "password": "correct-horse-battery-staple-2026",
 			"terms_accepted": true, "privacy_accepted": true, "age_confirmed": true,
 		}
-		if test.include {
+		if test.allOmitted {
+			delete(payload, "terms_accepted")
+			delete(payload, "privacy_accepted")
+			delete(payload, "age_confirmed")
+		} else if test.include {
 			payload[test.field] = test.value
 		} else {
 			delete(payload, test.field)
@@ -218,8 +223,8 @@ func TestNativeSignupCreatesUnverifiedIdentityAndQueuesVerificationEmail(t *test
 		if !svc.authRespond(rec, req, "signup") {
 			t.Fatalf("%s: public signup route was not handled", test.name)
 		}
-		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "LEGAL_ACCEPTANCE_REQUIRED") {
-			t.Fatalf("%s: status=%d body=%s; want 400 LEGAL_ACCEPTANCE_REQUIRED", test.name, rec.Code, rec.Body.String())
+		if rec.Code != http.StatusAccepted || !strings.Contains(rec.Body.String(), "Check your email") {
+			t.Fatalf("%s: signup was blocked by optional declarations: status=%d body=%s", test.name, rec.Code, rec.Body.String())
 		}
 		var identities, consents int
 		if err := db.QueryRow(ctx, "SELECT count(*) FROM testagram_auth.identities WHERE email_normalized=$1", email).Scan(&identities); err != nil {
@@ -232,8 +237,12 @@ func TestNativeSignupCreatesUnverifiedIdentityAndQueuesVerificationEmail(t *test
 		if err := db.QueryRow(ctx, "SELECT COALESCE(max(id),0) FROM testagram_mail.outbox").Scan(&afterOutboxID); err != nil {
 			t.Fatal(err)
 		}
-		if identities != 0 || consents != 0 || afterOutboxID != beforeOutboxID {
-			t.Fatalf("%s: rejected signup wrote identity=%d consents=%d outbox_before=%d outbox_after=%d", test.name, identities, consents, beforeOutboxID, afterOutboxID)
+		wantConsents := 2
+		if test.allOmitted {
+			wantConsents = 0
+		}
+		if identities != 1 || consents != wantConsents || afterOutboxID <= beforeOutboxID {
+			t.Fatalf("%s: signup writes identity=%d consents=%d outbox_before=%d outbox_after=%d; want identity=1 consents=%d and queued email", test.name, identities, consents, beforeOutboxID, afterOutboxID, wantConsents)
 		}
 	}
 
