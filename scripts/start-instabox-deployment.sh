@@ -581,6 +581,12 @@ sudo env \
   CONFIRM_NATIVE_IDENTITY_MIGRATIONS="${CONFIRM_NATIVE_IDENTITY_MIGRATIONS:-}" \
   COMPOSE_FILE="$BASE_COMPOSE" ENV_FILE="$BASE_ENV" BACKUP_DIR="$ROOT/backups" \
   bash "$BACKEND/deploy/self-hosted/apply-native-identity-migrations.sh"
+# Rich profile columns are additive and independently gated. Existing PostgreSQL
+# volumes do not replay initdb mounts, so apply only after a verified backup.
+sudo env \
+  CONFIRM_RICH_PROFILE_MIGRATION="${CONFIRM_RICH_PROFILE_MIGRATION:-}" \
+  COMPOSE_FILE="$BASE_COMPOSE" ENV_FILE="$BASE_ENV" BACKUP_DIR="$ROOT/backups" \
+  bash "$BACKEND/deploy/self-hosted/apply-rich-profile-migration.sh"
 # Build the Backend once, capture its immutable local image ID, and deploy that exact image.
 sudo docker compose --env-file "$BASE_ENV" -f "$BASE_COMPOSE" build api admin-console
 api_image_ref="$(sudo docker compose --env-file "$BASE_ENV" -f "$BASE_COMPOSE" config --format json | jq -r '.services.api.image // empty')"
