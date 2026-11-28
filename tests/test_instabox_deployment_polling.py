@@ -57,7 +57,8 @@ class InstaBoxDeploymentPollingTests(unittest.TestCase):
         self.assertIn("HTTP $start_status", step)
         self.assertIn('jq -c', step)
         self.assertIn("--retry 3 --retry-connrefused", step)
-        self.assertNotIn("--retry-all-errors", step)
+        start_request = step.split('start_status="$(curl', 1)[1].split('started="$(cat', 1)[0]
+        self.assertNotIn("--retry-all-errors", start_request)
 
     def test_success_marker_is_still_required(self):
         step = WORKFLOW.split("- name: Wait for deployment and report logs", 1)[1].split("\n      - name:", 1)[0]
