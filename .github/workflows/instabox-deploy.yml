@@ -167,21 +167,31 @@ jobs:
           except Exception as exc:
               result["mail_host_a"] = ["ERROR: " + type(exc).__name__ + ": " + str(exc)]
 
-          for name, host in {"gmail": "gmail-smtp-in.l.google.com", "outlook": "outlook-com.olc.protection.outlook.com"}.items():
-              try:
-                  addresses = socket.getaddrinfo(host, 25, socket.AF_INET, socket.SOCK_STREAM)
-                  connected = None
-                  errors = []
-                  for item in addresses[:6]:
-                      try:
-                          with socket.create_connection((item[4][0], 25), timeout=7):
-                              connected = item[4][0]
-                              break
-                      except OSError as exc:
-                          errors.append(type(exc).__name__ + ": " + str(exc))
-                  result["tcp25"][name] = {"reachable": connected is not None, "connected_ip": connected, "errors": errors[-3:]}
-              except Exception as exc:
-                  result["tcp25"][name] = {"reachable": False, "error": type(exc).__name__ + ": " + str(exc)}
+          provider_hosts = {
+              "gmail": ["gmail-smtp-in.l.google.com"],
+              "outlook": ["outlook-com.olc.protection.outlook.com"],
+              "yahoo": ["mta5.am0.yahoodns.net", "mta6.am0.yahoodns.net", "mta7.am0.yahoodns.net"],
+          }
+          for name, hosts in provider_hosts.items():
+              connected = None
+              connected_host = None
+              errors = []
+              for host in hosts:
+                  try:
+                      addresses = socket.getaddrinfo(host, 25, socket.AF_INET, socket.SOCK_STREAM)
+                      for item in addresses[:6]:
+                          try:
+                              with socket.create_connection((item[4][0], 25), timeout=7):
+                                  connected = item[4][0]
+                                  connected_host = host
+                                  break
+                          except OSError as exc:
+                              errors.append(host + " " + type(exc).__name__ + ": " + str(exc))
+                      if connected:
+                          break
+                  except Exception as exc:
+                      errors.append(host + " " + type(exc).__name__ + ": " + str(exc))
+              result["tcp25"][name] = {"reachable": connected is not None, "connected_host": connected_host, "connected_ip": connected, "tested_hosts": hosts, "errors": errors[-3:]}
 
           values = set(candidates)
           result["reflectors_agree"] = len(values) == 1 and len(candidates) == 2
@@ -202,8 +212,8 @@ jobs:
           fi
           output="$(jq -r '.stdout // empty' <<<"$result")"
           printf '%s\n' "$output"
-          if ! jq -e '.reflectors_agree == true and .public_ipv4_global.ipify == true and .public_ipv4_global.amazon == true and .ptr_matches_mail_host == true and .tcp25.gmail.reachable == true and .tcp25.outlook.reachable == true' <<<"$output" >/dev/null; then
-            echo "::error::InstaBox read-only diagnostic did not confirm public IPv4 agreement and outbound TCP/25 to both Gmail and Outlook MX hosts."
+          if ! jq -e '.reflectors_agree == true and .public_ipv4_global.ipify == true and .public_ipv4_global.amazon == true and .ptr_matches_mail_host == true and .tcp25.gmail.reachable == true and .tcp25.outlook.reachable == true and .tcp25.yahoo.reachable == true' <<<"$output" >/dev/null; then
+            echo "::error::InstaBox read-only diagnostic did not confirm public IPv4 agreement and outbound TCP/25 to Gmail, Outlook, and at least one Yahoo MX host."
             exit 1
           fi
           {
