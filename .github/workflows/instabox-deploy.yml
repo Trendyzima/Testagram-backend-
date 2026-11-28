@@ -897,6 +897,22 @@ jobs:
             echo "::error::Production native signup did not reach ordinary password validation (HTTP $api_status, code=$api_error). Refusing to continue."
             exit 1
           fi
+
+          # A valid-password request without consent must be rejected by the
+          # current versioned signup contract before it reaches storage. This
+          # distinguishes the current backend from older deployed binaries
+          # that silently ignore the consent fields.
+          consent_response="$tmp/signup-consent-probe.json"
+          consent_status="$(curl --silent --show-error --max-time 20 -o "$consent_response" -w '%{http_code}' -X POST \
+            "https://api.testagram.site/api/auth/signup" \
+            -H 'Content-Type: application/json' \
+            --data '{"email":"signup-readiness@example.invalid","username":"signup_consent_probe","password":"short"}')"
+          consent_error="$(jq -r '.error.code // empty' "$consent_response" 2>/dev/null || true)"
+          if [[ "$consent_status" != "400" || "$consent_error" != "LEGAL_ACCEPTANCE_REQUIRED" ]]; then
+            echo "::error::Production signup is not enforcing the current Terms/Privacy/age self-declaration contract (HTTP $consent_status, code=$consent_error). A stale backend may be live."
+            exit 1
+          fi
+
           base="https://www.testagram.site"
           for path in "/" "/?mode=signup"; do
             curl --fail --silent --show-error --retry 3 --retry-all-errors --retry-delay 2 --max-time 30 \
