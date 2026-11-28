@@ -19,6 +19,11 @@ on:
         required: true
         type: boolean
         default: false
+      confirm_rich_profile_migration:
+        description: "Authorize the additive Testagram rich-profile PostgreSQL migration after a verified database backup"
+        required: true
+        type: boolean
+        default: false
       diagnose_native_mail_egress:
         description: "Run a read-only TCP/25, public IPv4 and PTR diagnostic on the existing InstaBox machine; do not deploy or change DNS"
         required: true
@@ -56,6 +61,7 @@ jobs:
           bash -n scripts/start-instabox-deployment.sh
           bash -n scripts/check-social-search-schema.sh
           bash -n deploy/self-hosted/apply-social-core-migrations.sh
+          bash -n deploy/self-hosted/apply-rich-profile-migration.sh
           bash -n scripts/reconcile-native-mail-dns.sh
           bash -n scripts/verify-instabox-native-mail-egress.sh
           bash -n scripts/reconcile-instabox-native-mail-dns.sh
@@ -497,6 +503,7 @@ jobs:
           # Data Centre media owns the B2/R2 bytes and MinIO/R2 metadata sidecars.
           MEDIA_REPLICATION_ENABLED: 'false'
           CONFIRM_NATIVE_IDENTITY_MIGRATIONS: ${{ (github.event_name == 'push' || inputs.confirm_native_identity_migrations == true) && 'APPLY-NATIVE-IDENTITY-MIGRATIONS' || '' }}
+          CONFIRM_RICH_PROFILE_MIGRATION: ${{ inputs.confirm_rich_profile_migration == true && 'APPLY-TESTAGRAM-RICH-PROFILES' || '' }}
           TESTAGRAM_TERMS_VERSION: ${{ vars.TESTAGRAM_TERMS_VERSION || '2026-11-28' }}
           TESTAGRAM_PRIVACY_VERSION: ${{ vars.TESTAGRAM_PRIVACY_VERSION || '2026-11-28' }}
           TESTAGRAM_AUTH_JWT_SECRET: ${{ secrets.TESTAGRAM_AUTH_JWT_SECRET }}
