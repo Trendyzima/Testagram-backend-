@@ -15,7 +15,7 @@ API on InstaBox. It does not send application email.
   The deployment therefore disables the legacy SMTP bounce listener and
   does not publish host TCP/25 or 2525.
 - Outbound direct-MX delivery requires TCP/25 egress. The deployment checks
-  Gmail and Outlook MX connectivity from the actual InstaBox machine.
+  Gmail, Outlook and Yahoo MX connectivity from the actual InstaBox machine.
 - A TCP connection alone is insufficient. InstaBox must confirm a stable,
   dedicated outbound IPv4 and configure its PTR to `mail.testagram.site`.
   The deployment discovers the observed IP from two independent reflectors,
@@ -32,7 +32,7 @@ tests pass.
 
 ## Read-only network diagnostic
 
-After the workflow update is merged, run `Deploy Testagram to InstaBox` manually with `diagnose_native_mail_egress=true` and `confirm_production_deploy=false`. This runs a read-only probe on the existing machine: two independent public IPv4 lookups, PTR, current `mail.testagram.site` A, and TCP/25 to Gmail and Outlook MX hosts. It sends no email and changes no DNS or services. Static/dedicated status still requires explicit InstaBox provider confirmation.
+After the workflow update is merged, run `Deploy Testagram to InstaBox` manually with `diagnose_native_mail_egress=true` and `confirm_production_deploy=false`. This runs a read-only probe on the existing machine: two independent public IPv4 lookups, PTR, current `mail.testagram.site` A, and TCP/25 to Gmail, Outlook and Yahoo MX hosts (trying Yahoo's three published MX hosts until one succeeds). It sends no email and changes no DNS or services. Static/dedicated status still requires explicit InstaBox provider confirmation.
 
 ## Outbound DNS reconciliation
 
@@ -144,7 +144,7 @@ path.
 ## Production acceptance checklist
 
 - [ ] InstaBox confirms stable, dedicated outbound IPv4 and configurable PTR.
-- [ ] InstaBox outbound TCP/25 reaches Gmail and Outlook MX hosts.
+- [ ] InstaBox outbound TCP/25 reaches Gmail and Outlook MX hosts and at least one Yahoo MX host.
 - [ ] Two independent egress reflectors agree on the observed IPv4, and InstaBox confirms it is static/dedicated.
 - [ ] PTR is `mail.testagram.site`; A record resolves to the same IPv4.
 - [ ] SPF has exactly one record and authorizes InstaBox plus Cloudflare
