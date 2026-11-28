@@ -48,6 +48,17 @@ class InstaBoxDeploymentPollingTests(unittest.TestCase):
                 env_file.read_text(encoding="utf-8"),
             )
 
+
+    def test_machine_start_reports_http_error_body_without_retrying_permanent_4xx(self):
+        step = WORKFLOW.split("- name: Resolve and start the InstaBox machine", 1)[1].split("\\n      - name:", 1)[0]
+        self.assertIn('machine_status="$(curl --silent', step)
+        self.assertIn('start_status="$(curl --silent', step)
+        self.assertIn("HTTP $machine_status", step)
+        self.assertIn("HTTP $start_status", step)
+        self.assertIn('jq -c', step)
+        self.assertIn("--retry 3 --retry-connrefused", step)
+        self.assertNotIn("--retry-all-errors", step)
+
     def test_success_marker_is_still_required(self):
         step = WORKFLOW.split("- name: Wait for deployment and report logs", 1)[1].split("\n      - name:", 1)[0]
         self.assertIn("DEPLOY_EXIT=0", step)
