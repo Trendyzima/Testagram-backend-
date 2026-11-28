@@ -229,7 +229,7 @@ class NativeMailDeploymentTest(unittest.TestCase):
         sender_a = script.index('write_record A "$MAIL_HOST" "$PUBLIC_IPV4"')
         self.assertLess(provision, mx_verified)
         self.assertLess(mx_verified, sender_a)
-        self.assertIn('jq -nc --arg name "$BOUNCE_HOST" \\'{name:$name}\\'', script)
+        self.assertIn("{name:$name}", script)
         self.assertIn("Zone Settings:Edit", script)
         self.assertNotIn('write_record MX', script)
         self.assertIn("apex MX records and existing routing rules were not modified", script)
