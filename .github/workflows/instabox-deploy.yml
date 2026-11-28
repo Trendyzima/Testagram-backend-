@@ -19,11 +19,16 @@ on:
         required: true
         type: boolean
         default: false
-      diagnose_native_mail_egress:
-        description: "Run a read-only TCP/25, public IPv4 and PTR diagnostic on the existing InstaBox machine; do not deploy or change DNS"
+      confirm_rich_profile_migration:
+        description: "Authorize the additive Testagram rich-profile PostgreSQL migration after a verified database backup"
         required: true
         type: boolean
         default: false
+      diagnose_native_mail_egress:
+        description: "Run a read-only TCP/25, public IPv4 and PTR diagnostic; production deployment always runs this diagnostic regardless of this toggle"
+        required: true
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -56,6 +61,7 @@ jobs:
           bash -n scripts/start-instabox-deployment.sh
           bash -n scripts/check-social-search-schema.sh
           bash -n deploy/self-hosted/apply-social-core-migrations.sh
+          bash -n deploy/self-hosted/apply-rich-profile-migration.sh
           bash -n scripts/reconcile-native-mail-dns.sh
           bash -n scripts/verify-instabox-native-mail-egress.sh
           bash -n scripts/reconcile-instabox-native-mail-dns.sh
@@ -88,7 +94,7 @@ jobs:
     name: Read-only InstaBox native mail network diagnostic
     needs: validate
     environment: production
-    if: github.event_name == 'workflow_dispatch' && inputs.diagnose_native_mail_egress == true && inputs.confirm_production_deploy != true
+    if: github.event_name == 'workflow_dispatch' && (inputs.diagnose_native_mail_egress == true || inputs.confirm_production_deploy == true)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
@@ -100,7 +106,21 @@ jobs:
         run: |
           set -euo pipefail
           [[ -n "$INSTABOX_API_KEY" ]] || { echo "::error::Missing the existing INSTABOX_API_KEY repository secret."; exit 1; }
-          machines="$(curl --retry 2 --retry-all-errors --retry-delay 2 -fsS -H "X-API-Key: $INSTABOX_API_KEY" -H "Idempotency-Key: testagram-list-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" "https://api.instabox.sh/v1/machines?limit=100")"
+          # Inventory is a read-only GET: do not attach an Idempotency-Key.
+          # Capture non-2xx bodies so provider validation errors are actionable,
+          # and never retry permanent 4xx responses.
+          inventory_response="$(mktemp)"
+          trap 'rm -f "$inventory_response"' EXIT
+          inventory_status="$(curl --silent --show-error --connect-timeout 10 --max-time 30 \
+            --retry 3 --retry-connrefused --retry-delay 2 --retry-max-time 45 \
+            -o "$inventory_response" -w '%{http_code}' \
+            -H "X-API-Key: $INSTABOX_API_KEY" "https://api.instabox.sh/v1/machines?limit=100")"
+          if [[ "$inventory_status" != 2?? ]]; then
+            echo "::error::InstaBox machine inventory request failed (HTTP $inventory_status)."
+            jq -c 'if type == "object" then (.error // .message // .) else . end' "$inventory_response" 2>/dev/null || head -c 2000 "$inventory_response"
+            exit 1
+          fi
+          machines="$(cat "$inventory_response")"
           INSTABOX_MACHINE_ID="$(jq -r --arg name "$INSTABOX_MACHINE_NAME" '([.machines[] | select(.name == $name)][0].id) // empty' <<<"$machines")"
           [[ -n "$INSTABOX_MACHINE_ID" ]] || { echo "::error::No InstaBox machine matches the existing machine-name setting."; exit 1; }
           echo "Resolved the existing Testagram machine by its configured name; no machine-ID secret is required."
@@ -180,6 +200,10 @@ jobs:
           fi
           output="$(jq -r '.stdout // empty' <<<"$result")"
           printf '%s\n' "$output"
+          if ! jq -e '.reflectors_agree == true and .tcp25.gmail.reachable == true and .tcp25.outlook.reachable == true' <<<"$output" >/dev/null; then
+            echo "::error::InstaBox read-only diagnostic did not confirm public IPv4 agreement and outbound TCP/25 to both Gmail and Outlook MX hosts."
+            exit 1
+          fi
           {
             echo "### Read-only InstaBox native mail diagnostic"
             echo ""
@@ -188,10 +212,18 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   deploy:
-    needs: validate
+    needs: [validate, diagnose-native-mail-egress]
     # Every production deployment requires an explicit manual confirmation.
+    # A read-only native-mail egress diagnostic is mandatory for every
+    # production deployment, regardless of the optional diagnostic toggle.
     # Pushes/merges to main run validation only and never deploy automatically.
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.confirm_production_deploy == true
+    if: >-
+      always() &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' &&
+      inputs.confirm_production_deploy == true &&
+      needs.validate.result == 'success' &&
+      needs['diagnose-native-mail-egress'].result == 'success'
     name: Deploy backend and private services
     runs-on: ubuntu-latest
     environment: production
@@ -286,8 +318,19 @@ jobs:
             exit 1
           fi
 
-          machines="$(curl --retry 3 --retry-all-errors --retry-delay 2 -fsS \
-            -H "X-API-Key: $INSTABOX_API_KEY" -H "Idempotency-Key: testagram-list-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" "$API/v1/machines?limit=100")"
+          # Inventory is a read-only GET; do not attach an Idempotency-Key.
+          inventory_response="$(mktemp)"
+          trap 'rm -f "$inventory_response"' EXIT
+          inventory_status="$(curl --silent --show-error --connect-timeout 10 --max-time 30 \
+            --retry 3 --retry-connrefused --retry-delay 2 --retry-max-time 45 \
+            -o "$inventory_response" -w '%{http_code}' \
+            -H "X-API-Key: $INSTABOX_API_KEY" "$API/v1/machines?limit=100")"
+          if [[ "$inventory_status" != 2?? ]]; then
+            echo "::error::InstaBox machine inventory request failed (HTTP $inventory_status)."
+            jq -c 'if type == "object" then (.error // .message // .) else . end' "$inventory_response" 2>/dev/null || head -c 2000 "$inventory_response"
+            exit 1
+          fi
+          machines="$(cat "$inventory_response")"
           if ! jq -e '.machines | type == "array"' <<<"$machines" >/dev/null; then
             echo "::error::InstaBox machine inventory response is malformed."
             exit 1
@@ -497,6 +540,7 @@ jobs:
           # Data Centre media owns the B2/R2 bytes and MinIO/R2 metadata sidecars.
           MEDIA_REPLICATION_ENABLED: 'false'
           CONFIRM_NATIVE_IDENTITY_MIGRATIONS: ${{ (github.event_name == 'push' || inputs.confirm_native_identity_migrations == true) && 'APPLY-NATIVE-IDENTITY-MIGRATIONS' || '' }}
+          CONFIRM_RICH_PROFILE_MIGRATION: ${{ inputs.confirm_rich_profile_migration == true && 'APPLY-TESTAGRAM-RICH-PROFILES' || '' }}
           TESTAGRAM_TERMS_VERSION: ${{ vars.TESTAGRAM_TERMS_VERSION || '2026-11-28' }}
           TESTAGRAM_PRIVACY_VERSION: ${{ vars.TESTAGRAM_PRIVACY_VERSION || '2026-11-28' }}
           TESTAGRAM_AUTH_JWT_SECRET: ${{ secrets.TESTAGRAM_AUTH_JWT_SECRET }}

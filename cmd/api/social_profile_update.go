@@ -10,13 +10,17 @@ import (
 )
 
 type socialProfileUpdateRequest struct {
-	DisplayName string            `json:"display_name"`
-	Bio         string            `json:"bio"`
-	Website     string            `json:"website"`
-	Location    string            `json:"location"`
-	AvatarKey   string            `json:"avatar_key"`
-	CoverKey    string            `json:"cover_key"`
-	SocialLinks map[string]string `json:"social_links"`
+	DisplayName     string             `json:"display_name"`
+	Bio             string             `json:"bio"`
+	Website         string             `json:"website"`
+	Location        string             `json:"location"`
+	AvatarKey       string             `json:"avatar_key"`
+	CoverKey        string             `json:"cover_key"`
+	SocialLinks     map[string]string  `json:"social_links"`
+	Headline        *string            `json:"headline"`
+	Pronouns        *string            `json:"pronouns"`
+	ProfileCategory *string            `json:"profile_category"`
+	ProfileFields   *map[string]string `json:"profile_fields"`
 }
 
 func validProfileWebsite(value string) bool {
@@ -53,22 +57,66 @@ func validProfileMediaKey(value string) bool {
 	return true
 }
 
+func validProfileSocialLinkValue(value string) bool {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return true
+	}
+	if len(value) > 256 || strings.ContainsAny(value, "\r\n") {
+		return false
+	}
+	parsed, err := url.Parse(value)
+	if err != nil {
+		return false
+	}
+	if parsed.Scheme != "" {
+		return parsed.Scheme == "https" && validProfileWebsite(value)
+	}
+	if strings.Contains(value, "://") || strings.HasPrefix(value, "//") {
+		return false
+	}
+	for _, r := range value {
+		if !(r >= 'a' && r <= 'z') && !(r >= 'A' && r <= 'Z') &&
+			!(r >= '0' && r <= '9') && r != '@' && r != '.' && r != '_' && r != '-' {
+			return false
+		}
+	}
+	return true
+}
+
 func validProfileSocialLinks(links map[string]string) bool {
-	if len(links) > 5 {
+	if len(links) > 7 {
 		return false
 	}
 	for key, value := range links {
 		switch key {
-		case "x", "twitter", "instagram", "linkedin", "facebook":
+		case "x", "twitter", "instagram", "linkedin", "facebook", "mastodon", "bluesky":
 		default:
 			return false
 		}
-		value = strings.TrimSpace(value)
-		if len(value) > 256 || strings.ContainsAny(value, "\r\n") {
+		if !validProfileSocialLinkValue(value) {
 			return false
 		}
-		if value != "" && strings.Contains(value, "://") && !validProfileWebsite(value) {
+	}
+	return true
+}
+
+func validProfileFields(fields map[string]string) bool {
+	if len(fields) > 4 {
+		return false
+	}
+	for label, value := range fields {
+		label = strings.TrimSpace(label)
+		value = strings.TrimSpace(value)
+		if label == "" || len(label) > 32 || value == "" || len(value) > 120 ||
+			strings.ContainsAny(label+value, "\r\n") {
 			return false
+		}
+		for _, r := range label {
+			if !(r >= 'a' && r <= 'z') && !(r >= 'A' && r <= 'Z') &&
+				!(r >= '0' && r <= '9') && r != ' ' && r != '-' && r != '_' {
+				return false
+			}
 		}
 	}
 	return true
@@ -91,12 +139,24 @@ func (s *service) socialMyProfileUpdate(w http.ResponseWriter, r *http.Request) 
 	input.Bio = strings.TrimSpace(input.Bio)
 	input.Website = strings.TrimSpace(input.Website)
 	input.Location = strings.TrimSpace(input.Location)
+	if input.Headline != nil {
+		*input.Headline = strings.TrimSpace(*input.Headline)
+	}
+	if input.Pronouns != nil {
+		*input.Pronouns = strings.TrimSpace(*input.Pronouns)
+	}
+	if input.ProfileCategory != nil {
+		*input.ProfileCategory = strings.TrimSpace(*input.ProfileCategory)
+	}
 	input.AvatarKey = strings.TrimSpace(input.AvatarKey)
 	input.CoverKey = strings.TrimSpace(input.CoverKey)
 	if len(input.DisplayName) > 80 || len(input.Bio) > 500 || len(input.Website) > 2048 ||
-		len(input.Location) > 120 || !validProfileWebsite(input.Website) ||
-		!validProfileMediaKey(input.AvatarKey) || !validProfileMediaKey(input.CoverKey) ||
-		!validProfileSocialLinks(input.SocialLinks) {
+		len(input.Location) > 120 || (input.Headline != nil && len(*input.Headline) > 120) ||
+		(input.Pronouns != nil && len(*input.Pronouns) > 40) ||
+		(input.ProfileCategory != nil && len(*input.ProfileCategory) > 40) ||
+		!validProfileWebsite(input.Website) || !validProfileMediaKey(input.AvatarKey) ||
+		!validProfileMediaKey(input.CoverKey) || !validProfileSocialLinks(input.SocialLinks) ||
+		(input.ProfileFields != nil && !validProfileFields(*input.ProfileFields)) {
 		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_PROFILE", "One or more profile fields are invalid", requestID))
 		return
 	}
@@ -107,6 +167,16 @@ func (s *service) socialMyProfileUpdate(w http.ResponseWriter, r *http.Request) 
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_PROFILE", "Social links could not be encoded", requestID))
 		return
+	}
+
+	var fieldsJSON any
+	if input.ProfileFields != nil {
+		encodedFields, marshalErr := json.Marshal(*input.ProfileFields)
+		if marshalErr != nil {
+			writeJSON(w, http.StatusBadRequest, errorBody("INVALID_PROFILE", "Profile facts could not be encoded", requestID))
+			return
+		}
+		fieldsJSON = string(encodedFields)
 	}
 
 	ctx := r.Context()
@@ -142,11 +212,15 @@ func (s *service) socialMyProfileUpdate(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 	_, err = tx.Exec(ctx, `UPDATE testagram_local.accounts
-		SET display_name=$2, bio=$3, website=$4, location=$5, social_links=$6::jsonb,
-		    avatar_key=$7, cover_key=$8, updated_at=now()
+		SET display_name=$2, bio=$3, website=$4, location=$5, social_links=social_links || $6::jsonb,
+		    avatar_key=$7, cover_key=$8,
+		    headline=COALESCE($9,headline), pronouns=COALESCE($10,pronouns),
+		    profile_category=COALESCE($11,profile_category),
+		    profile_fields=COALESCE($12::jsonb,profile_fields), updated_at=now()
 		WHERE user_id=$1`,
 		userID, input.DisplayName, input.Bio, input.Website, input.Location,
-		string(linksJSON), input.AvatarKey, input.CoverKey)
+		string(linksJSON), input.AvatarKey, input.CoverKey, input.Headline, input.Pronouns,
+		input.ProfileCategory, fieldsJSON)
 	if err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, errorBody("PROFILE_UPDATE_FAILED", "Profile could not be saved", requestID))
 		return

@@ -279,6 +279,39 @@ func TestNativeSignupCreatesUnverifiedIdentityAndQueuesVerificationEmail(t *test
 			t.Fatalf("verification link token is too short: %q", fixture.token)
 		}
 
+		// Exercise the outbox worker boundary with a deterministic sender.
+		// This verifies dispatch to the transport adapter, not real MX delivery.
+		configureMailWorkerTest(t)
+		// Keep the same encryption key used when signup created the outbox row.
+		t.Setenv("TESTAGRAM_MAIL_ENCRYPTION_KEY", strings.Repeat("7b", 32))
+		t.Setenv("TESTAGRAM_MAIL_DELIVERY_ENABLED", "true")
+		if _, err := db.Exec(ctx, "UPDATE testagram_mail.outbox SET available_at=now()+interval '1 day' WHERE status='pending'"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(ctx, "UPDATE testagram_mail.outbox SET available_at=now()-interval '1 second' WHERE id=$1", fixture.outboxID); err != nil {
+			t.Fatal(err)
+		}
+		var handedOff queuedMail
+		worker := &service{db: db, mailSender: func(_ context.Context, message queuedMail) (string, error) {
+			handedOff = message
+			return "ci-native-signup-" + label, nil
+		}}
+		worked, workerErr := worker.processOneMail(ctx)
+		if workerErr != nil || !worked {
+			t.Fatalf("verification outbox worker handoff worked=%v err=%v", worked, workerErr)
+		}
+		if handedOff.Recipient != email || !strings.Contains(handedOff.HTML, fixture.otp) ||
+			!strings.Contains(handedOff.HTML, fixture.token) || handedOff.EnvelopeFrom == "" {
+			t.Fatalf("worker handed off an incomplete verification message: recipient=%q envelope=%q", handedOff.Recipient, handedOff.EnvelopeFrom)
+		}
+		var outboxStatus, messageID string
+		if err := db.QueryRow(ctx, "SELECT status,provider_message_id FROM testagram_mail.outbox WHERE id=$1", fixture.outboxID).Scan(&outboxStatus, &messageID); err != nil {
+			t.Fatal(err)
+		}
+		if outboxStatus != "sent" || messageID != "ci-native-signup-"+label {
+			t.Fatalf("verification email worker state=(%s,%s), want sent with adapter message ID", outboxStatus, messageID)
+		}
+
 		// An unverified account must not be able to obtain a session.
 		loginBody, _ := json.Marshal(map[string]string{
 			"email": email, "password": "correct-horse-battery-staple-2026",
@@ -318,6 +351,13 @@ func TestNativeSignupCreatesUnverifiedIdentityAndQueuesVerificationEmail(t *test
 	// The real one-time link path must activate a basic account without creating
 	// an identity-review application, and a consumed link must not be reusable.
 	linkAccount := createAccount("link")
+	var identityReviewApplications int
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM testagram_identity.identity_applications WHERE lower(email)=lower($1)`, linkAccount.email).Scan(&identityReviewApplications); err != nil {
+		t.Fatal(err)
+	}
+	if identityReviewApplications != 0 {
+		t.Fatalf("ordinary email/password signup unexpectedly created %d identity-review applications", identityReviewApplications)
+	}
 
 	// A username collision is actionable and must not masquerade as a queued
 	// verification email for a different email address.
@@ -328,7 +368,7 @@ func TestNativeSignupCreatesUnverifiedIdentityAndQueuesVerificationEmail(t *test
 	}
 	duplicateBody, err := json.Marshal(authInput{
 		Email: duplicateEmail, Username: linkAccount.username, Password: "correct-horse-battery-staple-2026",
-			TermsAccepted: true, PrivacyAccepted: true, AgeConfirmed: true,
+		TermsAccepted: true, PrivacyAccepted: true, AgeConfirmed: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -392,6 +432,105 @@ func TestNativeSignupCreatesUnverifiedIdentityAndQueuesVerificationEmail(t *test
 		if loginRec.Code != http.StatusOK {
 			t.Fatalf("verified basic account could not sign in: status=%d body=%s", loginRec.Code, loginRec.Body.String())
 		}
+		var loginEnvelope map[string]any
+		if err := json.Unmarshal(loginRec.Body.Bytes(), &loginEnvelope); err != nil {
+			t.Fatal(err)
+		}
+		sessionData, _ := loginEnvelope["data"].(map[string]any)
+		accessToken, _ := sessionData["access_token"].(string)
+		if loginEnvelope["ok"] != true || accessToken == "" {
+			t.Fatalf("verified signup login returned no usable access token: %#v", loginEnvelope)
+		}
+		router := svc.routes()
+		callAuthenticated := func(method, path string, payload any) *httptest.ResponseRecorder {
+			var requestBody []byte
+			if payload != nil {
+				var marshalErr error
+				requestBody, marshalErr = json.Marshal(payload)
+				if marshalErr != nil {
+					t.Fatal(marshalErr)
+				}
+			}
+			req := httptest.NewRequest(method, path, bytes.NewReader(requestBody))
+			req.RemoteAddr = "192.0.2.231:12345"
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer "+accessToken)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			return rec
+		}
+		initial := callAuthenticated(http.MethodGet, "/api/me/profile", nil)
+		if initial.Code != http.StatusOK {
+			t.Fatalf("new account profile read status=%d body=%s", initial.Code, initial.Body.String())
+		}
+		var initialEnvelope map[string]any
+		if err := json.Unmarshal(initial.Body.Bytes(), &initialEnvelope); err != nil {
+			t.Fatal(err)
+		}
+		initialData, _ := initialEnvelope["data"].(map[string]any)
+		if initialEnvelope["ok"] != true || initialData["username"] != fixture.username || initialData["display_name"] != fixture.username {
+			t.Fatalf("new profile did not initialize from signup username: %#v", initialEnvelope)
+		}
+		updated := callAuthenticated(http.MethodPut, "/api/me/profile", map[string]any{
+			"display_name": "Hybrid Test Member", "bio": "A Testagram member", "website": "https://example.test",
+			"location": "Nairobi, Kenya", "avatar_key": "", "cover_key": "",
+			"headline": "Building in public", "pronouns": "they/them", "profile_category": "Creator",
+			"social_links":   map[string]string{"x": "https://x.com/hybrid_test", "mastodon": "https://mastodon.social/@hybrid_test", "bluesky": "https://bsky.app/profile/hybrid.test", "facebook": "https://facebook.com/hybrid.test"},
+			"profile_fields": map[string]string{"Profession": "Engineer", "Interests": "Open source"},
+		})
+		if updated.Code != http.StatusOK {
+			t.Fatalf("rich profile update status=%d body=%s", updated.Code, updated.Body.String())
+		}
+		persisted := callAuthenticated(http.MethodGet, "/api/me/profile", nil)
+		if persisted.Code != http.StatusOK {
+			t.Fatalf("rich profile reload status=%d body=%s", persisted.Code, persisted.Body.String())
+		}
+		var persistedEnvelope map[string]any
+		if err := json.Unmarshal(persisted.Body.Bytes(), &persistedEnvelope); err != nil {
+			t.Fatal(err)
+		}
+		profile, _ := persistedEnvelope["data"].(map[string]any)
+		links, _ := profile["social_links"].(map[string]any)
+		facts, _ := profile["profile_fields"].(map[string]any)
+		if persistedEnvelope["ok"] != true || profile["display_name"] != "Hybrid Test Member" || profile["headline"] != "Building in public" ||
+			profile["pronouns"] != "they/them" || profile["profile_category"] != "Creator" ||
+			links["mastodon"] != "https://mastodon.social/@hybrid_test" || links["bluesky"] != "https://bsky.app/profile/hybrid.test" ||
+			facts["Profession"] != "Engineer" || facts["Interests"] != "Open source" {
+			t.Fatalf("rich profile fields did not persist end-to-end: %#v", profile)
+		}
+
+		// Older Flutter clients do not know about the new hybrid-profile keys.
+		// Their existing full-profile PUT must not erase fields they omit.
+		legacyUpdate := callAuthenticated(http.MethodPut, "/api/me/profile", map[string]any{
+			"display_name": "Updated by Older Client",
+			"bio":          "Legacy-compatible profile update",
+			"website":      "https://example.test",
+			"location":     "Nairobi, Kenya",
+			"avatar_key":   "",
+			"cover_key":    "",
+			"social_links": map[string]string{"instagram": ""},
+		})
+		if legacyUpdate.Code != http.StatusOK {
+			t.Fatalf("legacy profile update status=%d body=%s", legacyUpdate.Code, legacyUpdate.Body.String())
+		}
+		legacyReload := callAuthenticated(http.MethodGet, "/api/me/profile", nil)
+		if legacyReload.Code != http.StatusOK {
+			t.Fatalf("profile reload after legacy update status=%d body=%s", legacyReload.Code, legacyReload.Body.String())
+		}
+		var legacyEnvelope map[string]any
+		if err := json.Unmarshal(legacyReload.Body.Bytes(), &legacyEnvelope); err != nil {
+			t.Fatal(err)
+		}
+		legacyProfile, _ := legacyEnvelope["data"].(map[string]any)
+		legacyLinks, _ := legacyProfile["social_links"].(map[string]any)
+		legacyFacts, _ := legacyProfile["profile_fields"].(map[string]any)
+		if legacyProfile["headline"] != "Building in public" || legacyProfile["pronouns"] != "they/them" ||
+			legacyProfile["profile_category"] != "Creator" ||
+			legacyLinks["mastodon"] != "https://mastodon.social/@hybrid_test" ||
+			legacyLinks["bluesky"] != "https://bsky.app/profile/hybrid.test" ||
+			legacyFacts["Profession"] != "Engineer" || legacyFacts["Interests"] != "Open source" {
+			t.Fatalf("older client erased rich profile data: %#v", legacyProfile)
+		}
 	}
 }
 
@@ -416,7 +555,7 @@ func TestNativeSignupRejectsUsernameReservedByExistingLocalProfile(t *testing.T)
 	email := fmt.Sprintf("legacy-username-%d@example.test", time.Now().UTC().UnixNano())
 	body, err := json.Marshal(authInput{
 		Email: email, Username: username, Password: "correct-horse-battery-staple-2026",
-			TermsAccepted: true, PrivacyAccepted: true, AgeConfirmed: true,
+		TermsAccepted: true, PrivacyAccepted: true, AgeConfirmed: true,
 	})
 	if err != nil {
 		t.Fatal(err)
