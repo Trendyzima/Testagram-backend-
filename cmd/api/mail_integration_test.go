@@ -195,7 +195,7 @@ func TestNativeSignupCreatesUnverifiedIdentityAndQueuesVerificationEmail(t *test
 
 		body, err := json.Marshal(authInput{
 			Email: email, Username: username, Password: "correct-horse-battery-staple-2026",
-		TermsAccepted: true, PrivacyAccepted: true, AgeConfirmed: true,
+			TermsAccepted: true, PrivacyAccepted: true, AgeConfirmed: true,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -361,7 +361,7 @@ func TestNativeSignupCreatesUnverifiedIdentityAndQueuesVerificationEmail(t *test
 	}
 	duplicateBody, err := json.Marshal(authInput{
 		Email: duplicateEmail, Username: linkAccount.username, Password: "correct-horse-battery-staple-2026",
-			TermsAccepted: true, PrivacyAccepted: true, AgeConfirmed: true,
+				TermsAccepted: true, PrivacyAccepted: true, AgeConfirmed: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -466,7 +466,7 @@ func TestNativeSignupCreatesUnverifiedIdentityAndQueuesVerificationEmail(t *test
 		}
 		updated := callAuthenticated(http.MethodPut, "/api/me/profile", map[string]any{
 			"display_name": "Hybrid Test Member", "bio": "A Testagram member", "website": "https://example.test",
-			"location":     "Nairobi, Kenya", "avatar_key": "", "cover_key": "",
+			"location": "Nairobi, Kenya", "avatar_key": "", "cover_key": "",
 			"headline": "Building in public", "pronouns": "they/them", "profile_category": "Creator",
 			"social_links":   map[string]string{"x": "https://x.com/hybrid_test", "mastodon": "https://mastodon.social/@hybrid_test", "bluesky": "https://bsky.app/profile/hybrid.test", "facebook": "https://facebook.com/hybrid.test"},
 			"profile_fields": map[string]string{"Profession": "Engineer", "Interests": "Open source"},
@@ -498,7 +498,7 @@ func TestNativeSignupCreatesUnverifiedIdentityAndQueuesVerificationEmail(t *test
 			"display_name": "Updated by Older Client",
 			"bio":          "Legacy-compatible profile update",
 			"website":      "https://example.test",
-			"location": "Nairobi, Kenya",
+			"location":     "Nairobi, Kenya",
 			"avatar_key":   "",
 			"cover_key":    "",
 			"social_links": map[string]string{"instagram": ""},
@@ -548,7 +548,7 @@ func TestNativeSignupRejectsUsernameReservedByExistingLocalProfile(t *testing.T)
 	email := fmt.Sprintf("legacy-username-%d@example.test", time.Now().UTC().UnixNano())
 	body, err := json.Marshal(authInput{
 		Email: email, Username: username, Password: "correct-horse-battery-staple-2026",
-			TermsAccepted: true, PrivacyAccepted: true, AgeConfirmed: true,
+				TermsAccepted: true, PrivacyAccepted: true, AgeConfirmed: true,
 	})
 	if err != nil {
 		t.Fatal(err)
