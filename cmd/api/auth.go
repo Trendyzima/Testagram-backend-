@@ -496,7 +496,7 @@ func (s *service) authRespond(w http.ResponseWriter, r *http.Request, action str
 							} else {
 								base := testagramMailBaseURL()
 								link := base + "/verify-email?token=" + url.QueryEscape(token)
-								updateErr = enqueueAuthEmailWith(ctx, tx, savedEmail, "Your Testagram verification code", "<p>Enter this verification code in Testagram:</p><p>"+otp+"</p><p>Your code expires in 10 minutes and can be used once.</p><p><a href=\\""+link+"\\">Verify email</a> using the secure link (expires in 24 hours).</p>")
+								updateErr = enqueueAuthEmailWith(ctx, tx, savedEmail, "Your Testagram verification code", "<p>Enter this verification code in Testagram:</p><p>"+otp+"</p><p>Your code expires in 10 minutes and can be used once.</p><p><a href=\""+link+"\">Verify email</a> using the secure link (expires in 24 hours).</p>")
 								if updateErr != nil {
 									resendUnavailable = true
 								} else if commitErr := tx.Commit(ctx); commitErr != nil {
