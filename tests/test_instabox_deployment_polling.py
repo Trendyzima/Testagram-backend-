@@ -50,7 +50,7 @@ class InstaBoxDeploymentPollingTests(unittest.TestCase):
 
 
     def test_machine_start_reports_http_error_body_without_retrying_permanent_4xx(self):
-        step = WORKFLOW.split("- name: Resolve and start the InstaBox machine", 1)[1].split("\\n      - name:", 1)[0]
+        step = WORKFLOW.split("- name: Resolve and start the InstaBox machine", 1)[1].split("\n      - name:", 1)[0]
         self.assertIn('machine_status="$(curl --silent', step)
         self.assertIn('start_status="$(curl --silent', step)
         self.assertIn("HTTP $machine_status", step)
