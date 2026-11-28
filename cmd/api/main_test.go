@@ -55,16 +55,35 @@ func TestNativeAuthReadinessDoesNotRequireIdentityProvisioningSchema(t *testing.
 	}
 }
 
-func TestHealthz(t *testing.T) {
+func TestHealthzIncludesImmutableBuildRevision(t *testing.T) {
+	previous := buildRevision
+	buildRevision = "0123456789abcdef0123456789abcdef01234567"
+	defer func() { buildRevision = previous }()
+
 	s := &service{}
 	r := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	w := httptest.NewRecorder()
 	s.routes().ServeHTTP(w, r)
-	if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"ok":true,"service":"testagram-api"}` {
+	want := `{"ok":true,"service":"testagram-api","revision":"0123456789abcdef0123456789abcdef01234567"}`
+	if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != want {
 		t.Fatalf("healthz: status=%d body=%q", w.Code, w.Body.String())
 	}
 	if got := w.Header().Get("X-Testagram-Service"); got != "testagram-api" {
 		t.Fatalf("healthz service header = %q, want testagram-api", got)
+	}
+	if got := w.Header().Get("X-Testagram-Revision"); got != buildRevision {
+		t.Fatalf("healthz revision header = %q, want %q", got, buildRevision)
+	}
+}
+
+func TestBuildRevisionRejectsUnpinnedValues(t *testing.T) {
+	previous := buildRevision
+	defer func() { buildRevision = previous }()
+	for _, value := range []string{"", "unknown", "main", "0123456789ABCDEF0123456789ABCDEF01234567", "0123456789abcdef0123456789abcdef0123456g"} {
+		buildRevision = value
+		if got := normalizedBuildRevision(); got != "unknown" {
+			t.Errorf("normalizedBuildRevision(%q) = %q, want unknown", value, got)
+		}
 	}
 }
 

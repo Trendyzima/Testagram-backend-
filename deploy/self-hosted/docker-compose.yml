@@ -171,6 +171,8 @@ services:
     build:
       context: ../..
       dockerfile: Dockerfile
+      args:
+        TESTAGRAM_BUILD_REVISION: ${TESTAGRAM_BUILD_REVISION:-unknown}
     environment:
       LISTEN_ADDR: ":8080"
       INTERNAL_LISTEN_ADDR: ":8082"

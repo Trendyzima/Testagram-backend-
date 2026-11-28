@@ -145,6 +145,13 @@ class NativeIdentityMigrationManifestTests(unittest.TestCase):
         self.assertIn(migration, workflow)
         self.assertIn("registration_consents", sql)
         self.assertIn("age_confirmation", sql)
+        # The upgrade preflight must not skip the migration merely because the
+        # older identity tables are already present on an existing VPS volume.
+        self.assertIn("registration consent ledger table", SOURCE)
+        self.assertIn("testagram_auth.registration_consents", SOURCE)
+        self.assertIn("testagram_app registration consent SELECT", SOURCE)
+        self.assertIn("testagram_app registration consent INSERT", SOURCE)
+        self.assertIn("testagram_app registration consent sequence USAGE", SOURCE)
         self.assertNotRegex(sql.lower(), r"government_id|identity_document|selfie_url|identity_evidence")
 
     def test_sensitive_action_integrity_migration_is_mounted_and_applied(self):

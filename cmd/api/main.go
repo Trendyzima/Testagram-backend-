@@ -38,6 +38,23 @@ import (
 
 const maxCapabilityBody = 64 << 10
 
+// buildRevision is injected by the production Docker build. Public health
+// responses expose only this non-secret source identifier.
+var buildRevision = "unknown"
+
+func normalizedBuildRevision() string {
+	value := strings.TrimSpace(buildRevision)
+	if len(value) != 40 {
+		return "unknown"
+	}
+	for _, char := range value {
+		if !(char >= '0' && char <= '9') && !(char >= 'a' && char <= 'f') {
+			return "unknown"
+		}
+	}
+	return value
+}
+
 type requestMetric struct {
 	count         uint64
 	durationNanos uint64
@@ -445,8 +462,10 @@ func (s *service) routes() http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Testagram-Service", "testagram-api")
 		w.Header().Set("X-Testagram-Health-Contract", "v1")
+		revision := normalizedBuildRevision()
+		w.Header().Set("X-Testagram-Revision", revision)
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("{\"ok\":true,\"service\":\"testagram-api\"}\n"))
+		_, _ = fmt.Fprintf(w, "{\"ok\":true,\"service\":\"testagram-api\",\"revision\":%q}\n", revision)
 	}
 	mux.HandleFunc("GET /health", healthHandler)
 	mux.HandleFunc("GET /healthz", healthHandler)

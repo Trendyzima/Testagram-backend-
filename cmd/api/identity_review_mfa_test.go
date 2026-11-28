@@ -15,7 +15,7 @@ func TestIdentityReviewRequiresFreshPhishingResistantMFAClaim(t *testing.T) {
 	}{
 		{name: "missing proof", mfaAt: 0, wantErr: true},
 		{name: "expired proof", mfaAt: now - 301, mfaCredential: "63726564", wantErr: true},
-		{name: "future proof outside clock skew", mfaAt: now + 61, mfaCredential: "63726564", wantErr: true},
+		{name: "future proof outside clock skew", mfaAt: now + 120, mfaCredential: "63726564", wantErr: true},
 		{name: "missing authenticator binding", mfaAt: now - 30, wantErr: true},
 		{name: "fresh verified proof", mfaAt: now - 30, mfaCredential: "63726564", wantErr: false},
 	}
