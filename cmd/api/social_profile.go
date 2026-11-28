@@ -37,11 +37,13 @@ func (s *service) socialMyProfileRead(w http.ResponseWriter, r *http.Request) {
 func (s *service) socialProfileReadFor(w http.ResponseWriter, r *http.Request, viewerID, targetID, requestID string) {
 	// Keep response fields typed and never expose a storage key as a public URL.
 	var id, username, displayName, bio, website, avatarKey, avatarProvider, coverKey, location, followStatus string
-	var socialLinksJSON []byte
+	var headline, pronouns, profileCategory string
+	var socialLinksJSON, profileFieldsJSON []byte
 	var protected, following, followedBy, canViewPosts bool
 	var followers, followingCount int64
 	err := s.db.QueryRow(r.Context(), `
 SELECT a.user_id::text,a.username,a.display_name,a.bio,a.website,a.avatar_key,a.avatar_storage_provider,a.cover_key,a.location,a.social_links,
+       a.headline,a.pronouns,a.profile_category,a.profile_fields,
        a.protected_account,a.follower_count,a.following_count,
        COALESCE((SELECT f.status FROM testagram_local.follows f WHERE f.follower_id=$1 AND f.following_id=a.user_id),''),
        EXISTS(SELECT 1 FROM testagram_local.follows f WHERE f.follower_id=$1 AND f.following_id=a.user_id AND f.status='accepted'),
@@ -52,7 +54,7 @@ WHERE a.user_id=$2 AND a.account_status='active'
   AND (a.user_id=$1 OR a.discoverable_by_username OR EXISTS(SELECT 1 FROM testagram_local.follows f WHERE f.follower_id=$1 AND f.following_id=a.user_id AND f.status='accepted'))
   AND NOT EXISTS(SELECT 1 FROM testagram_local.blocks b WHERE (b.blocker_id=$1 AND b.blocked_id=a.user_id) OR (b.blocker_id=a.user_id AND b.blocked_id=$1))`,
 		viewerID, targetID).Scan(&id, &username, &displayName, &bio, &website, &avatarKey, &avatarProvider,
-		&coverKey, &location, &socialLinksJSON, &protected, &followers, &followingCount, &followStatus, &following, &followedBy, &canViewPosts)
+		&coverKey, &location, &socialLinksJSON, &headline, &pronouns, &profileCategory, &profileFieldsJSON, &protected, &followers, &followingCount, &followStatus, &following, &followedBy, &canViewPosts)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeJSON(w, http.StatusNotFound, errorBody("PROFILE_NOT_FOUND", "The profile is unavailable", requestID))
 		return
@@ -74,9 +76,13 @@ WHERE a.user_id=$2 AND a.account_status='active'
 	}
 	socialLinks := map[string]string{}
 	_ = json.Unmarshal(socialLinksJSON, &socialLinks)
+	profileFields := map[string]string{}
+	_ = json.Unmarshal(profileFieldsJSON, &profileFields)
 	profile := map[string]any{
 		"id": id, "user_id": id, "username": username, "display_name": displayName,
 		"bio": bio, "website": website, "location": location, "social_links": socialLinks,
+		"headline": headline, "pronouns": pronouns, "profile_category": profileCategory,
+		"profile_fields": profileFields,
 		"avatar_key": avatarKey, "avatar_url": avatarURL, "avatar_storage_provider": avatarProvider,
 		"cover_key": coverKey, "cover_url": publicMediaURL(coverKey), "protected_account": protected,
 		"followers_count": followers, "following_count": followingCount,
