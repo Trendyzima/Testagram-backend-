@@ -200,6 +200,10 @@ jobs:
           fi
           output="$(jq -r '.stdout // empty' <<<"$result")"
           printf '%s\n' "$output"
+          if ! jq -e '.reflectors_agree == true and .tcp25.gmail.reachable == true and .tcp25.outlook.reachable == true' <<<"$output" >/dev/null; then
+            echo "::error::InstaBox read-only diagnostic did not confirm public IPv4 agreement and outbound TCP/25 to both Gmail and Outlook MX hosts."
+            exit 1
+          fi
           {
             echo "### Read-only InstaBox native mail diagnostic"
             echo ""
@@ -208,10 +212,19 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   deploy:
-    needs: validate
+    needs: [validate, diagnose-native-mail-egress]
     # Every production deployment requires an explicit manual confirmation.
+    # A read-only native-mail egress diagnostic runs by default and must pass
+    # before deployment; it can be explicitly disabled only when the deployer's
+    # own preflight is intentionally being used as the sole mail gate.
     # Pushes/merges to main run validation only and never deploy automatically.
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.confirm_production_deploy == true
+    if: >-
+      always() &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' &&
+      inputs.confirm_production_deploy == true &&
+      needs.validate.result == 'success' &&
+      (inputs.diagnose_native_mail_egress != true || needs['diagnose-native-mail-egress'].result == 'success')
     name: Deploy backend and private services
     runs-on: ubuntu-latest
     environment: production
