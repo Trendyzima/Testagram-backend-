@@ -47,6 +47,19 @@ class TestInstaBoxWebImageReleaseWiring(unittest.TestCase):
         self.assertLess(remote_normalize, deploy.rindex('source "$BASE_ENV"'))
         self.assertLess(remote_normalize, deploy.rindex('source "$DC_ENV"'))
 
+    def test_rich_profile_migration_confirmation_reaches_the_remote_runner(self):
+        deploy = DEPLOY.read_text(encoding="utf-8")
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("confirm_rich_profile_migration:", workflow)
+        self.assertIn("CONFIRM_RICH_PROFILE_MIGRATION: ${{ inputs.confirm_rich_profile_migration == true && 'APPLY-TESTAGRAM-RICH-PROFILES' || '' }}", workflow)
+        self.assertIn('--arg rich_profile_migration_confirmation "${CONFIRM_RICH_PROFILE_MIGRATION:-}"', deploy)
+        self.assertIn("CONFIRM_RICH_PROFILE_MIGRATION:$rich_profile_migration_confirmation", deploy)
+        self.assertIn('CONFIRM_RICH_PROFILE_MIGRATION="${CONFIRM_RICH_PROFILE_MIGRATION:-}"', deploy)
+        migration = (ROOT / "deploy" / "self-hosted" / "apply-rich-profile-migration.sh").read_text(encoding="utf-8")
+        self.assertIn("pg_dump --format=custom", migration)
+        self.assertIn("pg_restore --exit-on-error", migration)
+        self.assertIn("sha256sum -c", migration)
+
     def test_deployment_preserves_the_workflow_selected_digest(self):
         deploy = DEPLOY.read_text(encoding="utf-8")
         self.assertIn('TESTAGRAM_WEB_IMAGE="${DEPLOY_WEB_IMAGE:-}"', deploy)
