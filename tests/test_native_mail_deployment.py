@@ -153,13 +153,18 @@ class NativeMailDeploymentTest(unittest.TestCase):
         self.assertIn("github.event_name == 'workflow_dispatch'", deploy_header)
         self.assertIn("inputs.confirm_production_deploy == true", deploy_header)
         self.assertNotIn("github.event_name == 'push'", deploy_header)
-    def test_read_only_instabox_egress_diagnostic_cannot_deploy(self):
+    def test_read_only_instabox_egress_diagnostic_runs_with_manual_release_without_deploying_by_itself(self):
         workflow = (ROOT / ".github/workflows/instabox-deploy.yml").read_text()
         job_start = workflow.index("  diagnose-native-mail-egress:")
         job_end = workflow.index("  deploy:", job_start)
         diagnostic = workflow[job_start:job_end]
+        deploy = workflow[job_end:]
         self.assertIn("inputs.diagnose_native_mail_egress == true", diagnostic)
-        self.assertIn("inputs.confirm_production_deploy != true", diagnostic)
+        self.assertNotIn("inputs.confirm_production_deploy != true", diagnostic)
+        self.assertIn("needs: [validate, diagnose-native-mail-egress]", deploy)
+        self.assertIn("inputs.confirm_production_deploy == true", deploy)
+        self.assertIn("needs['diagnose-native-mail-egress'].result == 'success'", deploy)
+        self.assertIn("Read-only InstaBox native mail network diagnostic", diagnostic)
         self.assertIn("/v1/machines/$INSTABOX_MACHINE_ID/exec", diagnostic)
         self.assertIn("socket.create_connection", diagnostic)
         self.assertIn("socket.gethostbyaddr", diagnostic)
