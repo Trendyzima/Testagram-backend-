@@ -70,7 +70,7 @@ func validProfileSocialLinkValue(value string) bool {
 		return false
 	}
 	if parsed.Scheme != "" {
-		return validProfileWebsite(value)
+		return parsed.Scheme == "https" && validProfileWebsite(value)
 	}
 	if strings.Contains(value, "://") || strings.HasPrefix(value, "//") {
 		return false
