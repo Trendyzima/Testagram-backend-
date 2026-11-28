@@ -83,7 +83,7 @@ WHERE a.user_id=$2 AND a.account_status='active'
 		"bio": bio, "website": website, "location": location, "social_links": socialLinks,
 		"headline": headline, "pronouns": pronouns, "profile_category": profileCategory,
 		"profile_fields": profileFields,
-		"avatar_key": avatarKey, "avatar_url": avatarURL, "avatar_storage_provider": avatarProvider,
+		"avatar_key":     avatarKey, "avatar_url": avatarURL, "avatar_storage_provider": avatarProvider,
 		"cover_key": coverKey, "cover_url": publicMediaURL(coverKey), "protected_account": protected,
 		"followers_count": followers, "following_count": followingCount,
 		"follow_status": followStatus, "is_following": following,
