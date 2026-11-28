@@ -111,9 +111,10 @@ No additional GitHub secret or repository variable is required. The existing
 Cloudflare tokens must already carry the necessary permissions; this design
 does not create, rotate, or broaden credentials.
 
-Cloudflare's Email Routing subdomain must be enabled before the production
-deployment. If its MX records are absent, deployment fails closed instead of
-creating a Worker route that cannot receive mail.
+The InstaBox reconciler provisions the Email Routing subdomain through the API
+before publishing sender DNS. If the existing token lacks Zone Settings:Edit,
+the deployment fails closed and the exact subdomain must be enabled through the
+Cloudflare dashboard; no Worker route is created until MX is verified.
 
 ## Bounce transport and integrity
 
@@ -135,7 +136,7 @@ If the API returns a non-2xx response, the Worker throws rather than
 acknowledging success. Cloudflare's SMTP retry behavior for Worker failures
 must be verified with a controlled outage test; do not assume retry semantics
 without evidence. Cloudflare also applies inbound authentication checks, so
-real Gmail and Outlook DSNs must be tested through the full Email Routing
+real Gmail, Yahoo and Outlook DSNs must be tested through the full Email Routing
 path.
 
 ## Production acceptance checklist
@@ -147,7 +148,7 @@ path.
 - [ ] SPF has exactly one record and authorizes InstaBox plus Cloudflare
       Email Routing.
 - [ ] Testagram `tg2026` DKIM record resolves and verifies on a real message.
-- [ ] Existing DMARC policy is preserved; Gmail and Outlook show SPF, DKIM
+- [ ] Existing DMARC policy is preserved; Gmail, Yahoo and Outlook show SPF, DKIM
       and DMARC pass in recipient Authentication-Results.
 - [ ] Cloudflare Worker route exists, plus-addressing works, and the
       HKDF-derived HMAC key is installed.
