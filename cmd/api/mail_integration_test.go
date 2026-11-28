@@ -776,7 +776,6 @@ func TestMailOutboxInsertRollsBackWithCallerTransaction(t *testing.T) {
 	}
 }
 
-
 func TestResendVerificationDoesNotClaimEmailQueuedWhenMailKeyIsUnavailable(t *testing.T) {
 	db := nativeRecoveryTestDatabase(t)
 	t.Setenv("TESTAGRAM_MAIL_ENCRYPTION_KEY", "")
