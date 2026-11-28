@@ -423,6 +423,60 @@ func TestNativeSignupCreatesUnverifiedIdentityAndQueuesVerificationEmail(t *test
 		if loginRec.Code != http.StatusOK {
 			t.Fatalf("verified basic account could not sign in: status=%d body=%s", loginRec.Code, loginRec.Body.String())
 		}
+		var loginEnvelope map[string]any
+		if err := json.Unmarshal(loginRec.Body.Bytes(), &loginEnvelope); err != nil {
+			t.Fatal(err)
+		}
+		sessionData, _ := loginEnvelope["data"].(map[string]any)
+		accessToken, _ := sessionData["access_token"].(string)
+		if loginEnvelope["ok"] != true || accessToken == "" {
+			t.Fatalf("verified signup login returned no usable access token: %#v", loginEnvelope)
+		}
+		router := svc.routes()
+		callAuthenticated := func(method, path string, payload any) *httptest.ResponseRecorder {
+			var requestBody []byte
+			if payload != nil {
+				var marshalErr error
+				requestBody, marshalErr = json.Marshal(payload)
+				if marshalErr != nil { t.Fatal(marshalErr) }
+			}
+			req := httptest.NewRequest(method, path, bytes.NewReader(requestBody))
+			req.RemoteAddr = "192.0.2.231:12345"
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer "+accessToken)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			return rec
+		}
+		initial := callAuthenticated(http.MethodGet, "/api/me/profile", nil)
+		if initial.Code != http.StatusOK { t.Fatalf("new account profile read status=%d body=%s", initial.Code, initial.Body.String()) }
+		var initialEnvelope map[string]any
+		if err := json.Unmarshal(initial.Body.Bytes(), &initialEnvelope); err != nil { t.Fatal(err) }
+		initialData, _ := initialEnvelope["data"].(map[string]any)
+		if initialEnvelope["ok"] != true || initialData["username"] != fixture.username || initialData["display_name"] != fixture.username {
+			t.Fatalf("new profile did not initialize from signup username: %#v", initialEnvelope)
+		}
+		updated := callAuthenticated(http.MethodPut, "/api/me/profile", map[string]any{
+			"display_name": "Hybrid Test Member", "bio": "A Testagram member", "website": "https://example.test",
+			"location": "Nairobi, Kenya", "avatar_key": "", "cover_key": "",
+			"headline": "Building in public", "pronouns": "they/them", "profile_category": "Creator",
+			"social_links": map[string]string{"x": "https://x.com/hybrid_test", "mastodon": "https://mastodon.social/@hybrid_test", "bluesky": "https://bsky.app/profile/hybrid.test", "facebook": "https://facebook.com/hybrid.test"},
+			"profile_fields": map[string]string{"Profession": "Engineer", "Interests": "Open source"},
+		})
+		if updated.Code != http.StatusOK { t.Fatalf("rich profile update status=%d body=%s", updated.Code, updated.Body.String()) }
+		persisted := callAuthenticated(http.MethodGet, "/api/me/profile", nil)
+		if persisted.Code != http.StatusOK { t.Fatalf("rich profile reload status=%d body=%s", persisted.Code, persisted.Body.String()) }
+		var persistedEnvelope map[string]any
+		if err := json.Unmarshal(persisted.Body.Bytes(), &persistedEnvelope); err != nil { t.Fatal(err) }
+		profile, _ := persistedEnvelope["data"].(map[string]any)
+		links, _ := profile["social_links"].(map[string]any)
+		facts, _ := profile["profile_fields"].(map[string]any)
+		if persistedEnvelope["ok"] != true || profile["display_name"] != "Hybrid Test Member" || profile["headline"] != "Building in public" ||
+			profile["pronouns"] != "they/them" || profile["profile_category"] != "Creator" ||
+			links["mastodon"] != "https://mastodon.social/@hybrid_test" || links["bluesky"] != "https://bsky.app/profile/hybrid.test" ||
+			facts["Profession"] != "Engineer" || facts["Interests"] != "Open source" {
+			t.Fatalf("rich profile fields did not persist end-to-end: %#v", profile)
+		}
 	}
 }
 
