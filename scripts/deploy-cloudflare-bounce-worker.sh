@@ -79,9 +79,8 @@ if [[ "$settings_status" != 200 ]] || ! jq -e '.success == true and .result.enab
   exit 1
 fi
 
-# The bounces.testagram.site Email Routing subdomain must first be enabled
-# in Cloudflare Email Service > Email Routing > Settings > Subdomains.
-# Verify its MX records before Wrangler is allowed to create a Worker route.
+# The InstaBox DNS reconciler provisions bounces.testagram.site through the
+# Email Routing DNS API. Verify its MX records before Wrangler creates a route.
 mx_ready=false
 for attempt in $(seq 1 12); do
   mx_json="$(curl -fsS --connect-timeout 5 --max-time 10 -H 'accept: application/dns-json' --get --data-urlencode "name=$BOUNCE_DOMAIN" --data 'type=MX' https://cloudflare-dns.com/dns-query)" || mx_json='{}'
@@ -92,7 +91,7 @@ for attempt in $(seq 1 12); do
   sleep 5
 done
 if [[ "$mx_ready" != true ]]; then
-  echo "::error::No Cloudflare Email Routing MX target is published for $BOUNCE_DOMAIN. Enable that subdomain in the dashboard; apex MX records are intentionally not changed."
+  echo "::error::No Cloudflare Email Routing MX target is published for $BOUNCE_DOMAIN. Ensure CLOUDFLARE_API_TOKEN has Zone Settings:Edit or enable only this subdomain in Email Routing Settings; apex MX records are intentionally not changed."
   exit 1
 fi
 

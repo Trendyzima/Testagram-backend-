@@ -44,6 +44,32 @@ zone_count="$(jq --arg name "$DOMAIN" '[.result[]? | select(.name == $name)] | l
 zone_id="$(jq -r --arg name "$DOMAIN" '.result[] | select(.name == $name) | .id' "$TMP_DIR/zones.json")"
 [[ "$zone_id" =~ ^[A-Fa-f0-9]{32}$ ]] || { echo "Invalid Cloudflare zone identifier." >&2; exit 1; }
 
+# Cloudflare Email Routing supports subdomain provisioning through its DNS API.
+# Create only bounces.testagram.site; never change the apex MX or existing routes.
+bounce_mx_ready() {
+  local mx_json
+  for attempt in $(seq 1 12); do
+    mx_json="$(curl -fsS --connect-timeout 5 --max-time 15 -H 'accept: application/dns-json' --get --data-urlencode "name=$BOUNCE_HOST" --data 'type=MX' https://cloudflare-dns.com/dns-query)" || mx_json='{}'
+    if jq -e '(.Status == 0) and ([.Answer[]? | select(.type == 15)] as $mx | ($mx | length) >= 3 and all($mx[]; ((.data | ascii_downcase) | contains("mx.cloudflare.net"))))' <<<"$mx_json" >/dev/null; then
+      return 0
+    fi
+    sleep 5
+  done
+  return 1
+}
+
+if ! bounce_mx_ready; then
+  routing_payload="$(jq -nc --arg name "$BOUNCE_HOST" '{name:$name}')"
+  if ! api_write POST "$API/zones/$zone_id/email/routing/dns" "$routing_payload" "$TMP_DIR/bounce-routing.json"; then
+    echo "Cloudflare could not provision the bounce Email Routing subdomain through the API. The existing CLOUDFLARE_API_TOKEN needs Zone Settings:Edit; no apex MX or unrelated DNS records were changed." >&2
+  fi
+  if ! bounce_mx_ready; then
+    echo "Cloudflare Email Routing MX is not active for $BOUNCE_HOST. Provision this exact subdomain with Email Routing DNS API (Zone Settings:Edit) or Email Service > Email Routing > Settings > Subdomains, then retry." >&2
+    exit 1
+  fi
+fi
+echo "Verified Cloudflare Email Routing MX for $BOUNCE_HOST; apex MX records and existing routing rules were not modified."
+
 get_records() {
   local type="$1" name="$2"
   api_get "$API/zones/$zone_id/dns_records?type=$type&name=$name&per_page=100" "$TMP_DIR/records.json"
@@ -83,10 +109,7 @@ write_record() {
   echo "Reconciled $type $name."
 }
 
-# Cloudflare Email Routing owns these MX records. Never replace them with
-# mail.testagram.site: InstaBox cannot receive inbound SMTP/25.
-mx_json="$(curl -fsS --connect-timeout 5 --max-time 15 -H 'accept: application/dns-json' --get --data-urlencode "name=$BOUNCE_HOST" --data 'type=MX' https://cloudflare-dns.com/dns-query)"
-jq -e '(.Status == 0) and ([.Answer[]? | select(.type == 15)] as $mx | ($mx | length) >= 3 and all($mx[]; ((.data | ascii_downcase) | contains("mx.cloudflare.net"))))' <<<"$mx_json" >/dev/null || { echo "Cloudflare Email Routing MX is not active for $BOUNCE_HOST; refusing to publish bounce-domain SPF." >&2; exit 1; }
+# Cloudflare owns these MX records. Never replace them with mail.testagram.site.
 
 # Publish the verified outbound host identity as DNS-only, never proxied.
 write_record A "$MAIL_HOST" "$PUBLIC_IPV4"

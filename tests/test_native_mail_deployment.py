@@ -222,5 +222,17 @@ class NativeMailDeploymentTest(unittest.TestCase):
         self.assertNotIn("curl --retry 3 --retry-all-errors --retry-delay 2 -fsS -X POST", script)
 
 
+    def test_bounce_routing_subdomain_is_provisioned_through_cloudflare_api_before_sender_dns(self):
+        script = (ROOT / "scripts/reconcile-instabox-native-mail-dns.sh").read_text()
+        provision = script.index('api_write POST "$API/zones/$zone_id/email/routing/dns"')
+        mx_verified = script.index('Verified Cloudflare Email Routing MX for $BOUNCE_HOST')
+        sender_a = script.index('write_record A "$MAIL_HOST" "$PUBLIC_IPV4"')
+        self.assertLess(provision, mx_verified)
+        self.assertLess(mx_verified, sender_a)
+        self.assertIn("{name:$name}", script)
+        self.assertIn("Zone Settings:Edit", script)
+        self.assertNotIn('write_record MX', script)
+        self.assertIn("apex MX records and existing routing rules were not modified", script)
+
 if __name__ == "__main__":
     unittest.main()
