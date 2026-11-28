@@ -106,7 +106,21 @@ jobs:
         run: |
           set -euo pipefail
           [[ -n "$INSTABOX_API_KEY" ]] || { echo "::error::Missing the existing INSTABOX_API_KEY repository secret."; exit 1; }
-          machines="$(curl --retry 2 --retry-all-errors --retry-delay 2 -fsS -H "X-API-Key: $INSTABOX_API_KEY" -H "Idempotency-Key: testagram-list-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" "https://api.instabox.sh/v1/machines?limit=100")"
+          # Inventory is a read-only GET: do not attach an Idempotency-Key.
+          # Capture non-2xx bodies so provider validation errors are actionable,
+          # and never retry permanent 4xx responses.
+          inventory_response="$(mktemp)"
+          trap 'rm -f "$inventory_response"' EXIT
+          inventory_status="$(curl --silent --show-error --connect-timeout 10 --max-time 30 \
+            --retry 3 --retry-connrefused --retry-delay 2 --retry-max-time 45 \
+            -o "$inventory_response" -w '%{http_code}' \
+            -H "X-API-Key: $INSTABOX_API_KEY" "https://api.instabox.sh/v1/machines?limit=100")"
+          if [[ "$inventory_status" != 2?? ]]; then
+            echo "::error::InstaBox machine inventory request failed (HTTP $inventory_status)."
+            jq -c 'if type == "object" then (.error // .message // .) else . end' "$inventory_response" 2>/dev/null || head -c 2000 "$inventory_response"
+            exit 1
+          fi
+          machines="$(cat "$inventory_response")"
           INSTABOX_MACHINE_ID="$(jq -r --arg name "$INSTABOX_MACHINE_NAME" '([.machines[] | select(.name == $name)][0].id) // empty' <<<"$machines")"
           [[ -n "$INSTABOX_MACHINE_ID" ]] || { echo "::error::No InstaBox machine matches the existing machine-name setting."; exit 1; }
           echo "Resolved the existing Testagram machine by its configured name; no machine-ID secret is required."
