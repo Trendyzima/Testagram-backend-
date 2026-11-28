@@ -62,7 +62,7 @@ class TestInstaBoxWebImageReleaseWiring(unittest.TestCase):
         self.assertIn("diagnose_native_mail_egress:", workflow)
         self.assertIn("Run a read-only TCP/25, public IPv4 and PTR diagnostic", workflow)
         self.assertIn("default: true", workflow[workflow.index("diagnose_native_mail_egress:"):workflow.index("permissions:")])
-        self.assertIn("if: github.event_name == 'workflow_dispatch' && inputs.diagnose_native_mail_egress == true", workflow)
+        self.assertIn("if: github.event_name == 'workflow_dispatch' && (inputs.diagnose_native_mail_egress == true || inputs.confirm_production_deploy == true)", workflow)
         self.assertIn(".tcp25.gmail.reachable == true and .tcp25.outlook.reachable == true", workflow)
         self.assertIn("needs: [validate, diagnose-native-mail-egress]", workflow)
         self.assertIn("needs['diagnose-native-mail-egress'].result == 'success'", workflow)
