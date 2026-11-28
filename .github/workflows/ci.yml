@@ -34,7 +34,7 @@ jobs:
           go-version: "1.26.11"
           cache: true
       - name: Validate production deployment shell syntax
-        run: bash -n scripts/start-instabox-deployment.sh scripts/reconcile-native-mail-dns.sh deploy/self-hosted/apply-native-identity-migrations.sh deploy/self-hosted/apply-social-platform-product-migration.sh tests/test-native-staff-webauthn-migration.sh
+        run: bash -n scripts/start-instabox-deployment.sh scripts/reconcile-native-mail-dns.sh deploy/self-hosted/apply-native-identity-migrations.sh deploy/self-hosted/apply-social-platform-product-migration.sh deploy/self-hosted/apply-rich-profile-migration.sh tests/test-native-staff-webauthn-migration.sh
       - name: Test detached InstaBox deployment handoff and log polling
         run: |
           python3 tests/test_instabox_web_image_release_wiring.py -v
@@ -278,6 +278,7 @@ jobs:
             migrations/007_media_product_bridge.sql \
             migrations/008_virtual_storage_bridge.sql \
             migrations/20261106_social_core.sql \
+            migrations/20261112_profile_presentation_fields.sql \
             migrations/20261122_testagram_mail_outbox.sql \
             migrations/20261123_testagram_mail_outbox_runtime_role.sql \
             migrations/20261124_testagram_social_email_consent.sql \
@@ -301,6 +302,30 @@ jobs:
             migrations/20261114_media_replication_publication_gate.sql; do
             docker exec -i testagram-social-schema-ci psql -U postgres -v ON_ERROR_STOP=1 < "$migration"
           done
+          # The additive rich-profile migration must be safe to reapply.
+          for pass in 1 2; do
+            docker exec -i testagram-social-schema-ci psql -U postgres -v ON_ERROR_STOP=1 < migrations/20261128_testagram_rich_profiles.sql
+          done
+          docker exec -i testagram-social-schema-ci psql -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+          DO $rich_profile_schema$
+          BEGIN
+            IF (SELECT count(*) FROM information_schema.columns
+                WHERE table_schema='testagram_local' AND table_name='accounts'
+                  AND column_name IN ('headline','pronouns','profile_category','profile_fields')) <> 4 THEN
+              RAISE EXCEPTION 'Rich profile columns are incomplete';
+            END IF;
+            IF (SELECT count(*) FROM pg_constraint
+                WHERE conrelid='testagram_local.accounts'::regclass
+                  AND conname IN (
+                    'testagram_local_accounts_headline_length',
+                    'testagram_local_accounts_pronouns_length',
+                    'testagram_local_accounts_profile_category_length',
+                    'testagram_local_accounts_profile_fields_object'
+                  ) AND convalidated) <> 4 THEN
+              RAISE EXCEPTION 'Rich profile constraints are missing or unvalidated';
+            END IF;
+          END $rich_profile_schema$;
+          SQL
       - name: Verify durable media replication queue schema
         run: |
           set -euo pipefail
