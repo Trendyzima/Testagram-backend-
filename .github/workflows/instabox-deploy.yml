@@ -316,7 +316,7 @@ jobs:
           jq -e 'type == "object" and (.argv | type == "array" and length >= 1) and .timeoutSeconds == 15' "$smoke_payload" >/dev/null
           if ! python3 scripts/instabox-exec.py "$INSTABOX_MACHINE_ID" 30 < "$smoke_payload" > "$smoke_response"; then
             echo "::error::InstaBox minimal exec contract probe failed; full SMTP diagnostic was not submitted."
-            jq -c 'if type == "object" then {error_code:(.error.code // .error_code // .code // null),message:(.error.message // .message // null),request_id:(.error.requestId // null)} else {message:(tostring[0:1000])} end' "$smoke_response" 2>/dev/null || head -c 1000 "$smoke_response"
+            jq -c 'if type == "object" then {error_code:(.error.code // .error_code // .code // null),message:(.error.message // .message // null),request_id:(.error.requestId // .request_id // .requestId // null)} else {message:(tostring[0:1000])} end' "$smoke_response" 2>/dev/null || head -c 1000 "$smoke_response"
             exit 1
           fi
           if ! jq -e '.exitCode == 0 and (.stdout | contains("instabox-exec-contract-ok"))' "$smoke_response" >/dev/null; then
@@ -342,7 +342,7 @@ jobs:
 
           if ! python3 scripts/instabox-exec.py "$INSTABOX_MACHINE_ID" 150 < "$payload_file" > "$exec_response"; then
             echo "::error::InstaBox read-only exec request failed."
-            jq -c 'if type == "object" then {error_code:(.error.code // .error_code // .code // null),message:(.error.message // .message // null),request_id:(.error.requestId // null)} else {message:(tostring[0:1000])} end' "$exec_response" 2>/dev/null || head -c 1000 "$exec_response"
+            jq -c 'if type == "object" then {error_code:(.error.code // .error_code // .code // null),message:(.error.message // .message // null),request_id:(.error.requestId // .request_id // .requestId // null)} else {message:(tostring[0:1000])} end' "$exec_response" 2>/dev/null || head -c 1000 "$exec_response"
             exit 1
           fi
           result="$(cat "$exec_response")"
