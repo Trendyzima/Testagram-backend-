@@ -848,3 +848,37 @@ func TestNativeSignupFailsClosedWhenMailDeliveryIsPaused(t *testing.T) {
 		t.Fatalf("paused mail created identity=%d queued_messages=%d; want neither", identities, queued)
 	}
 }
+
+
+func TestSignupRejectsInvalidPasswordBeforeNativeMailAvailabilityGate(t *testing.T) {
+	db := nativeRecoveryTestDatabase(t)
+	t.Setenv("TESTAGRAM_MAIL_DELIVERY_ENABLED", "false")
+	t.Setenv("TESTAGRAM_MAIL_ENCRYPTION_KEY", "")
+	email := fmt.Sprintf("invalid-password-%d@example.test", time.Now().UTC().UnixNano())
+	username := fmt.Sprintf("ipw%d", time.Now().UTC().UnixNano())
+
+	body, err := json.Marshal(authInput{
+		Email: email, Username: username, Password: "short",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/signup", strings.NewReader(string(body)))
+	req.RemoteAddr = "192.0.2.249:23456"
+	rec := httptest.NewRecorder()
+	if !(&service{db: db}).authRespond(rec, req, "signup") {
+		t.Fatal("signup route was not handled")
+	}
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "INVALID_PASSWORD") {
+		t.Fatalf("invalid password with paused mail returned status=%d body=%s; want 400 INVALID_PASSWORD", rec.Code, rec.Body.String())
+	}
+	var identities int
+	if err := db.QueryRow(context.Background(),
+		"SELECT count(*) FROM testagram_auth.identities WHERE email_normalized=$1", email,
+	).Scan(&identities); err != nil {
+		t.Fatal(err)
+	}
+	if identities != 0 {
+		t.Fatalf("invalid password created %d identity records", identities)
+	}
+}
