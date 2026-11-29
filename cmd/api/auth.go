@@ -269,6 +269,13 @@ func (s *service) authSendEmail(ctx context.Context, recipient, subject, html st
 	return s.enqueueAuthEmail(ctx, recipient, subject, html)
 }
 
+// Authentication email must be deliverable before creating or rotating a
+// verification/recovery capability. The deployment keeps this gate closed
+// until direct-MX egress, sender DNS, DKIM and bounce ingress are accepted.
+func authMailDeliveryReady() bool {
+	return mailRuntimeConfigurationError() == nil
+}
+
 func (s *service) authRespond(w http.ResponseWriter, r *http.Request, action string) bool {
 	if !s.cors(w, r) {
 		writeJSON(w, http.StatusForbidden, errorBody("ORIGIN_NOT_ALLOWED", "Origin is not allowed", requestID(r)))
@@ -347,6 +354,10 @@ func (s *service) authRespond(w http.ResponseWriter, r *http.Request, action str
 		}
 		if usernameTaken {
 			writeJSON(w, http.StatusConflict, errorBody("USERNAME_TAKEN", "That username is already in use. Choose another username.", requestID(r)))
+			return true
+		}
+		if !authMailDeliveryReady() {
+			writeJSON(w, http.StatusServiceUnavailable, errorBody("EMAIL_UNAVAILABLE", "Account verification email delivery is temporarily unavailable. Please try again later.", requestID(r)))
 			return true
 		}
 		passwordHash, err := authPasswordHash(in.Password)
@@ -456,6 +467,10 @@ func (s *service) authRespond(w http.ResponseWriter, r *http.Request, action str
 		writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "message": "Check your email to verify your Testagram account."})
 		return true
 	case "resend-verification":
+		if !authMailDeliveryReady() {
+			writeJSON(w, http.StatusServiceUnavailable, errorBody("EMAIL_UNAVAILABLE", "Verification email delivery is temporarily unavailable. Please try again later.", requestID(r)))
+			return true
+		}
 		// Keep the response generic for invalid, unknown and already-verified
 		// addresses, but never report success when an eligible resend could not
 		// be prepared, queued or committed.
@@ -751,6 +766,12 @@ func (s *service) authRespond(w http.ResponseWriter, r *http.Request, action str
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"revoked": true}, "error": nil, "request_id": requestID(r)})
 		return true
 	case "forgot-password":
+		if !authMailDeliveryReady() {
+			// This response is independent of account existence, preserving the
+			// recovery endpoint's anti-enumeration contract during mail outages.
+			writeJSON(w, http.StatusServiceUnavailable, errorBody("EMAIL_UNAVAILABLE", "Password recovery email delivery is temporarily unavailable. Please try again later.", requestID(r)))
+			return true
+		}
 		email, err := authEmail(in.Email)
 		if err != nil {
 			writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "message": "If the account exists, password recovery instructions will be sent."})
