@@ -6,3 +6,11 @@ preview_urls = false
 
 [vars]
 TESTAGRAM_BOUNCE_INGRESS_URL = "https://api.testagram.site/internal/mail/bounce"
+
+[[durable_objects.bindings]]
+name = "BOUNCE_DELIVERIES"
+class_name = "BounceDelivery"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["BounceDelivery"]
