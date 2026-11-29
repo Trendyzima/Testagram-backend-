@@ -740,6 +740,16 @@ func (s *service) internalRoutes() http.Handler {
 			http.Error(w, "database unavailable", http.StatusServiceUnavailable)
 			return
 		}
+		ready, err := socialSearchSchemaReady(ctx, s.db)
+		if err != nil {
+			log.Printf("event=readiness_failed component=social_search error_type=%T", err)
+			http.Error(w, "social search schema unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		if !ready {
+			http.Error(w, "social search schema unavailable", http.StatusServiceUnavailable)
+			return
+		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ready\n"))
