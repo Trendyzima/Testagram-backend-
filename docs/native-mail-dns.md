@@ -32,7 +32,7 @@ tests pass.
 
 ## Read-only network diagnostic
 
-After the workflow update is merged, every push to `main` runs a read-only probe against the existing machine; the same probe can also be manually dispatched with `diagnose_native_mail_egress=true` and `confirm_production_deploy=false`. It checks two independent public IPv4 lookups, PTR, current `mail.testagram.site` A, TCP/25, SMTP EHLO and certificate-verified STARTTLS to Gmail, Outlook and Yahoo MX hosts. It sends no email, does not wake/start/resume the machine, and changes no DNS or services. Production deployment remains separately manual. Static/dedicated status still requires explicit InstaBox provider confirmation.
+The diagnostic is operator-dispatched only with `diagnose_native_mail_egress=true` and `confirm_production_deploy=false`; ordinary pushes and pull requests must never invoke it. It checks two independent public IPv4 lookups, PTR, current `mail.testagram.site` A, TCP/25, SMTP EHLO and certificate-verified STARTTLS to Gmail, Outlook and Yahoo MX hosts. It sends no email and changes no DNS, services or machine lifecycle intent. Important: InstaBox `exec` can wake a machine that has automatically paused while idle, so running this diagnostic may incur runtime; dispatch it only when an operator explicitly wants this check. It does not issue a start/resume lifecycle call. Production deployment remains separately manual. Static/dedicated status still requires explicit InstaBox provider confirmation.
 
 ## Outbound DNS reconciliation
 
