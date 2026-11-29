@@ -18,7 +18,7 @@ interface BounceDeliveryRecord {
 const MAX_MESSAGE_BYTES = 1 << 20;
 const MAX_DELIVERY_ATTEMPTS = 40;
 const MAX_DELIVERY_AGE_MS = 14 * 24 * 60 * 60 * 1000;
-const RECIPIENT = /^b\\+[A-Za-z0-9_-]{32}@bounces\\.testagram\\.site$/;
+const RECIPIENT = /^b\+[A-Za-z0-9_-]{32}@bounces\.testagram\.site$/;
 const RETRYABLE_BACKOFF_CAP_MS = 6 * 60 * 60 * 1000;
 const RETAINED_TOMBSTONE_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -242,7 +242,7 @@ export default {
     const signature = (request.headers.get("X-Testagram-Health-Signature") || "").toLowerCase();
     const signedAt = Number(timestamp);
     if (
-      !/^\\d{10}$/.test(timestamp) ||
+      !/^\d{10}$/.test(timestamp) ||
       !Number.isSafeInteger(signedAt) ||
       Math.abs(Math.floor(Date.now() / 1000) - signedAt) > 300 ||
       env.TESTAGRAM_BOUNCE_INGRESS_SECRET.length < 32
@@ -306,11 +306,11 @@ export default {
     // invoking Email Workers. Do not trust sender-supplied auth-result headers.
     const authenticationResults = message.headers.get("authentication-results") || "";
     const trustedAuthenticationResult = authenticationResults
-      .split(/,\\s*(?=[A-Za-z0-9.-]+\\s*;)/, 1)[0]
+      .split(/,\s*(?=[A-Za-z0-9.-]+\s*;)/, 1)[0]
       .trim();
     if (
-      !/^mx\\.cloudflare\\.net\\s*;/i.test(trustedAuthenticationResult) ||
-      !/\\b(?:spf|dkim|dmarc)=pass\\b/i.test(trustedAuthenticationResult)
+      !/^mx\.cloudflare\.net\s*;/i.test(trustedAuthenticationResult) ||
+      !/\b(?:spf|dkim|dmarc)=pass\b/i.test(trustedAuthenticationResult)
     ) {
       // A valid DSN may be emitted by an MTA whose From domain does not align
       // for DMARC. Accept a Cloudflare-verified SPF, DKIM, or DMARC pass; the
