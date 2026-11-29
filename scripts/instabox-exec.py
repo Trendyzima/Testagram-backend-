@@ -14,9 +14,15 @@ def fail(message: str, code: int = 2) -> "NoReturn":
 
 
 def main() -> int:
-    if len(sys.argv) != 2 or not sys.argv[1].strip():
-        fail("usage: instabox-exec.py MACHINE_ID < request.json")
+    if len(sys.argv) not in (2, 3) or not sys.argv[1].strip():
+        fail("usage: instabox-exec.py MACHINE_ID [TIMEOUT_SECONDS] < request.json")
     machine_id = sys.argv[1].strip()
+    try:
+        timeout = float(sys.argv[2]) if len(sys.argv) == 3 else 160.0
+        if not 1 <= timeout <= 300:
+            raise ValueError("timeout outside 1..300 seconds")
+    except ValueError as exc:
+        fail(f"invalid InstaBox exec timeout: {exc}")
     token = os.environ.get("INSTABOX_API_KEY", "").strip()
     if not token:
         fail("INSTABOX_API_KEY is not set")
@@ -46,7 +52,7 @@ def main() -> int:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=160) as response:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
             body = response.read()
             sys.stdout.buffer.write(body)
             sys.stdout.buffer.flush()
