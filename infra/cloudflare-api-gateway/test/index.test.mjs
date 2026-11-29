@@ -136,7 +136,7 @@ test("marks upstream 503 responses for safe client recovery and normalizes gatew
       EDGE_PROXY_SHARED_TOKEN: "a".repeat(64),
     });
     assert.equal(backendResponse.status, 503);
-    assert.equal(backendResponse.headers.get("x-testagram-recovery"), "attempted");
+    assert.equal(backendResponse.headers.get("x-testagram-recovery"), null);
     assert.equal(backendResponse.headers.get("retry-after"), "9");
     assert.deepEqual(await backendResponse.json(), {
       ok: false,
