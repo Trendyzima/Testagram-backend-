@@ -29,6 +29,7 @@ class CloudflareApiGatewayDeploymentOrderTests(unittest.TestCase):
         self.assertIn("header X-Forwarded-Host api.testagram.site", CADDYFILE)
         self.assertIn("handle @api_probe", CADDYFILE)
         self.assertIn("reverse_proxy api:8080", CADDYFILE)
+        self.assertIn("header_up -X-Testagram-Edge-Token", CADDYFILE)
         self.assertIn("@api_private_observability path /readyz /metrics", CADDYFILE)
         self.assertIn("handle @api_private_observability", CADDYFILE)
         self.assertIn("respond 404", CADDYFILE)
