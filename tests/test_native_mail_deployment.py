@@ -37,7 +37,7 @@ class NativeMailDeploymentTest(unittest.TestCase):
         mail = (ROOT / "cmd/api/mail.go").read_text()
         self.assertIn("TESTAGRAM_MAIL_DELIVERY_ENABLED", compose)
         self.assertIn("export TESTAGRAM_MAIL_DELIVERY_ENABLED", deploy)
-        self.assertIn('EqualFold(strings.TrimSpace(os.Getenv("TESTAGRAM_MAIL_DELIVERY_ENABLED")), "false")', mail)
+        self.assertIn('!strings.EqualFold(strings.TrimSpace(os.Getenv("TESTAGRAM_MAIL_DELIVERY_ENABLED")), "true")', mail)
         pause = deploy.index("write_env_value TESTAGRAM_MAIL_DELIVERY_ENABLED false")
         api_start = deploy.index("up -d --force-recreate object-storage object-init api")
         worker = deploy.index("deploy-cloudflare-bounce-worker.sh")
