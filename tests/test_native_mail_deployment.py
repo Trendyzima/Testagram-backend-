@@ -56,6 +56,7 @@ class NativeMailDeploymentTest(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/instabox-deploy.yml").read_text()
         diagnostic = workflow.split("  diagnose-native-mail-egress:", 1)[1].split("\n  deploy:", 1)[0]
         self.assertIn("inputs.confirm_diagnostic_wake == true", diagnostic)
+        self.assertIn("uses: actions/checkout@v4", diagnostic)
         self.assertIn("/v1/machines/$INSTABOX_MACHINE_ID/start", diagnostic)
         wake = diagnostic.index("/v1/machines/$INSTABOX_MACHINE_ID/start")
         exec_call = diagnostic.index('python3 scripts/instabox-exec.py "$INSTABOX_MACHINE_ID" 150')
