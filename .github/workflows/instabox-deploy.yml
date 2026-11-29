@@ -312,12 +312,12 @@ jobs:
           # anything specific to the longer diagnostic script.
           jq -n -c '{cmd:"printf \"instabox-exec-contract-ok\\n\"",timeoutSeconds:15,noHistory:true}' > "$smoke_payload"
           jq -e 'type == "object" and (.cmd | type == "string" and length > 0) and .timeoutSeconds == 15 and .noHistory == true' "$smoke_payload" >/dev/null
-          smoke_status="$(curl --http1.1 --silent --show-error --connect-timeout 10 --max-time 30 \\
-            -o "$smoke_response" -w '%{http_code}' -X POST \\
-            -H "X-API-Key: $INSTABOX_API_KEY" \\
-            -H "Accept: application/json" \\
-            -H "Content-Type: application/json" \\
-            --data-binary "@$smoke_payload" \\
+          smoke_status="$(curl --http1.1 --silent --show-error --connect-timeout 10 --max-time 30 \
+            -o "$smoke_response" -w '%{http_code}' -X POST \
+            -H "X-API-Key: $INSTABOX_API_KEY" \
+            -H "Accept: application/json" \
+            -H "Content-Type: application/json" \
+            --data-binary "@$smoke_payload" \
             "https://api.instabox.sh/v1/machines/$INSTABOX_MACHINE_ID/exec" || true)"
           if [[ "$smoke_status" != 2?? ]]; then
             echo "::error::InstaBox minimal exec contract probe failed (HTTP $smoke_status); full SMTP diagnostic was not submitted."
