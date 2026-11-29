@@ -36,6 +36,27 @@ func TestMoneyAmount(t *testing.T) {
 	}
 }
 
+func TestValidWalletTransferStatusKey(t *testing.T) {
+	tests := []struct {
+		name  string
+		value string
+		want  bool
+	}{
+		{name: "valid key", value: "wallet-transfer-123", want: true},
+		{name: "minimum length", value: "12345678", want: true},
+		{name: "too short", value: "short", want: false},
+		{name: "too long", value: strings.Repeat("x", 129), want: false},
+		{name: "newline rejected", value: "valid-key\n", want: false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := validWalletTransferStatusKey(test.value); got != test.want {
+				t.Fatalf("validWalletTransferStatusKey(%q) = %v, want %v", test.value, got, test.want)
+			}
+		})
+	}
+}
+
 func TestNormalizeMpesaPhone(t *testing.T) {
 	tests := []struct {
 		input string
