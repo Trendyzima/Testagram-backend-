@@ -75,6 +75,23 @@ func mailPlainTextFromHTML(value string) string {
 	return strings.TrimSpace(htmlstd.UnescapeString(value))
 }
 
+// validateMailContent rejects messages that would otherwise produce a branded
+// shell with no actual user-facing content. Validate before adding footers so
+// an unsubscribe/footer fragment cannot make an empty notification look valid.
+func validateMailContent(subject, html, plainText string) error {
+	subject = strings.TrimSpace(subject)
+	if subject == "" || len(subject) > 180 || strings.ContainsAny(subject, "\r\n") {
+		return errors.New("mail subject is empty or invalid")
+	}
+	if strings.TrimSpace(html) == "" || len(html) > 256*1024 {
+		return errors.New("mail HTML content is empty or exceeds allowed bounds")
+	}
+	if strings.TrimSpace(plainText) == "" || len(plainText) > 256*1024 {
+		return errors.New("mail text content is empty or exceeds allowed bounds")
+	}
+	return nil
+}
+
 func mailRuntimeConfigurationError() error {
 	if strings.EqualFold(strings.TrimSpace(os.Getenv("TESTAGRAM_MAIL_DELIVERY_ENABLED")), "false") {
 		return errors.New("native mail delivery is paused until bounce ingress is verified")
@@ -142,8 +159,10 @@ func enqueueMailWithPreference(ctx context.Context, executor mailQueueExecutor, 
 	if _, err := mail.ParseAddress(recipient); err != nil {
 		return errors.New("invalid mail recipient")
 	}
-	if len(subject) == 0 || len(subject) > 180 || strings.ContainsAny(subject, "\r\n") || len(html) > 256*1024 {
-		return errors.New("mail content exceeds allowed bounds")
+	subject = strings.TrimSpace(subject)
+	plainText := mailPlainTextFromHTML(html)
+	if err := validateMailContent(subject, html, plainText); err != nil {
+		return err
 	}
 	var preferenceID any
 	var category any

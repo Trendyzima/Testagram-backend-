@@ -33,10 +33,7 @@ func sendNativeSMTP(ctx context.Context, message queuedMail) (string, error) {
 	if err != nil || to.Address == "" {
 		return "", permanentMailError{code: "MAIL_RECIPIENT_INVALID"}
 	}
-	if strings.ContainsAny(message.Subject, "\r\n") || strings.TrimSpace(message.Subject) == "" || len(message.Subject) > 180 {
-		return "", permanentMailError{code: "MAIL_SUBJECT_INVALID"}
-	}
-	if len(message.HTML) == 0 || len(message.HTML) > 256*1024 || len(message.Text) > 256*1024 {
+	if err := validateMailContent(message.Subject, message.HTML, message.Text); err != nil {
 		return "", permanentMailError{code: "MAIL_CONTENT_INVALID"}
 	}
 
