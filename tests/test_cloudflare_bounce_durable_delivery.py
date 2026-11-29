@@ -29,6 +29,8 @@ class TestDurableBounceDelivery(unittest.TestCase):
         self.assertIn("storage.setAlarm(Date.now() + 1000)", source)
         self.assertIn("storage.deleteAll().catch", source)
         self.assertIn("async alarm(): Promise<void>", source)
+        self.assertIn('url.pathname === "/health"', source)
+        self.assertIn("testagram-bounce-health-v1", source)
         self.assertIn("MAX_DELIVERY_ATTEMPTS = 40", source)
         self.assertIn("MAX_DELIVERY_AGE_MS = 14 * 24 * 60 * 60 * 1000", source)
         self.assertIn("retryDelayMs(record.attempts)", source)
