@@ -154,42 +154,44 @@ export class BounceDelivery {
       return;
     }
 
+    let response: Response;
     try {
       const headers = await signedBounceHeaders(
         this.env.TESTAGRAM_BOUNCE_INGRESS_SECRET,
         record.recipient,
         raw,
       );
-      const response = await fetch(this.env.TESTAGRAM_BOUNCE_INGRESS_URL, {
+      response = await fetch(this.env.TESTAGRAM_BOUNCE_INGRESS_URL, {
         method: "POST",
         headers,
         body: raw,
         redirect: "error",
       });
-
-      if (response.ok) {
-        record.status = "accepted";
-        record.acceptedAt = Date.now();
-        record.lastStatus = response.status;
-        await this.state.storage.put("record", record);
-        await this.state.storage.delete("raw");
-        await this.state.storage.setAlarm(record.acceptedAt + RETAINED_TOMBSTONE_MS);
-        console.log("bounce_delivery_accepted", {
-          deliveryId: this.state.id.toString(),
-          status: response.status,
-          attempts: record.attempts + 1,
-        });
-        return;
-      }
-
-      if ([400, 413, 422].includes(response.status)) {
-        await this.markDead(record, response.status, "permanent API rejection");
-        return;
-      }
-      await this.scheduleRetry(record, response.status, "transient API response");
     } catch {
-      await this.scheduleRetry(record, 0, "API transport failure");
+      await this.scheduleRetry(record, 0, "API transport or signing failure");
+      return;
     }
+
+    if (response.ok) {
+      record.status = "accepted";
+      record.acceptedAt = Date.now();
+      record.lastStatus = response.status;
+      await this.state.storage.put("record", record);
+      await this.state.storage.delete("raw");
+      await this.state.storage.setAlarm(record.acceptedAt + RETAINED_TOMBSTONE_MS);
+      console.log("bounce_delivery_accepted", {
+        deliveryId: this.state.id.toString(),
+        status: response.status,
+        attempts: record.attempts + 1,
+      });
+      return;
+    }
+
+    if ([400, 413, 422].includes(response.status)) {
+      await this.markDead(record, response.status, "permanent API rejection");
+      return;
+    }
+    await this.scheduleRetry(record, response.status, "transient API response");
   }
 
   private async scheduleRetry(
