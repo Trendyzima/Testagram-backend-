@@ -40,7 +40,7 @@ class CloudflareApiGatewayDeploymentOrderTests(unittest.TestCase):
         self.assertIn("native direct-MX SMTP", WRANGLER)
         self.assertIn("queues subscription update testagram-mail-delivery-events --id", WORKFLOW)
         self.assertIn("--enabled false", WORKFLOW)
-        self.assertIn("obsolete Cloudflare Email Sending subscription remains enabled", WORKFLOW)
+        self.assertIn("Obsolete Cloudflare Email Sending subscription remains enabled", WORKFLOW)
 
     def test_signed_native_bounce_ingress_uses_the_canonical_recovery_edge(self):
         worker_source = (ROOT / "infra" / "cloudflare-api-gateway" / "src" / "index.mjs").read_text(encoding="utf-8")
