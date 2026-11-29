@@ -133,6 +133,32 @@ jobs:
           auth=(-H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Accept: application/json")
           curl --silent --show-error --fail --connect-timeout 10 --max-time 30 "${auth[@]}" "$API/zones?name=$ZONE_NAME&status=active" -o "$RUNNER_TEMP/mail-zone.json"
           zone_id="$(jq -er --arg name "$ZONE_NAME" --arg account "$ACCOUNT_ID" '.result[] | select(.name == $name and .account.id == $account and .status == "active") | .id' "$RUNNER_TEMP/mail-zone.json")"
+
+          refresh_queue_inventory() {
+            curl --silent --show-error --fail --connect-timeout 10 --max-time 30 "${auth[@]}" \
+              "$API/accounts/$ACCOUNT_ID/queues?per_page=100" -o "$RUNNER_TEMP/queues.json"
+            jq -e '.success == true' "$RUNNER_TEMP/queues.json" >/dev/null || { echo "::error::Cloudflare Queue inventory lookup failed."; exit 1; }
+          }
+          ensure_queue() {
+            local queue_name="$1"
+            refresh_queue_inventory
+            if jq -e --arg name "$queue_name" 'any(.result[]?; .queue_name == $name)' "$RUNNER_TEMP/queues.json" >/dev/null; then
+              echo "Cloudflare Queue already exists: $queue_name"
+              return
+            fi
+            jq -n --arg name "$queue_name" '{queue_name: $name}' > "$RUNNER_TEMP/queue-create.json"
+            curl --silent --show-error --fail --connect-timeout 10 --max-time 30 "${auth[@]}" \
+              -H "Content-Type: application/json" -X POST \
+              --data-binary @"$RUNNER_TEMP/queue-create.json" \
+              "$API/accounts/$ACCOUNT_ID/queues" -o "$RUNNER_TEMP/queue-create-response.json"
+            jq -e '.success == true' "$RUNNER_TEMP/queue-create-response.json" >/dev/null || { echo "::error::Could not create Cloudflare Queue $queue_name."; exit 1; }
+            refresh_queue_inventory
+            jq -e --arg name "$queue_name" 'any(.result[]?; .queue_name == $name)' "$RUNNER_TEMP/queues.json" >/dev/null || { echo "::error::Cloudflare Queue $queue_name was not visible after creation."; exit 1; }
+          }
+          ensure_queue "testagram-mpesa-callback-dlq"
+          ensure_queue "testagram-mpesa-callback-inbox"
+          echo "Durable M-Pesa callback inbox and dead-letter Queue are present before Worker deployment." >> "$GITHUB_STEP_SUMMARY"
+
           # wrangler.toml intentionally has no public route. Deploy the private
           # Worker script first, then install its secret before exposing traffic.
           npx --yes wrangler@4 deploy --config infra/cloudflare-api-gateway/wrangler.toml
