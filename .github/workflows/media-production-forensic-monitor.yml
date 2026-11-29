@@ -28,9 +28,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for key in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID INSTABOX_READONLY_API_KEY; do
-            [[ -n "${!key:-}" ]] || { echo "::error::Required existing production credential $key is unavailable to this run."; exit 1; }
-          done
+          [[ -n "${CLOUDFLARE_API_TOKEN:-}" ]] || { echo "::error::CLOUDFLARE_API_TOKEN is unavailable to this run."; exit 1; }
+          [[ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ]] || { echo "::error::CLOUDFLARE_ACCOUNT_ID is unavailable to this run."; exit 1; }
+          [[ -n "${INSTABOX_READONLY_API_KEY:-}" ]] || { echo "::error::INSTABOX_READONLY_API_KEY is unavailable to this run."; exit 1; }
           echo "Required read-only Cloudflare and InstaBox credentials are available."
 
       - name: Inventory Cloudflare ownership and validate public and direct media origins
