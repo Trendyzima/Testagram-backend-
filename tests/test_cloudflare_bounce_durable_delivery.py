@@ -31,7 +31,6 @@ class TestDurableBounceDelivery(unittest.TestCase):
         self.assertIn("MAX_DELIVERY_ATTEMPTS = 40", source)
         self.assertIn("MAX_DELIVERY_AGE_MS = 14 * 24 * 60 * 60 * 1000", source)
         self.assertIn("retryDelayMs(record.attempts)", source)
-        self.assertIn("application_ready_retry_required", source) if "application_ready_retry_required" in source else None
         self.assertIn("signedBounceHeaders", source)
         self.assertIn("status = \"dead\"", source)
         self.assertIn("status = \"accepted\"", source)
