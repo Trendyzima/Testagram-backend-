@@ -134,7 +134,9 @@ jobs:
           echo "Resolved the existing Testagram machine by its configured name; no machine-ID secret is required."
           echo "machine_id=$INSTABOX_MACHINE_ID" >> "$GITHUB_OUTPUT"
           echo "INSTABOX_MACHINE_ID=$INSTABOX_MACHINE_ID" >> "$GITHUB_ENV"
-        run: |
+       - name: Inspect actual InstaBox SMTP egress without changing machine state
+         shell: bash
+         run: |
           set -euo pipefail
           cmd="$(cat <<'REMOTE'
           set -euo pipefail
