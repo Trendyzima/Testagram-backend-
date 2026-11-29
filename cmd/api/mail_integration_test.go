@@ -809,3 +809,42 @@ func TestResendVerificationKeepsUnknownAddressResponseGeneric(t *testing.T) {
 		t.Fatalf("unknown-address resend disclosed account state or failed: status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }
+
+
+func TestNativeSignupFailsClosedWhenMailDeliveryIsPaused(t *testing.T) {
+	db := nativeRecoveryTestDatabase(t)
+	configureMailWorkerTest(t)
+	t.Setenv("TESTAGRAM_MAIL_DELIVERY_ENABLED", "false")
+
+	email := fmt.Sprintf("mail-paused-signup-%d@example.test", time.Now().UTC().UnixNano())
+	username := fmt.Sprintf("mp%d", time.Now().UTC().UnixNano())
+	body, err := json.Marshal(authInput{
+		Email: email, Username: username, Password: "correct-horse-battery-staple-2026",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/signup", strings.NewReader(string(body)))
+	req.RemoteAddr = "192.0.2.250:23456"
+	rec := httptest.NewRecorder()
+	if !(&service{db: db}).authRespond(rec, req, "signup") {
+		t.Fatal("signup route was not handled")
+	}
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "EMAIL_UNAVAILABLE") {
+		t.Fatalf("paused native mail signup returned status=%d body=%s; want 503 EMAIL_UNAVAILABLE", rec.Code, rec.Body.String())
+	}
+	var identities, queued int
+	if err := db.QueryRow(context.Background(), "SELECT count(*) FROM testagram_auth.identities WHERE email_normalized=$1", email).Scan(&identities); err != nil {
+		t.Fatal(err)
+	}
+	fingerprint, err := mailRecipientFingerprint(email)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(context.Background(), "SELECT count(*) FROM testagram_mail.outbox WHERE recipient_fingerprint=$1", fingerprint).Scan(&queued); err != nil {
+		t.Fatal(err)
+	}
+	if identities != 0 || queued != 0 {
+		t.Fatalf("paused mail created identity=%d queued_messages=%d; want neither", identities, queued)
+	}
+}
