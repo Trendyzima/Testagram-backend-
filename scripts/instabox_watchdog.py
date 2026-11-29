@@ -409,12 +409,12 @@ def main() -> int:
         emit(f"machine has active operation {machine['operationId']}; leaving it undisturbed")
         return 0
 
-    # Operator-approved recovery policy: a stopped or suspended VPS must
-    # be brought back even when desiredState still says stopped/suspended.
-    # Keep the desired-state guard for other states so an operator-requested
-    # non-running state is not mistaken for a recoverable outage.
-    if desired != "running" and machine_state not in ("stopped", "suspended"):
-        emit(f"desiredState={desired}; respecting provider/operator intent")
+    # Provider desiredState is the authoritative operator-intent boundary.
+    # Never wake a machine that an operator intentionally stopped or suspended,
+    # even when automatic recovery has been enabled for unexpected failures.
+    # Idle pause is handled by InstaBox native wake-on-request, not this watchdog.
+    if desired != "running":
+        emit(f"desiredState={desired}; respecting provider/operator intent; no lifecycle action")
         return 0
 
     if machine_state == "stopped":

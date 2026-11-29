@@ -58,7 +58,7 @@ The GitHub intake is deliberately **triage-only**: it records the organ, severit
 
 ## Monitoring and rollback
 
-- Keep the existing five-minute GitHub watchdog enabled as the fallback.
+- The GitHub watchdog is operator-dispatched only; it is not a five-minute scheduled job. Use it for deliberate diagnostics/recovery after confirming operator intent. It requires `desiredState=running` before any lifecycle action.
 - Check InstaBox webhook delivery history and Cloudflare Worker logs after initial registration.
 - A provider/API failure is retried by the Durable Object alarm; repeated failures remain visible in Worker logs and InstaBox delivery history.
 - A start request is not recorded as recovered when it is merely accepted: the Durable Object polls the exact InstaBox operation and then independently reads the exact machine until `state=running` and `desiredState=running` are confirmed. Pending operations remain `starting`; operation failures, identity mismatches and a ten-minute verification timeout fail closed and remain visible in logs.
