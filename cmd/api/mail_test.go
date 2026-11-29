@@ -30,6 +30,33 @@ func TestBrandedMailShellEscapesSubjectAndIncludesAccessibleLayout(t *testing.T)
 	}
 }
 
+func TestValidateMailContentRejectsEmptyOrWhitespaceOnlyMessages(t *testing.T) {
+	cases := []struct {
+		name, subject, html, text string
+	}{
+		{name: "empty subject", subject: "", html: "<p>Verify your email</p>", text: "Verify your email"},
+		{name: "whitespace subject", subject: " \t ", html: "<p>Verify your email</p>", text: "Verify your email"},
+		{name: "empty HTML", subject: "Verify", html: "", text: ""},
+		{name: "whitespace HTML", subject: "Verify", html: " \n\t ", text: ""},
+		{name: "markup without visible content", subject: "Verify", html: "<p><br></p><div> &nbsp; </div>", text: ""},
+		{name: "empty text alternative", subject: "Verify", html: "<p>Verify your email</p>", text: " \n "},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := validateMailContent(tc.subject, tc.html, tc.text); err == nil {
+				t.Fatal("empty or invalid message was accepted")
+			}
+		})
+	}
+}
+
+func TestValidateMailContentAcceptsVerificationMessageWithBothAlternatives(t *testing.T) {
+	html := "<p>Welcome to Testagram.</p><p>Your verification code is <strong>123456</strong>.</p>"
+	if err := validateMailContent("Your Testagram verification code", html, mailPlainTextFromHTML(html)); err != nil {
+		t.Fatalf("valid verification email rejected: %v", err)
+	}
+}
+
 func TestMailRuntimeConfigurationCanPauseOutboundDelivery(t *testing.T) {
 	t.Setenv("TESTAGRAM_MAIL_DELIVERY_ENABLED", "false")
 	if err := mailRuntimeConfigurationError(); err == nil {
