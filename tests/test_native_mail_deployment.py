@@ -175,7 +175,7 @@ class NativeMailDeploymentTest(unittest.TestCase):
         self.assertIn(".smtp_starttls.outlook.ok == true", diagnostic)
         self.assertIn(".smtp_starttls.yahoo.ok == true", diagnostic)
         self.assertIn("certificate-verified SMTP STARTTLS", diagnostic)
-        self.assertIn("outbound TCP/25 to Gmail, Outlook and Yahoo MX hosts", diagnostic)
+        self.assertIn("outbound TCP/25 and certificate-verified SMTP STARTTLS to Gmail, Outlook and Yahoo MX hosts", diagnostic)
         self.assertIn('"mta7.am0.yahoodns.net"', diagnostic)
         self.assertIn("/v1/machines/$INSTABOX_MACHINE_ID/exec", diagnostic)
         self.assertIn("socket.create_connection", diagnostic)
