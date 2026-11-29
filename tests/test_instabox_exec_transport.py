@@ -76,6 +76,13 @@ class InstaBoxExecTransportTests(unittest.TestCase):
         self.assertIn(b"exactly one", result.stderr)
         self.assertIsNone(CaptureHandler.received)
 
+    def test_rejects_invalid_command_field_types_before_network(self):
+        CaptureHandler.received = None
+        result = self.run_helper({"cmd": 7, "argv": ["true"]})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"cmd must be a string", result.stderr)
+        self.assertIsNone(CaptureHandler.received)
+
     def test_preserves_provider_error_body_and_status(self):
         CaptureHandler.status = 400
         CaptureHandler.response_body = b'{"error_code":"bad_request","message":"cmd is required"}'
