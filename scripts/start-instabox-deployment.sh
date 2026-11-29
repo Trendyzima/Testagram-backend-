@@ -110,7 +110,8 @@ sudo docker info >/dev/null
 # Direct-MX delivery must work for every target mailbox family before the
 # release can enable native mail. Test real TCP/25 sockets from the machine,
 # not DNS-only resolution or a GitHub runner's network.
-python3 - <<'PY'
+MAIL_MX_PREFLIGHT_READY=false
+if python3 - <<'PY'
 import json
 import socket
 import smtplib
@@ -180,7 +181,11 @@ if failed:
     raise SystemExit(1)
 print("Verified direct SMTP TCP/25, EHLO and certificate-validated STARTTLS to Gmail, Outlook and Yahoo MX networks.")
 PY
-
+then
+  MAIL_MX_PREFLIGHT_READY=true
+else
+  echo "::warning::Native email preflight failed. Core services will continue deploying, but native mail will remain disabled until SMTP egress is accepted."
+fi
 
 # Native Testagram mail connects directly to recipient MX hosts; no provider preflight or credentials are used.
 
@@ -207,9 +212,16 @@ fi
 TESTAGRAM_BUILD_REVISION="$TESTAGRAM_BACKEND_REVISION"
 export TESTAGRAM_BUILD_REVISION
 echo "Backend release source revision: $TESTAGRAM_BACKEND_REVISION"
-TESTAGRAM_MAIL_EGRESS_IPV4="$(bash "$BACKEND/scripts/verify-instabox-native-mail-egress.sh")"
-export TESTAGRAM_MAIL_EGRESS_IPV4
-echo "Verified current InstaBox outbound SMTP IPv4 and PTR identity."
+MAIL_EGRESS_READY=false
+TESTAGRAM_MAIL_EGRESS_IPV4=""
+if [[ "$MAIL_MX_PREFLIGHT_READY" == "true" ]] && TESTAGRAM_MAIL_EGRESS_IPV4="$(bash "$BACKEND/scripts/verify-instabox-native-mail-egress.sh")"; then
+  MAIL_EGRESS_READY=true
+  echo "Verified current InstaBox outbound SMTP IPv4 and PTR identity."
+else
+  TESTAGRAM_MAIL_EGRESS_IPV4=""
+  echo "::warning::Public SMTP egress IPv4/PTR is not accepted. Native mail will remain paused; Backend, Data Centre and other core services can still deploy."
+fi
+export TESTAGRAM_MAIL_EGRESS_IPV4 MAIL_EGRESS_READY
 sync_repo https://github.com/Trendyzima/Testagram-data-centre-.git "$DATACENTRE"
 
 sync_repo https://github.com/Trendyzima/cdn-.git "$REPOS/cdn"
@@ -424,8 +436,17 @@ write_env_value TESTAGRAM_DKIM_PRIVATE_KEY_FILE "/run/testagram-mail/dkim-privat
 write_env_value TESTAGRAM_DKIM_SELECTOR "tg2026"
 write_env_value TESTAGRAM_MAIL_BOUNCE_LISTEN_ADDR ""
 DKIM_PUBLIC_KEY="$(sudo openssl pkey -in "$MAIL_KEY_DIR/dkim-private.pem" -pubout -outform DER | base64 -w0)"
-TESTAGRAM_MAIL_EGRESS_IPV4="$TESTAGRAM_MAIL_EGRESS_IPV4" DKIM_PUBLIC_KEY="$DKIM_PUBLIC_KEY" CLOUDFLARE_API_TOKEN="$CLOUDFLARE_API_TOKEN" bash "$BACKEND/scripts/reconcile-instabox-native-mail-dns.sh"
-echo "Publish DKIM TXT at tg2026._domainkey.testagram.site: v=DKIM1; k=rsa; p=$DKIM_PUBLIC_KEY"
+MAIL_DNS_READY=false
+if [[ "$MAIL_EGRESS_READY" == "true" ]]; then
+  if TESTAGRAM_MAIL_EGRESS_IPV4="$TESTAGRAM_MAIL_EGRESS_IPV4" DKIM_PUBLIC_KEY="$DKIM_PUBLIC_KEY" CLOUDFLARE_API_TOKEN="$CLOUDFLARE_API_TOKEN" bash "$BACKEND/scripts/reconcile-instabox-native-mail-dns.sh"; then
+    MAIL_DNS_READY=true
+    echo "Native mail DNS identity reconciled against the verified InstaBox egress address."
+  else
+    echo "::warning::Native mail DNS reconciliation failed. Core deployment continues with native mail disabled."
+  fi
+else
+  echo "Skipping native mail DNS changes because public SMTP egress identity has not been accepted."
+fi
 # The edge proxy token must match the Cloudflare API Worker credential. Never
 # generate a replacement here: a mismatch would make the canonical API route fail closed.
 write_env_value EDGE_PROXY_SHARED_TOKEN "$EDGE_PROXY_SHARED_TOKEN"
@@ -1371,42 +1392,55 @@ echo "Data Centre overlay status: $overlay_status"
 sudo docker compose --env-file "$BASE_ENV" -f "$BASE_COMPOSE" ps
 sudo docker compose --env-file "$DC_ENV" -f "$DATACENTRE/backend/docker-compose.yml" ps || true
 printf '%s\n' "$overlay_status" > "$ROOT/overlay-status.txt"
-# The verified InstaBox egress identity is now published for outbound SMTP only.
-# Cloudflare Email Routing owns bounces.testagram.site MX; no inbound SMTP is exposed.
-TESTAGRAM_MAIL_BOUNCE_INGRESS_KEY="$TESTAGRAM_MAIL_BOUNCE_INGRESS_KEY" \
-CLOUDFLARE_API_TOKEN="$CLOUDFLARE_API_TOKEN" CLOUDFLARE_WORKERS_DEPLOY_TOKEN="$CLOUDFLARE_WORKERS_DEPLOY_TOKEN" \
-CLOUDFLARE_ACCOUNT_ID="$CLOUDFLARE_ACCOUNT_ID" \
-bash "$BACKEND/scripts/deploy-cloudflare-bounce-worker.sh" "$BACKEND/cloudflare/email-bounce-worker"
+# Native mail is independent of core platform deployment. Keep its outbox
+# fail-closed unless SMTP egress identity, MX STARTTLS, DNS and bounce ingress
+# all pass in this deployment.
+MAIL_BOUNCE_READY=false
+if [[ "$MAIL_EGRESS_READY" == "true" && "$MAIL_DNS_READY" == "true" ]]; then
+  if TESTAGRAM_MAIL_BOUNCE_INGRESS_KEY="$TESTAGRAM_MAIL_BOUNCE_INGRESS_KEY" \
+    CLOUDFLARE_API_TOKEN="$CLOUDFLARE_API_TOKEN" CLOUDFLARE_WORKERS_DEPLOY_TOKEN="$CLOUDFLARE_WORKERS_DEPLOY_TOKEN" \
+    CLOUDFLARE_ACCOUNT_ID="$CLOUDFLARE_ACCOUNT_ID" \
+    bash "$BACKEND/scripts/deploy-cloudflare-bounce-worker.sh" "$BACKEND/cloudflare/email-bounce-worker"; then
+    MAIL_BOUNCE_READY=true
+  else
+    echo "::warning::Bounce ingress deployment/health acceptance failed. Native mail remains disabled; core deployment continues."
+  fi
+else
+  echo "Skipping native mail activation because SMTP egress or DNS acceptance is incomplete."
+fi
 
-# Only now is the Cloudflare bounce route installed and its Worker-to-API
-# health probe verified. Re-enable the native sender and restart the API.
-write_env_value TESTAGRAM_MAIL_DELIVERY_ENABLED true
-TESTAGRAM_MAIL_DELIVERY_ENABLED=true
-export TESTAGRAM_MAIL_DELIVERY_ENABLED
-sudo docker compose --env-file "$BASE_ENV" -f "$BASE_COMPOSE" up -d --no-deps --force-recreate api
-api_container="$(sudo docker compose --env-file "$BASE_ENV" -f "$BASE_COMPOSE" ps -q api)"
-if [[ -z "$api_container" ]]; then
-  echo "::error::Backend API container disappeared while enabling native mail delivery."
-  exit 1
+if [[ "$MAIL_EGRESS_READY" == "true" && "$MAIL_DNS_READY" == "true" && "$MAIL_BOUNCE_READY" == "true" ]]; then
+  write_env_value TESTAGRAM_MAIL_DELIVERY_ENABLED true
+  TESTAGRAM_MAIL_DELIVERY_ENABLED=true
+  export TESTAGRAM_MAIL_DELIVERY_ENABLED
+  sudo docker compose --env-file "$BASE_ENV" -f "$BASE_COMPOSE" up -d --no-deps --force-recreate api
+  api_container="$(sudo docker compose --env-file "$BASE_ENV" -f "$BASE_COMPOSE" ps -q api)"
+  if [[ -z "$api_container" ]]; then
+    echo "::error::API container disappeared while enabling native mail delivery."
+    exit 1
+  fi
+  api_health=""
+  for attempt in $(seq 1 60); do
+    api_health="$(sudo docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$api_container" 2>/dev/null || true)"
+    [[ "$api_health" == "healthy" ]] && break
+    [[ "$api_health" == "unhealthy" ]] && break
+    sleep 2
+  done
+  if [[ "$api_health" != "healthy" ]]; then
+    echo "::error::API did not become healthy after enabling native mail delivery; the outbox gate may remain closed in the running container."
+    sudo docker compose --env-file "$BASE_ENV" -f "$BASE_COMPOSE" logs --tail=120 api
+    exit 1
+  fi
+  api_actual_image_id="$(sudo docker inspect --format '{{.Image}}' "$api_container")"
+  if [[ "$api_actual_image_id" != "$api_expected_image_id" ]]; then
+    echo "::error::API image changed unexpectedly while enabling native mail delivery."
+    exit 1
+  fi
+  echo "Native mail outbox delivery enabled only after verified SMTP egress, DNS and Cloudflare bounce ingress acceptance."
+else
+  write_env_value TESTAGRAM_MAIL_DELIVERY_ENABLED false
+  echo "::warning::Core services deployed; native mail outbox remains paused pending complete SMTP and bounce acceptance."
 fi
-api_health=""
-for attempt in $(seq 1 60); do
-  api_health="$(sudo docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$api_container" 2>/dev/null || true)"
-  [[ "$api_health" == "healthy" ]] && break
-  [[ "$api_health" == "unhealthy" ]] && break
-  sleep 2
-done
-if [[ "$api_health" != "healthy" ]]; then
-  echo "::error::Backend API did not become healthy after enabling native mail delivery; the outbox gate may remain closed in the running container."
-  sudo docker compose --env-file "$BASE_ENV" -f "$BASE_COMPOSE" logs --tail=120 api
-  exit 1
-fi
-api_actual_image_id="$(sudo docker inspect --format '{{.Image}}' "$api_container")"
-if [[ "$api_actual_image_id" != "$api_expected_image_id" ]]; then
-  echo "::error::API image changed unexpectedly while enabling native mail delivery."
-  exit 1
-fi
-echo "Native mail outbox delivery enabled only after Cloudflare bounce ingress and Worker-to-API health checks passed."
 echo "DEPLOY_EXIT=0"
 REMOTE_SCRIPT
 chmod 700 "$ROOT/deploy.sh"
