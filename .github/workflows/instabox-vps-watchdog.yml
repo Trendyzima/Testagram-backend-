@@ -96,7 +96,9 @@ jobs:
             echo "- Recovery: operator-dispatched only; automatic lifecycle recovery is opt-in and defaults off"
             echo "- Idle-paused machines should wake on real user requests through InstaBox native wake-on-use"
             echo "- No scheduled health pings, pause/resume cycling, or artificial activity"
-            echo "- Only stopped/suspended provider states initiate lifecycle actions; three failed app probes are reported but never restart a running VPS"
+            echo "- Recovery requires provider desiredState=running; intentional stopped/suspended states are never overridden" >> "$GITHUB_STEP_SUMMARY"
+            echo "- Idle pause uses InstaBox native wake-on-request; no scheduled pings or forced resume cycles" >> "$GITHUB_STEP_SUMMARY"
+            echo "- Three failed app probes are reported but never restart a running VPS" >> "$GITHUB_STEP_SUMMARY"
             echo
             echo "See the run log for provider state and any recovery verification details."
           } >> "$GITHUB_STEP_SUMMARY"
