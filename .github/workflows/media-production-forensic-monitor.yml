@@ -1,0 +1,229 @@
+name: Testagram media production forensic monitor
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testagram-media-production-forensic-monitor
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Read-only Cloudflare, InstaBox and public media acceptance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: production
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      INSTABOX_READONLY_API_KEY: ${{ secrets.INSTABOX_READONLY_API_KEY }}
+      INSTABOX_MACHINE_NAME: ${{ vars.INSTABOX_MACHINE_NAME || 'testagramdb' }}
+    steps:
+      - name: Verify credential presence without exposing values
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ -n "${CLOUDFLARE_API_TOKEN:-}" ]] || { echo "::error::CLOUDFLARE_API_TOKEN is unavailable to this run."; exit 1; }
+          [[ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ]] || { echo "::error::CLOUDFLARE_ACCOUNT_ID is unavailable to this run."; exit 1; }
+          [[ -n "${INSTABOX_READONLY_API_KEY:-}" ]] || { echo "::error::INSTABOX_READONLY_API_KEY is unavailable to this run."; exit 1; }
+          echo "Required read-only Cloudflare and InstaBox credentials are available."
+
+      - name: Inventory Cloudflare ownership and validate public and direct media origins
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          CF_API="https://api.cloudflare.com/client/v4"
+          IB_API="https://api.instabox.sh"
+          expected_version="2026-11-15-private-health-listener-v1"
+          failures=0
+          report="$GITHUB_STEP_SUMMARY"
+
+          fail() {
+            echo "::error::$1"
+            failures=$((failures + 1))
+          }
+          cf_get() {
+            local path="$1" out="$2" status
+            status="$(curl --silent --show-error --connect-timeout 8 --max-time 35 \
+              -o "$out" -w '%{http_code}' \
+              -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+              -H 'Accept: application/json' "$CF_API$path")"
+            [[ "$status" == "200" ]] && jq -e '.success == true' "$out" >/dev/null
+          }
+          ib_get() {
+            local path="$1" out="$2" status
+            status="$(curl --silent --show-error --connect-timeout 8 --max-time 35 \
+              -o "$out" -w '%{http_code}' \
+              -H "X-API-Key: $INSTABOX_READONLY_API_KEY" \
+              -H 'Accept: application/json' "$IB_API$path")"
+            [[ "$status" == "200" ]]
+          }
+          check_http_identity() {
+            local url="$1" label="$2" headers="$3" body="$4" status
+            status="$(curl --silent --show-error --connect-timeout 6 --max-time 20 \
+              -H 'Cache-Control: no-cache' -D "$headers" -o "$body" -w '%{http_code}' \
+              "$url/healthz?forensic_monitor=$GITHUB_RUN_ID" || true)"
+            if [[ "$status" != "200" ]] ||
+               ! grep -Eiq '^x-testagram-cdn:[[:space:]]*testagram-edge[[:space:]]*$' "$headers" ||
+               ! grep -Eiq "^x-testagram-cdn-version:[[:space:]]*${expected_version}[[:space:]]*$" "$headers" ||
+               ! jq -e '.ok == true and .service == "testagram-cdn"' "$body" >/dev/null 2>&1; then
+              fail "$label does not serve the pinned Go CDN identity/version (HTTP $status)."
+              return 1
+            fi
+            echo "- $label: canonical Go CDN identity and pinned version verified (HTTP 200)." >> "$report"
+          }
+
+          {
+            echo "## Testagram media production forensic monitor"
+            echo "- Timestamp: $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+            echo "- Mode: read-only; no machine wake/start, DNS change, Worker deployment, R2 mutation or object operation."
+            echo "- Required CDN version: $expected_version"
+          } >> "$report"
+
+          # Cloudflare token validity and exact active zone/account ownership.
+          if ! cf_get "/user/tokens/verify" "$tmp/token.json"; then
+            fail "Cloudflare token verification failed."
+          elif [[ "$(jq -r '.result.status // "unknown"' "$tmp/token.json")" != "active" ]]; then
+            fail "Cloudflare token is not active."
+          else
+            echo "- Cloudflare token: active." >> "$report"
+          fi
+
+          if cf_get "/zones?name=testagram.site&per_page=50&page=1" "$tmp/zones.json"; then
+            zone_id="$(jq -r '[.result[]? | select(.name=="testagram.site" and .status=="active")][0].id // empty' "$tmp/zones.json")"
+            zone_account="$(jq -r '[.result[]? | select(.name=="testagram.site" and .status=="active")][0].account.id // empty' "$tmp/zones.json")"
+            if [[ -z "$zone_id" || "$zone_account" != "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+              fail "Could not prove the active testagram.site zone belongs to the configured Cloudflare account."
+              zone_id=""
+            else
+              echo "- Zone: active testagram.site zone belongs to the configured account." >> "$report"
+            fi
+          else
+            fail "Cloudflare zone inventory failed."
+            zone_id=""
+          fi
+
+          # A single enabled production Worker custom domain must own media.testagram.site.
+          if [[ -n "$zone_id" ]] && cf_get "/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/domains?per_page=100&page=1" "$tmp/worker-domains.json"; then
+            if jq -e '((.result_info.total_pages // 1) <= 1)' "$tmp/worker-domains.json" >/dev/null; then
+              media_worker_count="$(jq --arg zone "$zone_id" '[.result[]? | select(.hostname=="media.testagram.site" and .zone_id==$zone)] | length' "$tmp/worker-domains.json")"
+              if [[ "$media_worker_count" == "1" ]] &&
+                 jq -e --arg zone "$zone_id" '.result[]? | select(.hostname=="media.testagram.site" and .zone_id==$zone and .service=="testagram-cdn" and .enabled==true and ((.previews_enabled // false)==false))' "$tmp/worker-domains.json" >/dev/null; then
+                echo "- Cloudflare Worker ownership: exactly one enabled production testagram-cdn custom domain for media.testagram.site." >> "$report"
+              else
+                fail "media.testagram.site is not attached exactly once to the enabled production testagram-cdn Worker."
+                jq -c --arg zone "$zone_id" '[.result[]? | select(.hostname=="media.testagram.site" and .zone_id==$zone) | {hostname,service,enabled,previews_enabled}]' "$tmp/worker-domains.json" >> "$report"
+              fi
+            else
+              fail "Worker custom-domain inventory is paginated; ownership cannot be proven from the first page."
+            fi
+          else
+            fail "Cloudflare Worker custom-domain inventory is unavailable."
+          fi
+
+          # Enumerate every R2 bucket using Cloudflare's cursor pagination.
+          # Never infer a clean ownership state from only the first page.
+          bucket_names="$tmp/r2-bucket-names.txt"
+          : > "$bucket_names"
+          cursor=""
+          r2_inventory_ok=true
+          for page in $(seq 1 100); do
+            args=(--get --data-urlencode "per_page=1000")
+            [[ -z "$cursor" ]] || args+=(--data-urlencode "cursor=$cursor")
+            bucket_status="$(curl --silent --show-error --connect-timeout 8 --max-time 35 \
+              -o "$tmp/buckets.json" -w '%{http_code}' \
+              -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+              -H 'Accept: application/json' "${args[@]}" \
+              "$CF_API/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets" || true)"
+            if [[ "$bucket_status" != "200" ]] || ! jq -e '.success == true and (.result.buckets | type=="array")' "$tmp/buckets.json" >/dev/null 2>&1; then
+              fail "Cloudflare R2 bucket inventory failed on page $page."
+              r2_inventory_ok=false
+              break
+            fi
+            jq -r '.result.buckets[]?.name // empty' "$tmp/buckets.json" >> "$bucket_names"
+            next_cursor="$(jq -r '.result_info.cursor // ""' "$tmp/buckets.json")"
+            if [[ -z "$next_cursor" ]]; then
+              break
+            fi
+            if [[ "$next_cursor" == "$cursor" || "$page" == "100" ]]; then
+              fail "Cloudflare R2 cursor pagination did not advance or exceeded 100 pages; ownership cannot be proven."
+              r2_inventory_ok=false
+              break
+            fi
+            cursor="$next_cursor"
+          done
+          if [[ "$r2_inventory_ok" == true ]]; then
+            r2_owner_found=false
+            while IFS= read -r bucket; do
+              [[ -n "$bucket" ]] || continue
+              if cf_get "/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets/$bucket/domains/custom" "$tmp/r2-domains.json"; then
+                if jq -e '.domains[]? | select(.domain=="media.testagram.site")' "$tmp/r2-domains.json" >/dev/null; then
+                  r2_owner_found=true
+                  echo "- R2 binding found for media.testagram.site on bucket: $bucket (hostname ownership conflict)." >> "$report"
+                fi
+              else
+                fail "Could not inspect custom-domain bindings for R2 bucket $bucket."
+              fi
+            done < "$bucket_names"
+            if [[ "$r2_owner_found" == true ]]; then
+              fail "R2 still owns or advertises a custom-domain binding for media.testagram.site; do not detach it without an explicit reviewed handoff."
+            else
+              echo "- R2: all enumerated buckets inspected; none advertises media.testagram.site as a custom domain. Bucket data was not touched." >> "$report"
+            fi
+          fi
+
+          # Resolve the intended machine by its configured name using GET-only API calls.
+          machine_id=""
+          if ib_get "/v1/machines" "$tmp/machines.json" && jq -e '.machines | type=="array"' "$tmp/machines.json" >/dev/null; then
+            machine_id="$(jq -r --arg name "$INSTABOX_MACHINE_NAME" '([.machines[]? | select(.name==$name)][0].id) // empty' "$tmp/machines.json")"
+          fi
+          if [[ -z "$machine_id" || ! "$machine_id" =~ ^m_[a-z2-7]{26}$ ]]; then
+            fail "Could not resolve the configured InstaBox machine by exact name using the read-only credential."
+          elif ib_get "/v1/machines/$machine_id" "$tmp/machine.json"; then
+            machine_state="$(jq -r '.state // "unknown"' "$tmp/machine.json")"
+            machine_ready="$(jq -r '.runtime.ready // false' "$tmp/machine.json")"
+            echo "- InstaBox machine: exact configured machine resolved; state=$machine_state; runtime.ready=$machine_ready. No wake or lifecycle action attempted." >> "$report"
+            if [[ "$machine_state" != "running" || "$machine_ready" != "true" ]]; then
+              fail "InstaBox machine is not already running and ready; this monitor intentionally will not wake it."
+            fi
+            suffix="${machine_id#m_}"
+            origin="https://8081-$suffix.instabox.tech"
+            if ib_get "/v1/machines/$machine_id/ports" "$tmp/ports.json"; then
+              if ! jq -e '.ports[]? | select(.port==8081)' "$tmp/ports.json" >/dev/null; then
+                fail "InstaBox machine does not report public port 8081 for the Go CDN."
+              else
+                echo "- InstaBox port inventory: Go CDN port 8081 is published." >> "$report"
+              fi
+            else
+              fail "Could not read InstaBox public-port inventory."
+            fi
+            check_http_identity "$origin" "Direct InstaBox CDN origin" "$tmp/origin.headers" "$tmp/origin.json" || true
+          else
+            fail "InstaBox machine detail lookup failed."
+          fi
+
+          # Validate the public hostname, including endpoint isolation and anonymous denial.
+          check_http_identity "https://media.testagram.site" "Public media hostname" "$tmp/public.headers" "$tmp/public.json" || true
+          for path in readyz metrics; do
+            status="$(curl --silent --show-error --connect-timeout 6 --max-time 15 -o /dev/null -w '%{http_code}' "https://media.testagram.site/$path?forensic_monitor=$GITHUB_RUN_ID" || true)"
+            if [[ "$status" != "404" ]]; then fail "Public /$path returned HTTP $status; expected 404."; else echo "- Public /$path: HTTP 404." >> "$report"; fi
+          done
+          private_status="$(curl --silent --show-error --connect-timeout 6 --max-time 15 -o "$tmp/private.body" -w '%{http_code}' "https://media.testagram.site/v1/users/cdn-smoke/0123456789abcdef0123456789abcdef?forensic_monitor=$GITHUB_RUN_ID" || true)"
+          case "$private_status" in
+            401|403|404) echo "- Anonymous private media: denied (HTTP $private_status)." >> "$report" ;;
+            *) fail "Anonymous private-media probe returned HTTP $private_status; expected 401, 403 or 404." ;;
+          esac
+
+          if [[ "$failures" -gt 0 ]]; then
+            echo "- Overall result: FAIL ($failures acceptance failure(s))." >> "$report"
+            exit 1
+          fi
+          echo "- Overall result: PASS (all ownership, machine, origin and public contract checks passed)." >> "$report"
