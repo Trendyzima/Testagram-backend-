@@ -242,7 +242,7 @@ class NativeMailDeploymentTest(unittest.TestCase):
         self.assertIn('python3 "$SCRIPT_DIR/instabox-exec.py" "$MACHINE_ID"', script)
         self.assertNotIn('--data-binary @- "$API/v1/machines/$MACHINE_ID/exec"', script)
         self.assertNotIn('-d "$payload" "$API/v1/machines/$MACHINE_ID/exec"', script)
-        self.assertIn("execution outcome is unknown. Do not retry automatically.", script)
+        self.assertIn("execution outcome may be unknown. Do not retry automatically.", script)
         self.assertNotIn("curl --retry 3 --retry-all-errors --retry-delay 2 -fsS -X POST", script)
 
 
