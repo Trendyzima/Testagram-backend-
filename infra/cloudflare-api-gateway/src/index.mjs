@@ -88,9 +88,25 @@ const ORIGIN_GATEWAY_FAILURE_STATUSES = new Set([502, 503, 504, 520, 521, 522, 5
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 }
+function applicationReadyRetry() {
+  const response = json({
+    ok: false,
+    error: "application_ready_retry_required",
+    message: "Testagram is awake and ready. Check the result before repeating this action.",
+  }, 503);
+  const headers = new Headers(response.headers);
+  headers.set("retry-after", "1");
+  headers.set("x-testagram-recovery", "ready");
+  headers.set("x-testagram-edge", "cloudflare-api-gateway-v1");
+  return new Response(response.body, { status: 503, headers });
+}
+
 function recoveryUnavailable(code, retryAfter = null) {
   const seconds = Number.isSafeInteger(retryAfter) && retryAfter > 0 ? Math.min(retryAfter, 86400) : 5;
-  return jsonError(503, code, "Testagram is recovering or temporarily unavailable.", {
+  const message = code === "api_origin_unavailable"
+    ? "Testagram API is waking or temporarily unavailable."
+    : "Testagram is recovering or temporarily unavailable.";
+  return jsonError(503, code, message, {
     "retry-after": String(seconds), "x-testagram-recovery": "attempted", "x-testagram-edge": "cloudflare-api-gateway-v1",
   });
 }
@@ -444,9 +460,7 @@ export default {
         return recoveryUnavailable("recovery_coordination_unavailable");
       }
       if (!replaySafe) {
-        return jsonError(503, "machine_awake_retry_required", "Testagram is awake. Retry this request using its original idempotency key if applicable.", {
-          "retry-after": "1", "x-testagram-recovery": "ready", "x-testagram-edge": "cloudflare-api-gateway-v1",
-        });
+        return applicationReadyRetry();
       }
       try { upstreamResponse = await fetch(makeRequest(retryRequest)); } catch { return recoveryUnavailable("machine_waking_or_unavailable"); }
       if (ORIGIN_GATEWAY_FAILURE_STATUSES.has(upstreamResponse.status) &&
