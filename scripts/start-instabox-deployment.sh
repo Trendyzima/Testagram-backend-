@@ -854,6 +854,28 @@ write_dc_env_value TESTAGRAM_VIDEO_WORKER_IMAGE "$TESTAGRAM_VIDEO_WORKER_IMAGE"
 read_dc_env_value() {
   sed -n "s/^$1=//p" "$DC_ENV" | tail -n 1
 }
+# Rotate once during this rollout so no previously pasted or otherwise
+# untrusted value can become the platform credential. After the marker is
+# committed, preserve the VPS-owned 256-bit value across normal deployments.
+# Never print or send the secret to GitHub Actions.
+PLATFORM_TOKEN_SYNC_MARKER="$ROOT/.platform-token-sync-v1"
+if [[ ! -s "$PLATFORM_TOKEN_SYNC_MARKER" ]]; then
+  PLATFORM_INTERNAL_TOKEN="$(openssl rand -hex 32)"
+else
+  PLATFORM_INTERNAL_TOKEN="$(read_dc_env_value PLATFORM_INTERNAL_TOKEN)"
+  if [[ ! "$PLATFORM_INTERNAL_TOKEN" =~ ^[A-Fa-f0-9]{64}$ ]]; then
+    PLATFORM_INTERNAL_TOKEN="$(openssl rand -hex 32)"
+  fi
+fi
+write_dc_env_value PLATFORM_INTERNAL_TOKEN "$PLATFORM_INTERNAL_TOKEN"
+write_env_value PLATFORM_INTERNAL_TOKEN "$PLATFORM_INTERNAL_TOKEN"
+chmod 600 "$DC_ENV" "$BASE_ENV"
+if [[ "$(read_dc_env_value PLATFORM_INTERNAL_TOKEN)" != "$(read_env_value PLATFORM_INTERNAL_TOKEN)" ]]; then
+  echo "::error::Backend and Data Centre platform credentials did not synchronize."
+  exit 1
+fi
+printf '%s\n' v1 > "$PLATFORM_TOKEN_SYNC_MARKER"
+chmod 600 "$PLATFORM_TOKEN_SYNC_MARKER"
 write_dc_env_value VPS_MINIO_ENDPOINT "http://object-storage:9000"
 write_dc_env_value VPS_MINIO_REGION "us-east-1"
 write_dc_env_value VPS_MINIO_METADATA_BUCKET "$MINIO_METADATA_BUCKET"
@@ -1290,11 +1312,56 @@ expect_http_status() {
   local container="$1" expected="$2" description="$3" command="$4" output
   output="$(sudo docker exec "$container" sh -ec "$command" 2>&1 || true)"
   if ! grep -Eq "HTTP/1\\.[01] $expected([[:space:]]|$)|HTTP/2 $expected([[:space:]]|$)" <<< "$output"; then
-    echo "::error::Federation auth smoke failed for $description; expected HTTP $expected (response redacted)."
+    echo "::error::service auth smoke failed for $description; expected HTTP $expected (response redacted)."
     return 1
   fi
-  echo "Verified Federation authentication: $description returned HTTP $expected."
+  echo "Verified service authentication: $description returned HTTP $expected."
 }
+platform_container="$(sudo docker compose --env-file "$DC_ENV" -f "$DATACENTRE/backend/docker-compose.yml" ps -q platform)"
+if [[ -z "$platform_container" ]]; then
+  echo "::error::Data Centre platform API container was not created."
+  exit 1
+fi
+platform_health=""
+for attempt in $(seq 1 36); do
+  platform_health="$(sudo docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$platform_container" 2>/dev/null || echo missing)"
+  [[ "$platform_health" == healthy ]] && break
+  [[ "$platform_health" == unhealthy || "$platform_health" == exited || "$platform_health" == dead || "$platform_health" == missing ]] && break
+  sleep 5
+done
+if [[ "$platform_health" != healthy ]]; then
+  echo "::error::Data Centre platform API did not become healthy."
+  sudo docker logs --tail=100 "$platform_container" 2>&1 || true
+  exit 1
+fi
+# The Backend API was initially started before the Data Centre overlay
+# environment was prepared. Recreate it now so it loads the synchronized token
+# and the private platform hostname, then require a healthy runtime before probes.
+sudo docker compose --env-file "$BASE_ENV" -f "$BASE_COMPOSE" up -d --no-deps --force-recreate api
+api_container="$(sudo docker compose --env-file "$BASE_ENV" -f "$BASE_COMPOSE" ps -q api)"
+if [[ -z "$api_container" ]]; then
+  echo "::error::Backend API container disappeared before platform acceptance."
+  exit 1
+fi
+platform_backend_health=""
+for attempt in $(seq 1 60); do
+  platform_backend_health="$(sudo docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$api_container" 2>/dev/null || true)"
+  [[ "$platform_backend_health" == healthy ]] && break
+  [[ "$platform_backend_health" == unhealthy ]] && break
+  sleep 2
+done
+if [[ "$platform_backend_health" != healthy ]]; then
+  echo "::error::Backend API did not become healthy with the synchronized platform credential."
+  sudo docker logs --tail=100 "$api_container" 2>&1 || true
+  exit 1
+fi
+# Verify the real Backend -> Data Centre platform API path with the
+# synchronized runtime credential. The accepted event is a non-sensitive
+# deployment acceptance marker; the negative probe proves bad credentials fail.
+verify_container_env "$BASE_ENV" "$BASE_COMPOSE" api PLATFORM_INTERNAL_TOKEN "$PLATFORM_INTERNAL_TOKEN"
+verify_container_env "$DC_ENV" "$DATACENTRE/backend/docker-compose.yml" platform PLATFORM_INTERNAL_TOKEN "$PLATFORM_INTERNAL_TOKEN"
+expect_http_status "$api_container" 204 "Backend platform token accepted by Data Centre event ledger" 'wget -S -O /dev/null --header="Authorization: Bearer $PLATFORM_INTERNAL_TOKEN" --header="Content-Type: application/json" --post-data="{\"event_name\":\"deployment.platform.acceptance\",\"properties\":{\"source\":\"instabox-deploy\",\"direction\":\"backend_to_data_centre\"}}" http://platform:8095/v1/events'
+expect_http_status "$api_container" 401 "invalid platform token rejected by Data Centre" 'wget -S -O /dev/null --header="Authorization: Bearer invalid-platform-token" --header="Content-Type: application/json" --post-data="{\"event_name\":\"deployment.platform.negative_probe\",\"properties\":{}}" http://platform:8095/v1/events'
 expect_http_status "$api_container" 400 "Backend ingress token accepted by Federation" 'wget -S -O /dev/null --header="Authorization: Bearer $FEDERATION_INTERNAL_TOKEN" --header="Content-Type: application/json" --post-data="{}" http://federation-api:8081/internal/v1/activities'
 expect_http_status "$api_container" 401 "Backend read token rejected by Federation ingress" 'wget -S -O /dev/null --header="Authorization: Bearer $FEDERATION_BACKEND_INTERNAL_TOKEN" --header="Content-Type: application/json" --post-data="{}" http://federation-api:8081/internal/v1/activities'
 expect_http_status "$api_container" 200 "Federation read token accepted by Backend" 'wget -S -O /dev/null --header="Authorization: Bearer $FEDERATION_BACKEND_INTERNAL_TOKEN" --header="X-Testagram-API-Version: 1" http://127.0.0.1:8082/internal/v1/federation/readyz'
