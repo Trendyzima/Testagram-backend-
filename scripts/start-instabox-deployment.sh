@@ -1310,6 +1310,27 @@ expect_http_status() {
   fi
   echo "Verified service authentication: $description returned HTTP $expected."
 }
+# The Backend API was initially started before the Data Centre overlay
+# environment was prepared. Recreate it now so it loads the synchronized token
+# and the private platform hostname, then require a healthy runtime before probes.
+sudo docker compose --env-file "$BASE_ENV" -f "$BASE_COMPOSE" up -d --no-deps --force-recreate api
+api_container="$(sudo docker compose --env-file "$BASE_ENV" -f "$BASE_COMPOSE" ps -q api)"
+if [[ -z "$api_container" ]]; then
+  echo "::error::Backend API container disappeared before platform acceptance."
+  exit 1
+fi
+platform_backend_health=""
+for attempt in $(seq 1 60); do
+  platform_backend_health="$(sudo docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$api_container" 2>/dev/null || true)"
+  [[ "$platform_backend_health" == healthy ]] && break
+  [[ "$platform_backend_health" == unhealthy ]] && break
+  sleep 2
+done
+if [[ "$platform_backend_health" != healthy ]]; then
+  echo "::error::Backend API did not become healthy with the synchronized platform credential."
+  sudo docker logs --tail=100 "$api_container" 2>&1 || true
+  exit 1
+fi
 # Verify the real Backend -> Data Centre platform API path with the
 # synchronized runtime credential. The accepted event is a non-sensitive
 # deployment acceptance marker; the negative probe proves bad credentials fail.
