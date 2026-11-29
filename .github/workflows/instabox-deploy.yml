@@ -770,6 +770,20 @@ jobs:
           fi
           jq -r '.stdout // empty' <<<"$result"
 
+      - name: Refuse legacy direct API public port 8080
+        shell: bash
+        run: |
+          set -euo pipefail
+          API="https://api.instabox.sh"
+          MACHINE_ID="${{ steps.machine.outputs.machine_id }}"
+          ports="$(curl --retry 2 --retry-all-errors -fsS -H "X-API-Key: $INSTABOX_API_KEY" "$API/v1/machines/$MACHINE_ID/ports")"
+          if jq -e '.ports | any(.port == 8080)' <<<"$ports" >/dev/null; then
+            echo "::error::Legacy direct API port 8080 is still publicly published. Run the separately approved Unpublish Testagram API public port workflow before any deployment port changes."
+            jq -c '.ports[]? | select(.port == 8080)' <<<"$ports"
+            exit 1
+          fi
+          echo "Verified no public direct API port 8080 exists before publishing any replacement ports."
+
       - name: Ensure InstaBox public-port agent is installed
         shell: bash
         run: |
