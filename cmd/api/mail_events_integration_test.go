@@ -94,6 +94,7 @@ func TestNativeBounceReportCorrelatesAndDeduplicatesHardBounce(t *testing.T) {
 func TestNativeMailWorkerSuppressesPreviouslyComplainedRecipient(t *testing.T) {
 	db := nativeRecoveryTestDatabase(t)
 	ctx := context.Background()
+	t.Setenv("TESTAGRAM_MAIL_DELIVERY_ENABLED", "true")
 	t.Setenv("TESTAGRAM_MAIL_ENCRYPTION_KEY", strings.Repeat("4c", 32))
 	t.Setenv("TESTAGRAM_MAIL_VERP_KEY", strings.Repeat("4d", 32))
 	_, dkimPath := writeTestDKIMKey(t, 0600)
