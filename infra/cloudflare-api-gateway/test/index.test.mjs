@@ -121,6 +121,7 @@ test("rejects an unsafe origin or malformed edge token before calling the canoni
   const canonical = { async fetch() { called = true; return Response.json({ ok: true }); } };
   for (const env of [
     testEnv({ APP_ORIGIN: "https://attacker.example", CANONICAL_RECOVERY_EDGE: canonical }),
+    testEnv({ APP_ORIGIN: "https://8080-agq4me2xgrgx5ge52ts437tqea.instabox.tech", CANONICAL_RECOVERY_EDGE: canonical }),
     testEnv({ EDGE_PROXY_SHARED_TOKEN: "short", CANONICAL_RECOVERY_EDGE: canonical }),
   ]) {
     const response = await gateway.fetch(apiRequest("/healthz"), env);
