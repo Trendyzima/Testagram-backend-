@@ -810,7 +810,6 @@ func TestResendVerificationKeepsUnknownAddressResponseGeneric(t *testing.T) {
 	}
 }
 
-
 func TestNativeSignupFailsClosedWhenMailDeliveryIsPaused(t *testing.T) {
 	db := nativeRecoveryTestDatabase(t)
 	configureMailWorkerTest(t)
@@ -848,7 +847,6 @@ func TestNativeSignupFailsClosedWhenMailDeliveryIsPaused(t *testing.T) {
 		t.Fatalf("paused mail created identity=%d queued_messages=%d; want neither", identities, queued)
 	}
 }
-
 
 func TestSignupRejectsInvalidPasswordBeforeNativeMailAvailabilityGate(t *testing.T) {
 	db := nativeRecoveryTestDatabase(t)
