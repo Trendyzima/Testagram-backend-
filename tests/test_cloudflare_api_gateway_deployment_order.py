@@ -12,6 +12,19 @@ DEPLOYMENT = (ROOT / "scripts" / "start-instabox-deployment.sh").read_text(encod
 
 
 class CloudflareApiGatewayDeploymentOrderTests(unittest.TestCase):
+    def test_caddy_8443_routes_only_authenticated_api_probes_without_edge_token(self):
+        probe_start = CADDYFILE.index("@api_probe {")
+        token_start = CADDYFILE.index("@api_edge header X-Testagram-Edge-Token")
+        self.assertLess(probe_start, token_start)
+        self.assertIn("path /healthz /internal/edge/recovery-ready /internal/tv/catalog", CADDYFILE)
+        self.assertIn("header X-Forwarded-Host api.testagram.site", CADDYFILE)
+        self.assertIn("handle @api_probe", CADDYFILE)
+        self.assertIn("reverse_proxy api:8080", CADDYFILE)
+        self.assertIn("@api_private_observability path /readyz /metrics", CADDYFILE)
+        self.assertIn("handle @api_private_observability", CADDYFILE)
+        self.assertIn("respond 404", CADDYFILE)
+        self.assertIn("TESTAGRAM_EDGE_RECOVERY_READINESS_TOKEN", (ROOT / "deploy" / "self-hosted" / "docker-compose.yml").read_text(encoding="utf-8"))
+
     def test_api_gateway_targets_the_dedicated_caddy_8443_ingress(self):
         expected = "8443-agq4me2xgrgx5ge52ts437tqea.instabox.tech"
         bypass = "8080-agq4me2xgrgx5ge52ts437tqea.instabox.tech"
