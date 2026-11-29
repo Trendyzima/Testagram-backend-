@@ -85,13 +85,6 @@ The API derives a purpose-separated 256-bit bounce HMAC key from the existing
 `TESTAGRAM_MAIL_ENCRYPTION_KEY` using HKDF-SHA-256 (fixed versioned salt and
 info). The deployment transfers that derived key to the Worker secret store;
 there is no separately generated or GitHub-managed ingress credential. The
-Worker signs timestamp, canonical recipient, and SHA-256 body digest with
-HMAC-SHA-256, then posts the original bytes to
-`POST /internal/mail/bounce` over HTTPS. Testagram verifies the signature and
-five-minute timestamp window, parses DSN/ARF, validates the token and
-recipient fingerprint against PostgreSQL, and applies existing idempotent
-delivery-state and suppression logic.
-
 The Worker derives a deterministic delivery ID from the canonical VERP
 recipient and SHA-256 body digest, then sends the original bytes to a
 per-delivery `BounceDelivery` SQLite Durable Object. The object persists the
