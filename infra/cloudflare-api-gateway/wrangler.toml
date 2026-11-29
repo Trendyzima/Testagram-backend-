@@ -18,3 +18,17 @@ APP_ORIGIN = "https://8443-agq4me2xgrgx5ge52ts437tqea.instabox.tech"
 [[services]]
 binding = "CANONICAL_RECOVERY_EDGE"
 service = "testagram-cdn"
+
+# M-Pesa STK callbacks are durably accepted at the always-on edge before the
+# provider is acknowledged. The consumer forwards through the canonical CDN
+# Worker; it never owns or calls the InstaBox provider lifecycle API.
+[[queues.producers]]
+binding = "MPESA_CALLBACK_QUEUE"
+queue = "testagram-mpesa-callback-inbox"
+
+[[queues.consumers]]
+queue = "testagram-mpesa-callback-inbox"
+max_batch_size = 1
+max_batch_timeout = 5
+max_retries = 8
+dead_letter_queue = "testagram-mpesa-callback-dlq"
