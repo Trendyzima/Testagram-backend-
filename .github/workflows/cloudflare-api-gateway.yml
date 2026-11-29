@@ -67,6 +67,9 @@ jobs:
           trap 'rm -rf "$tmp"' EXIT
           [[ -n "${CLOUDFLARE_API_TOKEN:-}" ]] || { echo "::error::Missing scoped Cloudflare deployment token."; exit 1; }
           auth=(-H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Accept: application/json")
+          curl --silent --show-error --fail --connect-timeout 10 --max-time 30 "${auth[@]}" \\
+            "$API/accounts/$ACCOUNT_ID/workers/scripts/testagram-cdn" -o "$RUNNER_TEMP/canonical-cdn-worker.json"
+          jq -e '.success == true' "$RUNNER_TEMP/canonical-cdn-worker.json" >/dev/null || { echo "::error::Canonical testagram-cdn Worker is not deployed; refusing API gateway deployment."; exit 1; }
 
           curl --silent --show-error --fail --connect-timeout 10 --max-time 30 "${auth[@]}" \
             "$API/zones?name=$ZONE_NAME&status=active" -o "$tmp/zone.json"
@@ -120,16 +123,10 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_DEPLOY_TOKEN }}
           EDGE_PROXY_SHARED_TOKEN: ${{ secrets.TESTAGRAM_EDGE_PROXY_SHARED_TOKEN }}
-          INSTABOX_API_KEY: ${{ secrets.TESTAGRAM_INSTABOX_API_KEY }}
-          MACHINE_ID: ${{ secrets.TESTAGRAM_INSTABOX_MACHINE_ID }}
-          EDGE_RECOVERY_READINESS_TOKEN: ${{ secrets.TESTAGRAM_EDGE_RECOVERY_READINESS_TOKEN }}
         run: |
           set -euo pipefail
           if [[ -z "${CLOUDFLARE_API_TOKEN:-}" ]]; then echo "::error::Add CLOUDFLARE_WORKERS_DEPLOY_TOKEN with Account.Workers Scripts:Edit and Account.Queues:Edit scoped to account 77dbe7a859196105dc84fbb6b7094019, plus Zone.Workers Routes:Edit, Zone:Read and DNS:Read scoped to testagram.site. Keep the read-only audit token separate."; exit 1; fi
           if [[ ! "${EDGE_PROXY_SHARED_TOKEN:-}" =~ ^[a-fA-F0-9]{64}$ ]]; then echo "::error::Add TESTAGRAM_EDGE_PROXY_SHARED_TOKEN as exactly 32 random bytes encoded in 64 hexadecimal characters; it must match EDGE_PROXY_SHARED_TOKEN in the InstaBox Caddy .env."; exit 1; fi
-          [[ -n "${INSTABOX_API_KEY:-}" ]] || { echo "::error::Add TESTAGRAM_INSTABOX_API_KEY with permission to wake the production machine."; exit 1; }
-          [[ -n "${MACHINE_ID:-}" ]] || { echo "::error::Add TESTAGRAM_INSTABOX_MACHINE_ID with the exact provider machine ID, not its display name."; exit 1; }
-          [[ "${EDGE_RECOVERY_READINESS_TOKEN:-}" =~ ^[A-Fa-f0-9]{64}$ ]] || { echo "::error::Add TESTAGRAM_EDGE_RECOVERY_READINESS_TOKEN as the 64-hex capability token configured on the private Backend readiness endpoint."; exit 1; }
           API="https://api.cloudflare.com/client/v4"
           ACCOUNT_ID="77dbe7a859196105dc84fbb6b7094019"
           ZONE_NAME="testagram.site"
@@ -150,9 +147,6 @@ jobs:
           # Worker script first, then install its secret before exposing traffic.
           npx --yes wrangler@4 deploy --config infra/cloudflare-api-gateway/wrangler.toml
           printf '%s' "$EDGE_PROXY_SHARED_TOKEN" | npx --yes wrangler@4 secret put EDGE_PROXY_SHARED_TOKEN --config infra/cloudflare-api-gateway/wrangler.toml
-          printf '%s' "$INSTABOX_API_KEY" | npx --yes wrangler@4 secret put INSTABOX_API_KEY --config infra/cloudflare-api-gateway/wrangler.toml
-          printf '%s' "$MACHINE_ID" | npx --yes wrangler@4 secret put MACHINE_ID --config infra/cloudflare-api-gateway/wrangler.toml
-          printf '%s' "$EDGE_RECOVERY_READINESS_TOKEN" | npx --yes wrangler@4 secret put EDGE_RECOVERY_READINESS_TOKEN --config infra/cloudflare-api-gateway/wrangler.toml
           
           # Recheck route ownership to close the preflight-to-deploy race. The
           # route is attached only after the secret is present, avoiding a
