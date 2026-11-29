@@ -45,6 +45,27 @@ testagram.site {
   handle /_testagram/edge-health {
     respond `{"ok":true,"service":"testagram-apex-edge"}` 200
   }
+  # The CDN recovery Worker must probe Backend readiness through this same
+  # protected Caddy listener. Only these three exact API probe paths are
+  # routed without the edge token; Backend independently authenticates the
+  # recovery capability and OIDC-protects the TV catalogue handler.
+  @api_probe {
+    path /healthz /internal/edge/recovery-ready /internal/tv/catalog
+    header X-Forwarded-Host api.testagram.site
+  }
+  handle @api_probe {
+    reverse_proxy api:8080 {
+      header_up Host api.testagram.site
+      header_up X-Forwarded-Host api.testagram.site
+      header_up X-Forwarded-Proto https
+    }
+  }
+  # Keep private observability endpoints closed even when the origin is
+  # reached directly during a deployment diagnostic.
+  @api_private_observability path /readyz /metrics
+  handle @api_private_observability {
+    respond 404
+  }
   header {
     Strict-Transport-Security "max-age=31536000; includeSubDomains"
     X-Content-Type-Options nosniff
