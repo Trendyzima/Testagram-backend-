@@ -14,9 +14,10 @@ class InstaBoxNativeMailEgressTests(unittest.TestCase):
         self.assertIn("mail.testagram.site", script)
         self.assertIn("address.is_global", script)
         deploy = (ROOT / "scripts/start-instabox-deployment.sh").read_text()
-        for host in ("mta5.am0.yahoodns.net", "mta6.am0.yahoodns.net", "mta7.am0.yahoodns.net"):
-            self.assertIn(host, deploy)
-        self.assertIn("any Yahoo Mail MX host", deploy)
+        self.assertIn('mx_host="gmail-smtp-in.l.google.com"', deploy)
+        self.assertIn("Gmail verification delivery cannot be accepted", deploy)
+        self.assertNotIn("yahoo_mx_reachable", deploy)
+        self.assertNotIn("outlook-com.olc.protection.outlook.com", deploy)
 
     def test_deploy_discovers_the_verified_egress_ip(self):
         deploy = (ROOT / "scripts/start-instabox-deployment.sh").read_text()
