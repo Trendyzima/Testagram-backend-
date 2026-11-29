@@ -201,7 +201,7 @@ class WatchdogTests(unittest.TestCase):
         self.assertEqual(len(api.calls), 1)
         notify.assert_not_called()
 
-    def test_stopped_machine_is_restarted_even_when_desired_state_is_stopped(self):
+    def test_intentionally_stopped_machine_is_never_restarted(self):
         api = FakeAPI({
             "id": "machine-123", "name": "testagramdb", "state": "stopped",
             "desiredState": "stopped", "operationId": None
@@ -220,8 +220,8 @@ class WatchdogTests(unittest.TestCase):
         ):
             self.assertEqual(watchdog.main(), 0)
         actions = [call[1].rsplit("/", 1)[-1] for call in api.calls if call[0] == "POST"]
-        self.assertEqual(actions, ["start"])
-        notify.assert_called_once()
+        self.assertEqual(actions, [])
+        notify.assert_not_called()
 
     def test_unexpected_stop_is_started_when_desired_state_is_running(self):
         api = FakeAPI({
@@ -347,7 +347,7 @@ class WatchdogTests(unittest.TestCase):
         self.assertEqual([call[0] for call in api.calls], ["GET"])
         notify.assert_called_once()
 
-    def test_suspended_machine_is_force_resumed_even_when_desired_state_is_suspended(self):
+    def test_intentionally_suspended_machine_is_never_resumed(self):
         api = FakeAPI({
             "id": "machine-123", "name": "testagramdb", "state": "suspended",
             "desiredState": "suspended", "operationId": None
@@ -366,8 +366,8 @@ class WatchdogTests(unittest.TestCase):
         ):
             self.assertEqual(watchdog.main(), 0)
         actions = [call[1].rsplit("/", 1)[-1] for call in api.calls if call[0] == "POST"]
-        self.assertEqual(actions, ["resume"])
-        notify.assert_called_once()
+        self.assertEqual(actions, [])
+        notify.assert_not_called()
 
     def test_existing_watchdog_secret_uses_authorization_for_provider_requests(self):
         class Response:
