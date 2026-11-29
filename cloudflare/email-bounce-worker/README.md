@@ -47,15 +47,17 @@ Wrangler is executed inside the official Node 22 Bookworm-slim Docker image on I
 4. The Cloudflare deployment script verifies Email Routing is enabled,
    `support_subaddress=true`, all bounce-subdomain MX targets belong to
    Cloudflare, and no existing routing rule would be taken over.
-5. On first install, it bootstraps the Worker on the account's existing
-   `workers.dev` subdomain without an email address, installs the
-   HKDF-derived HMAC key from the existing mail encryption key, then deploys `wrangler-probe.toml` with the
-   email address rule. On later deployments, the probe config preserves the
-   existing rule while enabling the temporary HTTP health endpoint.
+5. On first install, it bootstraps the Worker and applies the `BounceDelivery`
+   SQLite Durable Object migration (`v1`) before registering the email route.
+   It installs the HKDF-derived HMAC key from the existing mail encryption key,
+   then deploys `wrangler-probe.toml` with the email address rule. On later
+   deployments, the probe config preserves the existing rule while enabling
+   the temporary HTTP health endpoint.
 6. A signed health request invokes the actual Cloudflare Worker runtime. The
-   Worker calls the public Testagram API and requires the native endpoint
-   marker plus the expected unsigned-request HTTP 401. The Worker returns
-   HTTP 204 only if that subrequest succeeds.
+   Worker first verifies a Durable Object storage write/delete, then calls the
+   public Testagram API and requires the native endpoint marker plus the
+   expected unsigned-request HTTP 401. The Worker returns HTTP 204 only if
+   both probes succeed.
 7. The script deploys the final `wrangler.toml` configuration with
    `workers_dev=false`, `preview_urls=false`, and the literal `b@bounces.testagram.site` email rule.
    It reapplies the HMAC secret, verifies the email rule targets this Worker,
@@ -84,19 +86,37 @@ MIME stream, and enforces a 1 MiB limit.
 The API derives a purpose-separated 256-bit bounce HMAC key from the existing
 `TESTAGRAM_MAIL_ENCRYPTION_KEY` using HKDF-SHA-256 (fixed versioned salt and
 info). The deployment transfers that derived key to the Worker secret store;
-there is no separately generated or GitHub-managed ingress credential. The
-Worker signs timestamp, canonical recipient, and SHA-256 body digest with
-HMAC-SHA-256, then posts the original bytes to
-`POST /internal/mail/bounce` over HTTPS. Testagram verifies the signature and
-five-minute timestamp window, parses DSN/ARF, validates the token and
-recipient fingerprint against PostgreSQL, and applies existing idempotent
-delivery-state and suppression logic.
+there is no separately generated or GitHub-managed ingress credential.
+The Worker derives a deterministic delivery ID from the canonical VERP
+recipient and SHA-256 body digest, then sends the original bytes to a
+per-delivery `BounceDelivery` SQLite Durable Object. The object persists the
+raw RFC 5322 bytes and metadata, schedules an alarm, and only then returns
+HTTP 202 to the Email Worker. Duplicate DSNs converge on the same object and
+do not create a second delivery record.
+
+The Durable Object posts the original bytes to
+`POST /internal/mail/bounce` over HTTPS. It generates a fresh timestamp and
+HMAC-SHA-256 signature on every attempt, so the API's five-minute replay
+window remains effective across retries. When the API edge wakes InstaBox it
+returns the explicit `x-testagram-recovery: ready` marker for this
+non-replayable POST; the Durable Object retries rather than asking the edge to
+replay the DSN. The backend's token/body idempotency remains the final
+duplicate-protection boundary.
+
+Transient API responses, machine cold starts, network errors and temporary
+authentication/configuration failures use durable exponential-backoff alarms
+(up to 40 attempts over 14 days). Permanent malformed/uncorrelated responses
+(400, 413, 422) and exhausted retry budgets are retained as dead-letter
+records for operator inspection. Accepted/dead tombstones are retained for
+30 days to absorb duplicate inbound reports. The raw message limit remains
+1 MiB, below the SQLite Durable Object per-value limit.
 
 The temporary HTTP health endpoint is HMAC-protected and is disabled after
-deployment. The final Worker is configured for email events only.
-
-Permanent API rejections (400, 413, 422) are rejected at SMTP level; authentication failures, rate limits, server errors and network failures throw rather than being acknowledged. Cloudflare's SMTP retry behavior for Worker failures must be verified with a controlled outage test; do not assume retries without evidence. Cloudflare validates inbound SPF/DKIM/DMARC before invoking the
-Worker, so real Gmail and Outlook DSNs must be tested through the full path.
+deployment. The final Worker is configured for email events and the durable
+delivery class; it does not rely on undocumented Email Worker exception
+retry behavior. Cloudflare validates inbound SPF/DKIM/DMARC before invoking
+the Worker, so real Gmail and Outlook DSNs must still be tested through the
+full path.
 
 ## Production acceptance
 
@@ -107,9 +127,12 @@ Worker, so real Gmail and Outlook DSNs must be tested through the full path.
 - [ ] Exactly one SPF record authorizes InstaBox and Cloudflare Email Routing.
 - [ ] Testagram `tg2026` DKIM verifies on real outbound messages.
 - [ ] DMARC policy is preserved and recipient results show SPF/DKIM/DMARC pass.
+- [ ] Durable Object SQLite migration and storage health probe pass.
 - [ ] Worker-to-API health probe passes and temporary `workers.dev` URL is off.
 - [ ] Cloudflare email rule receives a generated plus-address.
-- [ ] Worker/API outage behavior is tested; no bounce is silently lost.
+- [ ] Durable Object persists the original DSN before the Email Worker acknowledges it.
+- [ ] A forced API 503 / InstaBox cold start retries through alarms and accepts the DSN once.
+- [ ] Duplicate DSN replay is idempotent; exhausted delivery remains inspectable as a dead-letter record.
 - [ ] Real Gmail and Outlook messages reach the intended inboxes.
 - [ ] A real hard-bounce DSN suppresses once; replay creates no duplicate event.
 
