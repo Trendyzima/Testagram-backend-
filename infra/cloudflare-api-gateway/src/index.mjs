@@ -1,4 +1,6 @@
 const API_HOST = "api.testagram.site";
+const MPESA_CALLBACK_PATH = "/api/wallet/mpesa/callback";
+const MPESA_CALLBACK_MAX_BYTES = 64 * 1024;
 const EXPECTED_ORIGIN_HOST = "8443-agq4me2xgrgx5ge52ts437tqea.instabox.tech";
 const HOP_BY_HOP_HEADERS = [
   "connection",
@@ -84,6 +86,156 @@ function trustedRequestHeaders(request, edgeToken) {
   return headers;
 }
 
+
+function bytesToBase64(bytes) {
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(value) {
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return bytes;
+}
+
+async function sha256Hex(bytes) {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, "0")).join("");
+}
+
+function mpesaCheckoutRequestId(bytes) {
+  let payload;
+  try {
+    payload = JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    return null;
+  }
+  const value = payload?.Body?.stkCallback?.CheckoutRequestID;
+  return typeof value === "string" && /^[A-Za-z0-9_-]{6,128}$/.test(value) ? value : null;
+}
+
+function retryDelaySeconds(response) {
+  const raw = Number(response?.headers?.get("retry-after"));
+  return Number.isSafeInteger(raw) && raw > 0 ? Math.min(raw, 300) : 30;
+}
+
+async function acceptMpesaCallback(request, env) {
+  const queue = env.MPESA_CALLBACK_QUEUE;
+  if (!queue || typeof queue.send !== "function") {
+    return jsonError(503, "mpesa_callback_inbox_unavailable", "The durable M-Pesa callback inbox is temporarily unavailable.", {
+      "retry-after": "5",
+    });
+  }
+
+  const contentType = request.headers.get("content-type") || "";
+  if (!contentType.toLowerCase().includes("application/json")) {
+    return jsonError(415, "mpesa_callback_content_type_invalid", "M-Pesa callbacks must use application/json.");
+  }
+
+  const bytes = new Uint8Array(await request.arrayBuffer());
+  if (bytes.byteLength === 0 || bytes.byteLength > MPESA_CALLBACK_MAX_BYTES) {
+    return jsonError(413, "mpesa_callback_size_invalid", "The M-Pesa callback body is empty or exceeds the accepted size.");
+  }
+
+  const checkoutRequestId = mpesaCheckoutRequestId(bytes);
+  if (!checkoutRequestId) {
+    return jsonError(400, "mpesa_callback_checkout_id_missing", "The M-Pesa callback does not contain a valid CheckoutRequestID.");
+  }
+
+  const bodySha256 = await sha256Hex(bytes);
+  try {
+    await queue.send({
+      type: "testagram.mpesa.stk.callback",
+      version: 1,
+      checkoutRequestId,
+      bodyBase64: bytesToBase64(bytes),
+      bodySha256,
+      receivedAt: new Date().toISOString(),
+    });
+  } catch {
+    return jsonError(503, "mpesa_callback_inbox_write_failed", "The M-Pesa callback could not be durably accepted.", {
+      "retry-after": "5",
+    });
+  }
+
+  // Safaricom may not retry failed callbacks. A 200 is returned only after the
+  // exact original bytes have been accepted by Cloudflare Queues for durable
+  // processing. Settlement happens asynchronously in the queue consumer.
+  return new Response(JSON.stringify({ ResultCode: 0, ResultDesc: "Accepted" }), {
+    status: 200,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+      "x-testagram-edge": "cloudflare-api-gateway-v1",
+      "x-testagram-mpesa-inbox": "accepted",
+    },
+  });
+}
+
+async function deliverMpesaCallbacks(batch, env) {
+  const edgeToken = env.EDGE_PROXY_SHARED_TOKEN;
+  const canonicalEdge = env.CANONICAL_RECOVERY_EDGE;
+  if (!/^[a-f0-9]{64}$/i.test(edgeToken || "") || !canonicalEdge || typeof canonicalEdge.fetch !== "function") {
+    for (const message of batch.messages) message.retry({ delaySeconds: 30 });
+    return;
+  }
+
+  for (const message of batch.messages) {
+    try {
+      const item = message.body;
+      if (
+        item?.type !== "testagram.mpesa.stk.callback" ||
+        item?.version !== 1 ||
+        typeof item.checkoutRequestId !== "string" ||
+        typeof item.bodyBase64 !== "string" ||
+        typeof item.bodySha256 !== "string"
+      ) {
+        message.retry({ delaySeconds: 60 });
+        continue;
+      }
+
+      const bytes = base64ToBytes(item.bodyBase64);
+      if (
+        bytes.byteLength === 0 ||
+        bytes.byteLength > MPESA_CALLBACK_MAX_BYTES ||
+        mpesaCheckoutRequestId(bytes) !== item.checkoutRequestId ||
+        await sha256Hex(bytes) !== item.bodySha256
+      ) {
+        message.retry({ delaySeconds: 60 });
+        continue;
+      }
+
+      const request = new Request("https://" + API_HOST + MPESA_CALLBACK_PATH, {
+        method: "POST",
+        headers: {
+          "Authorization": "Bearer " + edgeToken,
+          "Content-Type": "application/json",
+          "Idempotency-Key": "mpesa:" + item.checkoutRequestId,
+          "X-Testagram-Edge-Token": edgeToken,
+        },
+        body: bytes,
+        redirect: "manual",
+      });
+      const response = await canonicalEdge.fetch(request);
+      try { await response.body?.cancel(); } catch {}
+      if (response.status >= 200 && response.status < 300) {
+        message.ack();
+      } else {
+        message.retry({ delaySeconds: retryDelaySeconds(response) });
+      }
+    } catch {
+      message.retry({ delaySeconds: 30 });
+    }
+  }
+}
+
 export default {
   async fetch(request, env) {
     const incoming = new URL(request.url);
@@ -103,6 +255,10 @@ export default {
       return jsonError(503, "canonical_recovery_edge_unavailable", "The canonical Testagram recovery edge is not configured.", {
         "retry-after": "5", "x-testagram-recovery": "attempted", "x-testagram-edge": "cloudflare-api-gateway-v1",
       });
+    }
+
+    if (request.method === "POST" && incoming.pathname === MPESA_CALLBACK_PATH) {
+      return acceptMpesaCallback(request, env);
     }
 
     const headers = trustedRequestHeaders(request, edgeToken);
@@ -128,5 +284,8 @@ export default {
         "retry-after": "5", "x-testagram-recovery": "attempted", "x-testagram-edge": "cloudflare-api-gateway-v1",
       });
     }
+  },
+  async queue(batch, env) {
+    return deliverMpesaCallbacks(batch, env);
   }
 };
