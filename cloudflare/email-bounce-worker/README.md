@@ -92,11 +92,36 @@ five-minute timestamp window, parses DSN/ARF, validates the token and
 recipient fingerprint against PostgreSQL, and applies existing idempotent
 delivery-state and suppression logic.
 
-The temporary HTTP health endpoint is HMAC-protected and is disabled after
-deployment. The final Worker is configured for email events only.
+The Worker derives a deterministic delivery ID from the canonical VERP
+recipient and SHA-256 body digest, then sends the original bytes to a
+per-delivery `BounceDelivery` SQLite Durable Object. The object persists the
+raw RFC 5322 bytes and metadata, schedules an alarm, and only then returns
+HTTP 202 to the Email Worker. Duplicate DSNs converge on the same object and
+do not create a second delivery record.
 
-Permanent API rejections (400, 413, 422) are rejected at SMTP level; authentication failures, rate limits, server errors and network failures throw rather than being acknowledged. Cloudflare's SMTP retry behavior for Worker failures must be verified with a controlled outage test; do not assume retries without evidence. Cloudflare validates inbound SPF/DKIM/DMARC before invoking the
-Worker, so real Gmail and Outlook DSNs must be tested through the full path.
+The Durable Object posts the original bytes to
+`POST /internal/mail/bounce` over HTTPS. It generates a fresh timestamp and
+HMAC-SHA-256 signature on every attempt, so the API's five-minute replay
+window remains effective across retries. When the API edge wakes InstaBox it
+returns the explicit `x-testagram-recovery: ready` marker for this
+non-replayable POST; the Durable Object retries rather than asking the edge to
+replay the DSN. The backend's token/body idempotency remains the final
+duplicate-protection boundary.
+
+Transient API responses, machine cold starts, network errors and temporary
+authentication/configuration failures use durable exponential-backoff alarms
+(up to 40 attempts over 14 days). Permanent malformed/uncorrelated responses
+(400, 413, 422) and exhausted retry budgets are retained as dead-letter
+records for operator inspection. Accepted/dead tombstones are retained for
+30 days to absorb duplicate inbound reports. The raw message limit remains
+1 MiB, below the SQLite Durable Object per-value limit.
+
+The temporary HTTP health endpoint is HMAC-protected and is disabled after
+deployment. The final Worker is configured for email events and the durable
+delivery class; it does not rely on undocumented Email Worker exception
+retry behavior. Cloudflare validates inbound SPF/DKIM/DMARC before invoking
+the Worker, so real Gmail and Outlook DSNs must still be tested through the
+full path.
 
 ## Production acceptance
 
