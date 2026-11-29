@@ -50,6 +50,7 @@ jobs:
         run: |
           python3 tests/test_native_mail_deployment.py -v
           python3 tests/test_native_mail_dns_api.py -v
+          python3 tests/test_platform_api_deployment_wiring.py -v
       - name: Verify backup-first social platform migration safety
         run: python3 tests/test_social_platform_migration_safety.py -v
       - name: Enforce retired identity provider absence from runtime and deployment
