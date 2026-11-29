@@ -109,13 +109,20 @@ jobs:
           response="$(curl --silent --show-error --fail --connect-timeout 2 --max-time 10 \
             -H 'X-Forwarded-Host: api.testagram.site' \
             -H "X-Testagram-Edge-Token: $EDGE_PROXY_SHARED_TOKEN" \
-            http://127.0.0.1:18443/healthz)"
+            http://127.0.0.1:18443/api/social/feed)"
           printf '%s' "$response" | jq -e '
             .host == "api.testagram.site" and
             .forwarded_host == "api.testagram.site" and
             .forwarded_proto == "https" and
             .edge_token == null
           ' >/dev/null
+
+          # Public liveness is intentionally available without the edge token.
+          health_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            --connect-timeout 2 --max-time 10 \
+            -H 'X-Forwarded-Host: api.testagram.site' \
+            http://127.0.0.1:18443/healthz)"
+          [[ "$health_status" == "200" ]] || { echo "::error::Public API liveness probe returned $health_status, expected 200."; exit 1; }
 
           for path in /.well-known/webfinger?resource=acct%3Atestagram%40testagram.site /inbox; do
             status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
@@ -129,8 +136,8 @@ jobs:
               --connect-timeout 2 --max-time 10 \
               -H 'X-Forwarded-Host: api.testagram.site' \
               -H "X-Testagram-Edge-Token: $token" \
-              http://127.0.0.1:18443/healthz)"
+              http://127.0.0.1:18443/api/social/feed)"
             [[ "$status" == "308" ]] || { echo "::error::Unauthenticated edge request returned $status, expected safe www redirect 308."; exit 1; }
           done
 
-          echo "Caddy API edge integration passed: valid token routes to Backend and is stripped; absent/wrong token cannot reach Backend." >> "$GITHUB_STEP_SUMMARY"
+          echo "Caddy API edge integration passed: valid token routes ordinary API traffic to Backend and is stripped; public liveness is separate; absent/wrong token cannot reach Backend." >> "$GITHUB_STEP_SUMMARY"

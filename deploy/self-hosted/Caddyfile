@@ -31,10 +31,21 @@
       header_up X-Real-IP {client_ip}
     }
   }
-  handle {
+  # Direct origin access on the ordinary HTTPS listener must not bypass
+  # the Cloudflare API edge. Keep liveness public, but require the same
+  # high-entropy edge token for every other API request.
+  @api_edge header X-Testagram-Edge-Token {$EDGE_PROXY_SHARED_TOKEN}
+  handle @api_edge {
     reverse_proxy api:8080 {
+      header_up Host api.testagram.site
+      header_up X-Forwarded-Host api.testagram.site
+      header_up X-Forwarded-Proto https
       header_up X-Real-IP {client_ip}
+      header_up -X-Testagram-Edge-Token
     }
+  }
+  handle {
+    respond 404
   }
 }
 # The apex is the canonical Fediverse identity domain. The web frontend
@@ -88,6 +99,28 @@ testagram.site {
   }
   handle /_testagram/edge-health {
     respond `{"ok":true,"service":"testagram-apex-edge"}` 200
+  }
+  # The CDN recovery Worker must probe Backend readiness through this same
+  # protected Caddy listener. Only these three exact API probe paths are
+  # routed without the edge token; Backend independently authenticates the
+  # recovery capability and OIDC-protects the TV catalogue handler.
+  @api_probe {
+    path /healthz /internal/edge/recovery-ready /internal/tv/catalog
+    header X-Forwarded-Host api.testagram.site
+  }
+  handle @api_probe {
+    reverse_proxy api:8080 {
+      header_up Host api.testagram.site
+      header_up X-Forwarded-Host api.testagram.site
+      header_up X-Forwarded-Proto https
+      header_up -X-Testagram-Edge-Token
+    }
+  }
+  # Keep private observability endpoints closed even when the origin is
+  # reached directly during a deployment diagnostic.
+  @api_private_observability path /readyz /metrics
+  handle @api_private_observability {
+    respond 404
   }
   # Only the dedicated Cloudflare API Worker knows the shared edge token.
   # Do not route API traffic based on a spoofable Host/forwarding header alone.

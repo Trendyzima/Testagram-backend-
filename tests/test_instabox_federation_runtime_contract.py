@@ -114,7 +114,7 @@ class TestInstaBoxFederationRuntimeContract(unittest.TestCase):
         self.assertIn("up -d --force-recreate caddy", remote_health)
         self.assertIn("127.0.0.1:8443/_testagram/edge-health", remote_health)
         self.assertNotIn("caddy reload", remote_health)
-        apex = workflow.split("Publish the apex federation edge over HTTPS", 1)[1].split("Configure public CDN URL", 1)[0]
+        apex = workflow.split("Publish the protected API and apex Caddy origin over HTTPS", 1)[1].split("Configure public CDN URL", 1)[0]
         self.assertNotIn('Host: testagram.site', apex)
         self.assertIn('/_testagram/edge-health', apex)
 
