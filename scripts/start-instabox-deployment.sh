@@ -113,6 +113,8 @@ sudo docker info >/dev/null
 python3 - <<'PY'
 import json
 import socket
+import smtplib
+import ssl
 import sys
 
 providers = {
@@ -144,13 +146,39 @@ for provider, hosts in providers.items():
                 errors.append(host + " " + address + ": " + type(exc).__name__)
         if connected:
             break
-    results[provider] = {"reachable": connected is not None, "connection": connected, "errors": errors[-3:]}
+
+    tls = None
+    tls_errors = []
+    for host in hosts:
+        try:
+            with smtplib.SMTP(host, 25, timeout=7) as client:
+                code, _ = client.ehlo("mail.testagram.site")
+                if code != 250 or not client.has_extn("starttls"):
+                    raise RuntimeError("MX did not advertise SMTP STARTTLS after EHLO")
+                client.starttls(context=ssl.create_default_context())
+                code, _ = client.ehlo("mail.testagram.site")
+                if code != 250:
+                    raise RuntimeError("post-TLS EHLO was not accepted")
+                tls = {"ok": True, "host": host, "tls_version": client.sock.version()}
+                break
+        except Exception as exc:
+            tls_errors.append(host + " " + type(exc).__name__ + ": " + str(exc))
+
+    results[provider] = {
+        "reachable": connected is not None,
+        "connection": connected,
+        "errors": errors[-3:],
+        "starttls": tls or {"ok": False, "errors": tls_errors[-3:]},
+    }
 print(json.dumps(results, indent=2, sort_keys=True))
-failed = [name for name, result in results.items() if not result["reachable"]]
+failed = [
+    name for name, result in results.items()
+    if not result["reachable"] or not result["starttls"]["ok"]
+]
 if failed:
-    print("Direct SMTP TCP/25 preflight failed for: " + ", ".join(failed), file=sys.stderr)
+    print("Direct SMTP TCP/25 + verified STARTTLS preflight failed for: " + ", ".join(failed), file=sys.stderr)
     raise SystemExit(1)
-print("Verified direct SMTP TCP/25 reachability to Gmail, Outlook and Yahoo MX networks.")
+print("Verified direct SMTP TCP/25, EHLO and certificate-validated STARTTLS to Gmail, Outlook and Yahoo MX networks.")
 PY
 
 
