@@ -47,6 +47,10 @@ class NativeMailDeploymentTest(unittest.TestCase):
         self.assertLess(api_start, worker)
         self.assertLess(worker, enable)
         self.assertLess(enable, api_restart)
+        runtime_assertion = deploy.index('docker exec "$api_container" sh -ec')
+        self.assertGreater(runtime_assertion, api_restart)
+        self.assertIn('printenv TESTAGRAM_MAIL_DELIVERY_ENABLED', deploy)
+        self.assertIn('= true', deploy[runtime_assertion:])
 
     def test_instabox_uses_http_bounce_ingress_not_unreachable_smtp_port(self):
         compose = (ROOT / "deploy/self-hosted/docker-compose.yml").read_text()
