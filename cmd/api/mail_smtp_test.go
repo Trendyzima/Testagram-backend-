@@ -17,6 +17,7 @@ func TestNativeMailConfigurationNeedsNoProviderCredentials(t *testing.T) {
 }
 
 func TestNativeMailRuntimeRequiresVERPAndDKIMConfiguration(t *testing.T) {
+	t.Setenv("TESTAGRAM_MAIL_DELIVERY_ENABLED", "true")
 	t.Setenv("TESTAGRAM_MAIL_ENCRYPTION_KEY", strings.Repeat("61", 32))
 	t.Setenv("TESTAGRAM_MAIL_VERP_KEY", "")
 	t.Setenv("TESTAGRAM_DKIM_PRIVATE_KEY_FILE", "")
