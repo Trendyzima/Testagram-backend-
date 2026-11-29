@@ -356,6 +356,10 @@ func (s *service) authRespond(w http.ResponseWriter, r *http.Request, action str
 			writeJSON(w, http.StatusConflict, errorBody("USERNAME_TAKEN", "That username is already in use. Choose another username.", requestID(r)))
 			return true
 		}
+		if len(in.Password) < 12 || len(in.Password) > 128 {
+			writeJSON(w, http.StatusBadRequest, errorBody("INVALID_PASSWORD", "Password must be 12–128 bytes", requestID(r)))
+			return true
+		}
 		if !authMailDeliveryReady() {
 			writeJSON(w, http.StatusServiceUnavailable, errorBody("EMAIL_UNAVAILABLE", "Account verification email delivery is temporarily unavailable. Please try again later.", requestID(r)))
 			return true
