@@ -1524,7 +1524,7 @@ payload="$(jq -nc \
 response_file="$(mktemp)"
 if ! printf '%s' "$payload" | python3 "$SCRIPT_DIR/instabox-exec.py" "$MACHINE_ID" 120 > "$response_file"; then
   echo "::error::InstaBox rejected or could not complete remote deployment exec; execution outcome may be unknown. Do not retry automatically."
-  jq -c 'if type == "object" then {error_code:(.error.code // .error_code // .code // null),message:(.error.message // .message // null),request_id:(.error.requestId // null)} else {message:(tostring[0:1000])} end' "$response_file" 2>/dev/null || head -c 1000 "$response_file"
+  jq -c 'if type == "object" then {error_code:(.error.code // .error_code // .code // null),message:(.error.message // .message // null),request_id:(.error.requestId // null)} else {message:(tostring[0:1000])} end' "$response_file" 2>/dev/null || echo "Provider returned a non-JSON error body; response omitted."
   rm -f "$response_file"
   exit 1
 fi
