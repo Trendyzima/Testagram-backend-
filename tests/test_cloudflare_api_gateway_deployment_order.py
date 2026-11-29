@@ -30,19 +30,31 @@ class CloudflareApiGatewayDeploymentOrderTests(unittest.TestCase):
         self.assertLess(deploy, secret)
         self.assertLess(secret, attach)
 
-    def test_mail_event_queue_and_secrets_are_installed_before_subscription_activation(self):
-        deploy = WORKFLOW.index("wrangler@4 deploy --config infra/cloudflare-api-gateway/wrangler.toml")
-        edge_secret = WORKFLOW.index("wrangler@4 secret put EDGE_PROXY_SHARED_TOKEN")
-        route_verified = WORKFLOW.index("Canonical API route was not verified after attachment")
-        subscription = WORKFLOW.index("queues subscription create testagram-mail-delivery-events")
-        self.assertLess(deploy, edge_secret)
-        self.assertLess(edge_secret, route_verified)
-        self.assertLess(route_verified, subscription)
-        self.assertIn("ensure_queue \"testagram-mail-delivery-events\"", WORKFLOW)
-        self.assertIn("ensure_queue \"testagram-mail-delivery-events-dlq\"", WORKFLOW)
-        self.assertNotIn("TESTAGRAM_CLOUDFLARE_EVENTS_TOKEN", WORKFLOW)
-        self.assertIn('queue = "testagram-mail-delivery-events"', WRANGLER)
-        self.assertIn('dead_letter_queue = "testagram-mail-delivery-events-dlq"', WRANGLER)
+    def test_native_smtp_has_no_unhandled_cloudflare_email_sending_queue(self):
+        worker_source = (ROOT / "infra" / "cloudflare-api-gateway" / "src" / "index.mjs").read_text(encoding="utf-8")
+        self.assertNotIn("async queue(batch, env)", worker_source)
+        self.assertNotIn("/internal/mail/events", worker_source)
+        self.assertNotIn("queues.consumers", WRANGLER)
+        self.assertNotIn("testagram-mail-delivery-events", WRANGLER)
+        self.assertNotIn("queues subscription create testagram-mail-delivery-events", WORKFLOW)
+        self.assertIn("native direct-MX SMTP", WRANGLER)
+        self.assertIn("queues subscription update testagram-mail-delivery-events --id", WORKFLOW)
+        self.assertIn("--enabled false", WORKFLOW)
+        self.assertIn("obsolete Cloudflare Email Sending subscription remains enabled", WORKFLOW)
+
+    def test_signed_native_bounce_ingress_uses_the_canonical_recovery_edge(self):
+        worker_source = (ROOT / "infra" / "cloudflare-api-gateway" / "src" / "index.mjs").read_text(encoding="utf-8")
+        bounce_worker = (ROOT / "cloudflare" / "email-bounce-worker" / "src" / "index.ts").read_text(encoding="utf-8")
+        bounce_wrangler = (ROOT / "cloudflare" / "email-bounce-worker" / "wrangler.toml").read_text(encoding="utf-8")
+        backend_routes = (ROOT / "cmd" / "api" / "main.go").read_text(encoding="utf-8")
+        bounce_handler = (ROOT / "cmd" / "api" / "mail_bounce_http.go").read_text(encoding="utf-8")
+        self.assertIn("CANONICAL_RECOVERY_EDGE", worker_source)
+        self.assertIn("canonicalEdge.fetch", worker_source)
+        self.assertIn("TESTAGRAM_BOUNCE_INGRESS_URL", bounce_worker)
+        self.assertIn("https://api.testagram.site/internal/mail/bounce", bounce_wrangler)
+        self.assertIn('mux.HandleFunc("POST "+nativeBounceIngressPath, s.nativeBounceHTTP)', backend_routes)
+        self.assertIn('const nativeBounceIngressPath = "/internal/mail/bounce"', bounce_handler)
+        self.assertIn("nativeBounceIngressMAC", bounce_handler)
 
     def test_route_attachment_is_explicit_and_verified_after_secret(self):
         secret = WORKFLOW.index("wrangler@4 secret put EDGE_PROXY_SHARED_TOKEN")
@@ -64,12 +76,15 @@ class CloudflareApiGatewayDeploymentOrderTests(unittest.TestCase):
         self.assertIn("exactly one active testagram.site zone in the pinned Cloudflare account", WORKFLOW)
         self.assertIn("Cloudflare zone/account changed after preflight", WORKFLOW)
 
-    def test_mail_events_reuse_the_existing_edge_token_without_a_second_secret(self):
+    def test_api_gateway_uses_only_the_existing_edge_capability_token(self):
         deploy_script = (ROOT / "scripts" / "start-instabox-deployment.sh").read_text(encoding="utf-8")
         compose = (ROOT / "deploy" / "self-hosted" / "docker-compose.yml").read_text(encoding="utf-8")
-        self.assertNotIn("TESTAGRAM_CLOUDFLARE_EVENTS_TOKEN", deploy_script)
+        worker_source = (ROOT / "infra" / "cloudflare-api-gateway" / "src" / "index.mjs").read_text(encoding="utf-8")
         self.assertIn("TESTAGRAM_EDGE_PROXY_SHARED_TOKEN: ${EDGE_PROXY_SHARED_TOKEN:?Set EDGE_PROXY_SHARED_TOKEN in .env}", compose)
-        self.assertNotIn("TESTAGRAM_CLOUDFLARE_EVENTS_TOKEN", WORKFLOW)
+        self.assertIn("EDGE_PROXY_SHARED_TOKEN", deploy_script)
+        self.assertIn("x-testagram-edge-token", worker_source)
+        self.assertNotIn("INSTABOX_API_KEY", worker_source)
+        self.assertNotIn("MACHINE_ID", worker_source)
 
     def test_caddy_api_ingress_uses_the_shared_token_not_proxy_rewritten_host_metadata(self):
         self.assertIn("@api_edge header X-Testagram-Edge-Token {$EDGE_PROXY_SHARED_TOKEN}", CADDYFILE)
