@@ -154,7 +154,7 @@ func (s *service) pushDevices(w http.ResponseWriter, r *http.Request) {
 		})
 
 	case http.MethodDelete:
-		deviceID := r.URL.Query().Get("device_id")
+		deviceID := r.PathValue("device_id")
 		if !socialUUIDPattern.MatchString(deviceID) {
 			writeJSON(w, http.StatusBadRequest, errorBody("INVALID_PUSH_DEVICE_ID", "A valid device_id is required", requestID))
 			return
