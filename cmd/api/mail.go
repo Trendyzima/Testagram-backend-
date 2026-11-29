@@ -585,7 +585,13 @@ func (s *service) processOneMail(ctx context.Context) (bool, error) {
 	if err != nil {
 		return true, err
 	}
-	return true, tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return true, err
+	}
+	// Platform telemetry is deliberately best-effort: a Data Centre outage must
+	// never turn an SMTP-accepted message back into a retryable mail delivery.
+	s.recordPlatformMailAccepted(preferenceCategory)
+	return true, nil
 }
 
 func (s *service) failMail(ctx context.Context, id int64, attempt int, code string) error {
