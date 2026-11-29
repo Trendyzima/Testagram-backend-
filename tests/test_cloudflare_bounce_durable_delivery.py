@@ -36,7 +36,7 @@ class TestDurableBounceDelivery(unittest.TestCase):
         self.assertIn("status = \"dead\"", source)
         self.assertIn("status = \"accepted\"", source)
 
-    def test_every_wranger_profile_has_the_same_sqlite_durable_object_migration(self):
+    def test_every_wrangler_profile_has_the_same_sqlite_durable_object_migration(self):
         for path in CONFIGS:
             config = path.read_text(encoding="utf-8")
             self.assertIn('name = "BOUNCE_DELIVERIES"', config, path.name)
