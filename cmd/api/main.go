@@ -28,8 +28,8 @@ import (
 	"github.com/Trendyzima/Testagram-backend-/internal/federationoutbox"
 	"github.com/Trendyzima/Testagram-backend-/internal/media"
 	"github.com/Trendyzima/Testagram-backend-/internal/mediaassertion"
-	"github.com/Trendyzima/Testagram-backend-/internal/platformclient"
 	moderationpkg "github.com/Trendyzima/Testagram-backend-/internal/moderation"
+	"github.com/Trendyzima/Testagram-backend-/internal/platformclient"
 	"github.com/Trendyzima/Testagram-backend-/internal/replication"
 	"github.com/Trendyzima/Testagram-backend-/internal/videoclient"
 	"github.com/Trendyzima/Testagram-backend-/internal/virtualstorage"
@@ -94,7 +94,7 @@ type service struct {
 	media                      *media.Signer
 	mediaIntentFactory         *media.IntentFactory
 	dataCentreMedia            *datacentreclient.Client
-	platformAPI                 *platformclient.Client
+	platformAPI                *platformclient.Client
 	videoService               *videoclient.Client
 	identityEvidenceMedia      identityEvidenceMediaClient
 	// Explicit operator policy gate; the handler still requires live PostgreSQL and Admin Console readiness on every request.
