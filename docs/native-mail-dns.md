@@ -142,7 +142,7 @@ path.
 ## Production acceptance checklist
 
 - [ ] InstaBox confirms stable, dedicated outbound IPv4 and configurable PTR.
-- [ ] InstaBox outbound TCP/25 reaches Gmail and Outlook MX hosts and at least one Yahoo MX host.
+- [ ] InstaBox outbound TCP/25 reaches Gmail, Outlook and at least one Yahoo MX host; both the read-only diagnostic and deployment preflight enforce all three families.
 - [ ] Two independent egress reflectors agree on the observed IPv4, and InstaBox confirms it is static/dedicated.
 - [ ] PTR is `mail.testagram.site`; A record resolves to the same IPv4.
 - [ ] SPF has exactly one record and authorizes InstaBox plus Cloudflare
