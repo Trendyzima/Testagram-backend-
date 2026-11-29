@@ -102,6 +102,7 @@ jobs:
       INSTABOX_MACHINE_NAME: ${{ vars.INSTABOX_MACHINE_NAME || 'testagramdb' }}
     steps:
       - name: Validate InstaBox diagnostic access
+        id: machine
         shell: bash
         run: |
           set -euo pipefail
@@ -126,7 +127,10 @@ jobs:
           INSTABOX_MACHINE_ID="$(jq -r --arg name "$INSTABOX_MACHINE_NAME" '([.machines[] | select(.name == $name)][0].id) // empty' <<<"$machines")"
           [[ -n "$INSTABOX_MACHINE_ID" ]] || { echo "::error::No InstaBox machine matches the existing machine-name setting."; exit 1; }
           echo "Resolved the existing Testagram machine by its configured name; no machine-ID secret is required."
+          echo "machine_id=$INSTABOX_MACHINE_ID" >> "$GITHUB_OUTPUT"
       - name: Inspect actual InstaBox SMTP egress without changing machine state
+        env:
+          INSTABOX_MACHINE_ID: ${{ steps.machine.outputs.machine_id }}
         shell: bash
         run: |
           set -euo pipefail
