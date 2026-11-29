@@ -22,7 +22,7 @@ class InstaBoxExecStdinContractTests(unittest.TestCase):
         self.assertNotIn('curl --retry 3 --retry-all-errors --retry-delay 2 -fsS -X POST', SCRIPT)
 
     def test_http_error_is_reported_without_dumping_provider_body(self):
-        self.assertIn('if ! printf \'%s\' "$payload" | python3 "$SCRIPT_DIR/instabox-exec.py" "$MACHINE_ID" > "$response_file"; then', SCRIPT)
+        self.assertIn('if ! printf \'%s\' "$payload" | python3 "$SCRIPT_DIR/instabox-exec.py" "$MACHINE_ID" 120 > "$response_file"; then', SCRIPT)
         self.assertIn("InstaBox rejected or could not complete remote deployment exec", SCRIPT)
         self.assertIn("request_id", SCRIPT)
         self.assertNotIn('head -c 1000 "$response_file"', SCRIPT)
