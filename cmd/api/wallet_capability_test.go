@@ -38,9 +38,9 @@ func TestMoneyAmount(t *testing.T) {
 
 func TestValidWalletTransferStatusKey(t *testing.T) {
 	tests := []struct {
-		name string
+		name  string
 		value string
-		want bool
+		want  bool
 	}{
 		{name: "valid key", value: "wallet-transfer-123", want: true},
 		{name: "minimum length", value: "12345678", want: true},
