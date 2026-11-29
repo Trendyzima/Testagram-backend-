@@ -87,78 +87,45 @@ function trustedRequestHeaders(request, edgeToken) {
 export default {
   async fetch(request, env) {
     const incoming = new URL(request.url);
+    if (incoming.hostname !== API_HOST) return jsonError(421, "misdirected_request", "This API gateway only serves api.testagram.site.");
+    if (incoming.protocol !== "https:") return Response.redirect(new URL(incoming.pathname + incoming.search, "https://" + API_HOST), 308);
 
-    if (incoming.hostname !== API_HOST) {
-      return jsonError(421, "misdirected_request", "This API gateway only serves api.testagram.site.");
-    }
-
-    if (incoming.protocol !== "https:") {
-      return Response.redirect(new URL(incoming.pathname + incoming.search, "https://" + API_HOST), 308);
-    }
-
+    // The canonical CDN Worker owns provider lifecycle recovery and its single
+    // Durable Object namespace. This gateway delegates instead of creating a
+    // second, competing wake coordinator.
     const origin = resolveOrigin(env.APP_ORIGIN);
     const edgeToken = env.EDGE_PROXY_SHARED_TOKEN;
     if (!origin || !/^[a-f0-9]{64}$/i.test(edgeToken || "")) {
       return jsonError(503, "api_origin_misconfigured", "The Testagram API origin is not configured safely.");
     }
+    const canonicalEdge = env.CANONICAL_RECOVERY_EDGE;
+    if (!canonicalEdge || typeof canonicalEdge.fetch !== "function") {
+      return jsonError(503, "canonical_recovery_edge_unavailable", "The canonical Testagram recovery edge is not configured.", {
+        "retry-after": "5", "x-testagram-recovery": "attempted", "x-testagram-edge": "cloudflare-api-gateway-v1",
+      });
+    }
 
-    // Preserve the exact path and query while changing only the upstream
-    // authority. No request method is retried here: mutation outcomes must
-    // remain governed by Backend idempotency/reconciliation contracts.
-    const upstreamUrl = new URL(incoming.pathname + incoming.search, origin);
-    const init = {
-      method: request.method,
-      headers: trustedRequestHeaders(request, edgeToken),
-      redirect: "manual",
-      cf: { cacheTtl: 0, cacheEverything: false },
-    };
-
-    if (request.method !== "GET" && request.method !== "HEAD") {
+    const headers = trustedRequestHeaders(request, edgeToken);
+    const init = { method: request.method, headers, redirect: "manual" };
+    if (request.method !== "GET" && request.method !== "HEAD" && request.body) {
       init.body = request.body;
-      // Required by Node's Fetch implementation in the unit-test runtime;
-      // Workers accepts the same streaming request body semantics.
       init.duplex = "half";
     }
 
     try {
-      const upstreamResponse = await fetch(new Request(upstreamUrl, init));
-      const responseHeaders = new Headers(upstreamResponse.headers);
+      const response = await canonicalEdge.fetch(new Request(request.url, init));
+      // Preserve canonical recovery, Retry-After, CORS and streaming semantics.
+      if (response.status === 101) return response;
+      const responseHeaders = new Headers(response.headers);
       responseHeaders.set("cache-control", "no-store");
       responseHeaders.set("x-content-type-options", "nosniff");
       responseHeaders.set("x-testagram-edge", "cloudflare-api-gateway-v1");
       responseHeaders.delete("server");
-
-      // A published InstaBox port can answer 503 while an idle-paused
-      // machine is waking. Mark that response so clients can apply only their
-      // endpoint-specific safe retry policy. Normalize non-JSON gateway pages
-      // to the same machine-readable envelope used for fetch exceptions.
-      if (upstreamResponse.status === 503) {
-        responseHeaders.set("x-testagram-recovery", "attempted");
-        if (!responseHeaders.has("retry-after")) {
-          responseHeaders.set("retry-after", "2");
-        }
-        const contentType = responseHeaders.get("content-type") || "";
-        if (!contentType.toLowerCase().includes("json")) {
-          return jsonError(503, "api_origin_unavailable", "Testagram API is waking or temporarily unavailable.", {
-            "retry-after": responseHeaders.get("retry-after") || "2",
-            "x-testagram-recovery": "attempted",
-            "x-testagram-edge": "cloudflare-api-gateway-v1",
-          });
-        }
-      }
-
-      return new Response(upstreamResponse.body, {
-        status: upstreamResponse.status,
-        statusText: upstreamResponse.statusText,
-        headers: responseHeaders,
-      });
+      return new Response(response.body, { status: response.status, statusText: response.statusText, headers: responseHeaders });
     } catch {
-      // The origin may be idle-paused or temporarily unavailable. The caller
-      // may retry safe reads; writes must reuse their idempotency key and
-      // reconcile state before any retry.
-      return jsonError(503, "api_origin_unavailable", "Testagram API is waking or temporarily unavailable.", {
-        "retry-after": "2",
-        "x-testagram-recovery": "attempted",
+      // Never fall back to a second origin path or provider wake implementation.
+      return jsonError(503, "canonical_recovery_edge_unavailable", "The canonical Testagram recovery edge is temporarily unavailable.", {
+        "retry-after": "5", "x-testagram-recovery": "attempted", "x-testagram-edge": "cloudflare-api-gateway-v1",
       });
     }
   },
