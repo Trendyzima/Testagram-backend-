@@ -302,8 +302,34 @@ jobs:
           REMOTE
           )"
           payload_file="$(mktemp)"
+          smoke_payload="$(mktemp)"
+          smoke_response="$(mktemp)"
           exec_response="$(mktemp)"
-          trap 'rm -f "$payload_file" "$exec_response"' EXIT
+          trap 'rm -f "$payload_file" "$smoke_payload" "$smoke_response" "$exec_response"' EXIT
+
+          # First exercise the provider's documented exec contract with a harmless,
+          # tiny command. This distinguishes API transport/schema failures from
+          # anything specific to the longer diagnostic script.
+          jq -n -c '{cmd:"printf \"instabox-exec-contract-ok\\n\"",timeoutSeconds:15,noHistory:true}' > "$smoke_payload"
+          jq -e 'type == "object" and (.cmd | type == "string" and length > 0) and .timeoutSeconds == 15 and .noHistory == true' "$smoke_payload" >/dev/null
+          smoke_status="$(curl --http1.1 --silent --show-error --connect-timeout 10 --max-time 30 \
+            -o "$smoke_response" -w '%{http_code}' -X POST \
+            -H "X-API-Key: $INSTABOX_API_KEY" \
+            -H "Accept: application/json" \
+            -H "Content-Type: application/json" \
+            --data-binary "@$smoke_payload" \
+            "https://api.instabox.sh/v1/machines/$INSTABOX_MACHINE_ID/exec" || true)"
+          if [[ "$smoke_status" != 2?? ]]; then
+            echo "::error::InstaBox minimal exec contract probe failed (HTTP $smoke_status); full SMTP diagnostic was not submitted."
+            jq -c 'if type == "object" then {error_code:(.error.code // .error_code // .code // null),message:(.error.message // .message // null),request_id:(.error.requestId // null)} else {message:(tostring[0:1000])} end' "$smoke_response" 2>/dev/null || head -c 1000 "$smoke_response"
+            exit 1
+          fi
+          if ! jq -e '.exitCode == 0 and (.stdout | contains("instabox-exec-contract-ok"))' "$smoke_response" >/dev/null; then
+            echo "::error::InstaBox accepted the minimal exec request but did not return the expected successful command result."
+            jq -c '{exitCode,stdout,stderr,timedOut,signal}' "$smoke_response"
+            exit 1
+          fi
+          echo "InstaBox exec API contract probe passed over HTTP/1.1."
 
           # Build and validate the exact JSON document before it leaves the runner.
           # --data-binary @file preserves every byte (including escaped newlines)
@@ -319,7 +345,7 @@ jobs:
           fi
           echo "Validated InstaBox exec JSON payload (bytes=$payload_bytes, keys=cmd,timeoutSeconds)."
 
-          exec_status="$(curl --silent --show-error --connect-timeout 10 --max-time 150 \
+          exec_status="$(curl --http1.1 --silent --show-error --connect-timeout 10 --max-time 150 \
             -o "$exec_response" -w '%{http_code}' -X POST \
             -H "X-API-Key: $INSTABOX_API_KEY" \
             -H "Accept: application/json" \
