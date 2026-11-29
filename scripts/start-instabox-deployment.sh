@@ -874,7 +874,7 @@ if [[ "$(read_dc_env_value PLATFORM_INTERNAL_TOKEN)" != "$(read_env_value PLATFO
   echo "::error::Backend and Data Centre platform credentials did not synchronize."
   exit 1
 fi
-printf '%s\\n' v1 > "$PLATFORM_TOKEN_SYNC_MARKER"
+printf '%s\n' v1 > "$PLATFORM_TOKEN_SYNC_MARKER"
 chmod 600 "$PLATFORM_TOKEN_SYNC_MARKER"
 write_dc_env_value VPS_MINIO_ENDPOINT "http://object-storage:9000"
 write_dc_env_value VPS_MINIO_REGION "us-east-1"
