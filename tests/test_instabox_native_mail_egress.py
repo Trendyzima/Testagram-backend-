@@ -24,7 +24,9 @@ class InstaBoxNativeMailEgressTests(unittest.TestCase):
         self.assertIn("certificate-validated STARTTLS", deploy)
         self.assertIn("Direct SMTP TCP/25 + verified STARTTLS preflight failed", deploy)
         workflow = (ROOT / ".github/workflows/instabox-deploy.yml").read_text()
+        self.assertIn(".tcp25.gmail.reachable == true", workflow)
         self.assertIn(".tcp25.outlook.reachable == true", workflow)
+        self.assertIn(".tcp25.yahoo.reachable == true", workflow)
         self.assertIn(".tcp25.yahoo.reachable == true", workflow)
 
     def test_deploy_discovers_the_verified_egress_ip(self):
