@@ -138,56 +138,81 @@ test("rejects requests for another hostname and redirects HTTP to canonical HTTP
   assert.equal(insecure.headers.get("location"), "https://api.testagram.site/healthz");
 });
 
-test("forwards Cloudflare Email Sending Queue events and acknowledges only HTTP 202", async () => {
-  const originalFetch = globalThis.fetch;
+test("forwards Cloudflare Email Sending Queue events through the canonical recovery edge and acknowledges only HTTP 202", async () => {
   const calls = [];
   const actions = [];
-  globalThis.fetch = async (input, init) => {
-    calls.push({ input: String(input), init });
-    return new Response("accepted", { status: 202 });
+  const env = testEnv({
+    CANONICAL_RECOVERY_EDGE: {
+      async fetch(request) {
+        calls.push(request);
+        return new Response("accepted", { status: 202 });
+      },
+    },
+  });
+  const body = {
+    type: "cf.email.sending.message.delivered",
+    source: { type: "email.sending", domain: "testagram.site" },
+    payload: { eventId: "event-1", messageId: "message-1", recipient: "person@example.net" },
   };
-  try {
-    const body = {
-      type: "cf.email.sending.message.delivered",
-      source: { type: "email.sending", domain: "testagram.site" },
-      payload: { eventId: "event-1", messageId: "message-1", recipient: "person@example.net" },
-    };
-    const message = { body, ack: () => actions.push("ack"), retry: () => actions.push("retry") };
-    await gateway.queue({ messages: [message] }, testEnv());
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0].input, APP_ORIGIN + "/internal/mail/events");
-    assert.equal(calls[0].init.method, "POST");
-    assert.equal(calls[0].init.headers.Authorization, "Bearer " + EDGE_TOKEN);
-    assert.equal(calls[0].init.headers["X-Testagram-Edge-Token"], EDGE_TOKEN);
-    assert.deepEqual(JSON.parse(calls[0].init.body), body);
-    assert.deepEqual(actions, ["ack"]);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
+  const message = { body, ack: () => actions.push("ack"), retry: () => actions.push("retry") };
+  await gateway.queue({ messages: [message] }, env);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "https://api.testagram.site/internal/mail/events");
+  assert.equal(calls[0].method, "POST");
+  assert.equal(calls[0].headers.get("authorization"), "Bearer " + EDGE_TOKEN);
+  assert.equal(calls[0].headers.get("x-testagram-edge-token"), EDGE_TOKEN);
+  assert.deepEqual(JSON.parse(await calls[0].text()), body);
+  assert.deepEqual(actions, ["ack"]);
 });
 
-test("retries Queue events on non-202 responses, transport errors and missing secrets", async () => {
-  const originalFetch = globalThis.fetch;
+test("retries Queue events after the canonical edge wakes the machine and only acknowledges a later HTTP 202", async () => {
+  const actions = [];
+  let attempts = 0;
+  const env = testEnv({
+    CANONICAL_RECOVERY_EDGE: {
+      async fetch() {
+        attempts += 1;
+        if (attempts === 1) {
+          return new Response(JSON.stringify({ ok: false, error: "application_ready_retry_required" }), {
+            status: 503,
+            headers: { "x-testagram-recovery": "ready", "retry-after": "1" },
+          });
+        }
+        return new Response("accepted", { status: 202 });
+      },
+    },
+  });
+  const message = {
+    body: { type: "cf.email.sending.message.delivered", payload: { eventId: "event-retry-1" } },
+    ack: () => actions.push("ack"),
+    retry: () => actions.push("retry"),
+  };
+  await gateway.queue({ messages: [message] }, env);
+  assert.deepEqual(actions, ["retry"]);
+  await gateway.queue({ messages: [message] }, env);
+  assert.deepEqual(actions, ["retry", "ack"]);
+  assert.equal(attempts, 2);
+});
+
+test("retries Queue events on non-202 responses, service-binding failures and missing secrets", async () => {
   const actions = [];
   const makeMessage = (name) => ({
     body: { type: "cf.email.sending.message.failed", payload: { eventId: name } },
     ack: () => actions.push(name + ":ack"),
     retry: () => actions.push(name + ":retry"),
   });
-  try {
-    globalThis.fetch = async () => new Response("unavailable", { status: 503 });
-    await gateway.queue({ messages: [makeMessage("server-error")] }, testEnv());
-
-    globalThis.fetch = async () => { throw new Error("private origin detail"); };
-    await gateway.queue({ messages: [makeMessage("network-error")] }, testEnv());
-
-    await gateway.queue({ messages: [makeMessage("missing-secret")] }, { APP_ORIGIN });
-    assert.deepEqual(actions, [
-      "server-error:retry",
-      "network-error:retry",
-      "missing-secret:retry",
-    ]);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
+  await gateway.queue({ messages: [makeMessage("server-error")] }, testEnv({
+    CANONICAL_RECOVERY_EDGE: { async fetch() { return new Response("unavailable", { status: 503 }); } },
+  }));
+  await gateway.queue({ messages: [makeMessage("network-error")] }, testEnv({
+    CANONICAL_RECOVERY_EDGE: { async fetch() { throw new Error("private origin detail"); } },
+  }));
+  await gateway.queue({ messages: [makeMessage("missing-secret")] }, { APP_ORIGIN });
+  await gateway.queue({ messages: [makeMessage("missing-binding")] }, testEnv({ CANONICAL_RECOVERY_EDGE: null }));
+  assert.deepEqual(actions, [
+    "server-error:retry",
+    "network-error:retry",
+    "missing-secret:retry",
+    "missing-binding:retry",
+  ]);
 });
