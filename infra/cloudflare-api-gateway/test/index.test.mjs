@@ -334,3 +334,54 @@ test("never automatically replays a write after an ambiguous origin failure", as
     assert.equal(writeCalls, 1);
   } finally { globalThis.fetch = originalFetch; }
 });
+
+
+test("replays only the canonical idempotent post-create mutation with the exact same key and payload", async () => {
+  const originalFetch = globalThis.fetch;
+  let originCalls = 0;
+  const observed = [];
+  const machineId = "machine-test-123";
+  const stub = { async fetch(url) {
+    const path = new URL(url).pathname;
+    if (path === "/acquire") return Response.json({ ok: true, leaseId: "lease-post" });
+    if (path === "/key") return Response.json({ ok: true, key: "wake-post-key" });
+    if (path === "/release") return Response.json({ ok: true });
+    throw new Error("unexpected coordinator path " + path);
+  }};
+  globalThis.fetch = async (input, init) => {
+    const url = typeof input === "string" ? input : input.url;
+    if (url.startsWith(APP_ORIGIN + "/api/social/posts")) {
+      originCalls += 1;
+      observed.push({
+        method: input.method,
+        key: input.headers.get("idempotency-key"),
+        body: await input.clone().text(),
+      });
+      if (originCalls === 1) return new Response("origin asleep", { status: 503 });
+      return new Response('{"ok":true}', { status: 201, headers: { "content-type": "application/json" } });
+    }
+    if (url === "https://api.instabox.sh/v1/machines/" + machineId + "/wake") {
+      return Response.json({ machine: { id: machineId, state: "running", desiredState: "running", runtime: { ready: true } } });
+    }
+    if (url === APP_ORIGIN + "/internal/edge/recovery-ready") return Response.json({ ok: true, ready: true, service: "testagram-api" });
+    throw new Error("unexpected fetch " + url);
+  };
+  const env = {
+    APP_ORIGIN, EDGE_PROXY_SHARED_TOKEN: "a".repeat(64), INSTABOX_API_KEY: "provider-test-key",
+    MACHINE_ID: machineId, EDGE_RECOVERY_READINESS_TOKEN: "b".repeat(64),
+    RECOVERY_COORDINATOR: { idFromName: () => "machine-object", get: () => stub },
+  };
+  try {
+    const response = await gateway.fetch(apiRequest("/api/social/posts", {
+      method: "POST",
+      headers: { "content-type": "application/json", "idempotency-key": "post-key-1" },
+      body: '{"text":"confirmed payload"}',
+    }), env);
+    assert.equal(response.status, 201);
+    assert.equal(originCalls, 2);
+    assert.deepEqual(observed, [
+      { method: "POST", key: "post-key-1", body: '{"text":"confirmed payload"}' },
+      { method: "POST", key: "post-key-1", body: '{"text":"confirmed payload"}' },
+    ]);
+  } finally { globalThis.fetch = originalFetch; }
+});
