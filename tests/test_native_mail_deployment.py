@@ -159,7 +159,8 @@ class NativeMailDeploymentTest(unittest.TestCase):
         job_end = workflow.index("  deploy:", job_start)
         diagnostic = workflow[job_start:job_end]
         deploy = workflow[job_end:]
-        self.assertIn("inputs.diagnose_native_mail_egress == true || inputs.confirm_production_deploy == true", diagnostic)
+        self.assertIn("inputs.confirm_production_deploy == true || (inputs.diagnose_native_mail_egress == true && inputs.confirm_diagnostic_wake == true)", diagnostic)
+        self.assertNotIn("github.event_name == 'push'", diagnostic)
         self.assertNotIn("inputs.confirm_production_deploy != true", diagnostic)
         self.assertIn("needs: [validate, diagnose-native-mail-egress]", deploy)
         self.assertIn("inputs.confirm_production_deploy == true", deploy)
