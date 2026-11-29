@@ -345,7 +345,7 @@ jobs:
           fi
           echo "Validated InstaBox exec JSON payload (bytes=$payload_bytes, keys=cmd,timeoutSeconds)."
 
-          exec_status="$(curl --silent --show-error --connect-timeout 10 --max-time 150 \
+          exec_status="$(curl --http1.1 --silent --show-error --connect-timeout 10 --max-time 150 \
             -o "$exec_response" -w '%{http_code}' -X POST \
             -H "X-API-Key: $INSTABOX_API_KEY" \
             -H "Accept: application/json" \
