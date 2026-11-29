@@ -53,6 +53,7 @@ testagram.site {
   }
   @activitypub path /.well-known/webfinger* /.well-known/nodeinfo* /nodeinfo/* /users/* /inbox /outbox /objects/*
   handle @activitypub {
+    header X-Testagram-Service "testagram-federation-disabled"
     respond "Federation is disabled until locked G3 protocol acceptance passes." 503
   }
   handle {
@@ -111,6 +112,7 @@ testagram.site {
   }
   @activitypub path /.well-known/webfinger* /.well-known/nodeinfo* /nodeinfo/* /users/* /inbox /outbox /objects/*
   handle @activitypub {
+    header X-Testagram-Service "testagram-federation-disabled"
     respond "Federation is disabled until locked G3 protocol acceptance passes." 503
   }
   handle {
