@@ -60,7 +60,7 @@ class NativeMailDeploymentTest(unittest.TestCase):
         wake = diagnostic.index("/v1/machines/$INSTABOX_MACHINE_ID/start")
         exec_call = diagnostic.index("/v1/machines/$INSTABOX_MACHINE_ID/exec")
         self.assertLess(wake, exec_call)
-        self.assertIn('state == "running" && "$ready" == "true"', diagnostic)
+        self.assertIn('[[ "$state" == "running" && "$ready" == "true" ]]', diagnostic)
         self.assertIn("Idempotency-Key: testagram-diagnostic-wake-", diagnostic)
 
     def test_instabox_uses_http_bounce_ingress_not_unreachable_smtp_port(self):
