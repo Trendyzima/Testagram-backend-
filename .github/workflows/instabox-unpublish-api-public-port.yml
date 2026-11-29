@@ -109,4 +109,18 @@ jobs:
             echo "::error::Port 8080 still appears in the published-port list after unpublish."
             exit 1
           fi
-          echo "- Result: legacy direct API port 8080 successfully unpublished and verified absent." >> "$GITHUB_STEP_SUMMARY"
+          legacy_url="https://8080-agq4me2xgrgx5ge52ts437tqea.instabox.tech"
+          retired=false
+          for attempt in $(seq 1 15); do
+            public_status="$(curl --silent --show-error --connect-timeout 3 --max-time 8 -o "$result" -w '%{http_code}' "$legacy_url/healthz" || true)"
+            if [[ "$public_status" != "200" ]] || ! grep -q '"service":"testagram-api"' "$result"; then
+              retired=true
+              break
+            fi
+            sleep 2
+          done
+          [[ "$retired" == "true" ]] || {
+            echo "::error::The retired 8080 public URL still serves the Backend API after port unpublish."
+            exit 1
+          }
+          echo "- Result: legacy direct API port 8080 removed from provider inventory and public health endpoint no longer serves Backend." >> "$GITHUB_STEP_SUMMARY"
