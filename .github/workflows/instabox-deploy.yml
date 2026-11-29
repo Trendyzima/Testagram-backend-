@@ -86,6 +86,8 @@ jobs:
           python3 tests/test_instabox_image_digest_verification.py -v
           python3 tests/test_instabox_web_image_release_wiring.py -v
           python3 tests/test_instabox_deployment_polling.py -v
+          python3 tests/test_instabox_exec_transport.py -v
+          python3 -m py_compile scripts/instabox-exec.py
       - name: Exercise native identity migrations against PostgreSQL
         run: |
           bash -n scripts/test-identity-registration-migration.sh
@@ -312,15 +314,8 @@ jobs:
           # anything specific to the longer diagnostic script.
           jq -n -c '{argv:["printf","instabox-exec-contract-ok"],timeoutSeconds:15}' > "$smoke_payload"
           jq -e 'type == "object" and (.argv | type == "array" and length >= 1) and .timeoutSeconds == 15' "$smoke_payload" >/dev/null
-          smoke_status="$(curl --http1.1 --silent --show-error --connect-timeout 10 --max-time 30 \
-            -o "$smoke_response" -w '%{http_code}' -X POST \
-            -H "X-API-Key: $INSTABOX_API_KEY" \
-            -H "Accept: application/json" \
-            -H "Content-Type: application/json" \
-            --data-binary "@$smoke_payload" \
-            "https://api.instabox.sh/v1/machines/$INSTABOX_MACHINE_ID/exec" || true)"
-          if [[ "$smoke_status" != 2?? ]]; then
-            echo "::error::InstaBox minimal exec contract probe failed (HTTP $smoke_status); full SMTP diagnostic was not submitted."
+          if ! python3 scripts/instabox-exec.py "$INSTABOX_MACHINE_ID" < "$smoke_payload" > "$smoke_response"; then
+            echo "::error::InstaBox minimal exec contract probe failed; full SMTP diagnostic was not submitted."
             jq -c 'if type == "object" then {error_code:(.error.code // .error_code // .code // null),message:(.error.message // .message // null),request_id:(.error.requestId // null)} else {message:(tostring[0:1000])} end' "$smoke_response" 2>/dev/null || head -c 1000 "$smoke_response"
             exit 1
           fi
@@ -345,16 +340,9 @@ jobs:
           fi
           echo "Validated InstaBox exec JSON payload (bytes=$payload_bytes, keys=argv,timeoutSeconds)."
 
-          exec_status="$(curl --http1.1 --silent --show-error --connect-timeout 10 --max-time 150 \
-            -o "$exec_response" -w '%{http_code}' -X POST \
-            -H "X-API-Key: $INSTABOX_API_KEY" \
-            -H "Accept: application/json" \
-            -H "Content-Type: application/json" \
-            --data-binary "@$payload_file" \
-            "https://api.instabox.sh/v1/machines/$INSTABOX_MACHINE_ID/exec" || true)"
-          if [[ "$exec_status" != 2?? ]]; then
-            echo "::error::InstaBox read-only exec request failed (HTTP $exec_status)."
-            jq -c 'if type == "object" then {error_code:(.error.code // .code // null),message:(.error.message // .message // null)} else {message:(tostring[0:1000])} end' "$exec_response" 2>/dev/null || head -c 1000 "$exec_response"
+          if ! python3 scripts/instabox-exec.py "$INSTABOX_MACHINE_ID" < "$payload_file" > "$exec_response"; then
+            echo "::error::InstaBox read-only exec request failed."
+            jq -c 'if type == "object" then {error_code:(.error.code // .error_code // .code // null),message:(.error.message // .message // null),request_id:(.error.requestId // null)} else {message:(tostring[0:1000])} end' "$exec_response" 2>/dev/null || head -c 1000 "$exec_response"
             exit 1
           fi
           result="$(cat "$exec_response")"
@@ -389,7 +377,7 @@ jobs:
       github.event_name == 'workflow_dispatch' &&
       inputs.confirm_production_deploy == true &&
       needs.validate.result == 'success' &&
-      (needs['diagnose-native-mail-egress'].result == 'success' || needs['diagnose-native-mail-egress'].result == 'failure')
+      (needs['diagnose-native-mail-egress'].result == 'success')
     name: Deploy backend and private services
     runs-on: ubuntu-latest
     environment: production
@@ -769,10 +757,7 @@ jobs:
           for attempt in $(seq 1 90); do
             # InstaBox may briefly be unreachable while the machine starts.
             # A failed log poll must not abort an otherwise running deployment.
-            if ! result="$(curl --silent --show-error --fail --connect-timeout 8 --max-time 20 \
-              -X POST -H "X-API-Key: $INSTABOX_API_KEY" \
-              -H "Content-Type: application/json" -d "$payload" \
-              "$API/v1/machines/$MACHINE_ID/exec" 2>"$RUNNER_TEMP/instabox-poll-curl.err")"; then
+            if ! result="$(printf '%s' "$payload" | python3 scripts/instabox-exec.py "$MACHINE_ID" 2>"$RUNNER_TEMP/instabox-poll-curl.err")"; then
               echo "::warning::InstaBox control plane is temporarily unreachable while polling deployment logs (attempt $attempt/90); retrying."
               if [[ -s "$RUNNER_TEMP/instabox-poll-curl.err" ]]; then
                 sed -n '1,2p' "$RUNNER_TEMP/instabox-poll-curl.err"
@@ -868,9 +853,7 @@ jobs:
           REMOTE_HEALTH_CHECK
           )"
           payload="$(jq -nc --arg cmd "$cmd" '{cmd:$cmd,timeoutSeconds:180}')"
-          result="$(curl -fsS -X POST -H "X-API-Key: $INSTABOX_API_KEY" \
-            -H "Content-Type: application/json" -d "$payload" \
-            "$API/v1/machines/$MACHINE_ID/exec")"
+          result="$(printf '%s' "$payload" | python3 scripts/instabox-exec.py "$MACHINE_ID")"
           code="$(jq -r '.exitCode // 1' <<<"$result")"
           if [[ "$code" != "0" ]]; then
             echo "::error::One or more deployed Testagram services are not healthy."
