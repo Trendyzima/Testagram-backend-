@@ -85,7 +85,7 @@ MIME stream, and enforces a 1 MiB limit.
 The API derives a purpose-separated 256-bit bounce HMAC key from the existing
 `TESTAGRAM_MAIL_ENCRYPTION_KEY` using HKDF-SHA-256 (fixed versioned salt and
 info). The deployment transfers that derived key to the Worker secret store;
-there is no separately generated or GitHub-managed ingress credential. The
+there is no separately generated or GitHub-managed ingress credential.
 The Worker derives a deterministic delivery ID from the canonical VERP
 recipient and SHA-256 body digest, then sends the original bytes to a
 per-delivery `BounceDelivery` SQLite Durable Object. The object persists the
