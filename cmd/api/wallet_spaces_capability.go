@@ -172,10 +172,14 @@ func walletTransferTx(ctx context.Context, tx pgx.Tx, sender, recipient, amount,
 	return transferID, false, nil
 }
 
+func validWalletTransferStatusKey(value string) bool {
+	return len(value) >= 8 && len(value) <= 128 && !strings.ContainsAny(value, "\r\n")
+}
+
 func (s *service) nativeWalletSpaceCapability(w http.ResponseWriter, r *http.Request, requestID string, body capabilityRequest) bool {
 	name := strings.TrimSpace(body.Capability)
 	switch name {
-	case "testagram.wallet.balance", "testagram.wallet.transactions.list", "testagram.wallet.recipient.resolve", "testagram.wallet.transfer", "testagram.wallet.tip",
+	case "testagram.wallet.balance", "testagram.wallet.transactions.list", "testagram.wallet.recipient.resolve", "testagram.wallet.transfer", "testagram.wallet.tip", "testagram.wallet.transfer.status",
 		"testagram.audio_spaces.list_live", "testagram.audio_spaces.pending_speaker_requests", "testagram.audio_spaces.get", "testagram.audio_spaces.my_status", "testagram.audio_spaces.create", "testagram.audio_spaces.join",
 		"testagram.audio_spaces.leave", "testagram.audio_spaces.request_speaker", "testagram.audio_spaces.decide_speaker", "testagram.audio_spaces.update",
 		"testagram.audio_spaces.end", "testagram.audio_spaces.superchat":
@@ -205,6 +209,29 @@ func (s *service) nativeWalletSpaceCapability(w http.ResponseWriter, r *http.Req
 	str := func(key string) string { v, _ := in[key].(string); return strings.TrimSpace(v) }
 	fail := func(code, msg string, status int) { writeJSON(w, status, errorBody(code, msg, requestID)) }
 	switch name {
+	case "testagram.wallet.transfer.status":
+		key := str("idempotency_key")
+		if !validWalletTransferStatusKey(key) {
+			fail("INVALID_TRANSFER_REFERENCE", "A valid transfer idempotency key is required", http.StatusBadRequest)
+			return true
+		}
+		var transferID, recipientID, amount, currency, kind string
+		var created time.Time
+		err := s.db.QueryRow(ctx, `SELECT id::text,recipient_id::text,amount::text,currency,kind,created_at
+			FROM testagram_local.wallet_transfers WHERE sender_id=$1 AND idempotency_key=$2`).Scan(&transferID, &recipientID, &amount, &currency, &kind, &created)
+		if err == pgx.ErrNoRows {
+			fail("TRANSFER_NOT_FOUND", "No committed transfer exists for this request yet", http.StatusNotFound)
+			return true
+		}
+		if err != nil {
+			fail("TRANSFER_STATUS_UNAVAILABLE", "Could not reconcile the wallet transfer", http.StatusServiceUnavailable)
+			return true
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"status": "completed", "transfer_id": transferID, "recipient_id": recipientID,
+			"amount": amount, "currency": strings.TrimSpace(currency), "kind": kind, "created_at": created,
+		})
+		return true
 	case "testagram.wallet.balance":
 		requestedCurrency := strings.ToUpper(str("currency"))
 		if requestedCurrency == "" {
