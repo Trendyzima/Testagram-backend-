@@ -38,8 +38,14 @@ def main() -> int:
         fail("InstaBox exec payload must be a JSON object")
     cmd = payload.get("cmd")
     argv = payload.get("argv")
+    if "cmd" in payload and not isinstance(cmd, str):
+        fail("InstaBox exec cmd must be a string")
+    if "argv" in payload and not isinstance(argv, list):
+        fail("InstaBox exec argv must be an array of strings")
+    if isinstance(argv, list) and not all(isinstance(x, str) for x in argv):
+        fail("InstaBox exec argv must contain only strings")
     has_cmd = isinstance(cmd, str) and bool(cmd)
-    has_argv = isinstance(argv, list) and bool(argv) and all(isinstance(x, str) for x in argv) and bool(argv[0])
+    has_argv = isinstance(argv, list) and bool(argv) and bool(argv[0])
     if has_cmd == has_argv:
         fail("InstaBox exec payload must contain exactly one non-empty cmd or argv")
     base = os.environ.get("INSTABOX_API_BASE_URL", "https://api.instabox.sh").rstrip("/")
