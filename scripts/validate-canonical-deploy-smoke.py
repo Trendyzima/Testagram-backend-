@@ -40,7 +40,7 @@ assert "Canonical hostname verification handoff" in workflow
 assert "canonical Cloudflare routing workflow with API, Go CDN and apex origins" in workflow
 assert "steps.publish_apex.outputs.apex_url" in workflow
 assert "testagram-apex-edge" in workflow
-assert "Apex Caddy ingress passed health, www redirect and G3-closed WebFinger gate" in workflow
+assert "Protected Caddy API/apex origin passed health, www redirect and G3-closed WebFinger gate" in workflow
 
 assert ":8443 {" in caddy
 assert "handle /_testagram/edge-health {" in caddy
