@@ -40,6 +40,7 @@
       header_up Host api.testagram.site
       header_up X-Forwarded-Host api.testagram.site
       header_up X-Forwarded-Proto https
+      header_up X-Real-IP {client_ip}
       header_up -X-Testagram-Edge-Token
     }
   }
