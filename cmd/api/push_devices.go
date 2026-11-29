@@ -23,9 +23,6 @@ type pushDeviceRegistration struct {
 	Token    string `json:"token"`
 }
 
-type pushDeviceCipher interface {
-	Seal(dst, nonce, plaintext, additionalData []byte) []byte
-}
 
 func pushTokenAEAD() (cipher.AEAD, error) {
 	raw, err := hex.DecodeString(strings.TrimSpace(env("TESTAGRAM_PUSH_TOKEN_ENCRYPTION_KEY", "")))
@@ -47,8 +44,8 @@ func validPushDeviceRegistration(input pushDeviceRegistration) bool {
 		(input.Platform == "ios" && input.Provider != "apns" && input.Provider != "fcm") {
 		return false
 	}
-	token := strings.TrimSpace(input.Token)
-	if len(token) < 32 || len(token) > maxPushTokenBytes {
+	token := input.Token
+	if token != strings.TrimSpace(token) || len(token) < 32 || len(token) > maxPushTokenBytes {
 		return false
 	}
 	for _, r := range token {
@@ -120,7 +117,7 @@ func (s *service) pushDevices(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusServiceUnavailable, errorBody("PUSH_DEVICE_ENCRYPTION_UNAVAILABLE", "Secure device registration is not configured", requestID))
 			return
 		}
-		token := strings.TrimSpace(input.Token)
+		token := input.Token
 		tokenHash := sha256.Sum256([]byte(input.Provider + ":" + token))
 		nonce := make([]byte, aead.NonceSize())
 		if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
