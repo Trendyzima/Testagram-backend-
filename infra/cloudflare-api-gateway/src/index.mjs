@@ -133,21 +133,28 @@ export default {
   async queue(batch, env) {
     const origin = resolveOrigin(env.APP_ORIGIN);
     const edgeToken = env.EDGE_PROXY_SHARED_TOKEN;
+    const canonicalEdge = env.CANONICAL_RECOVERY_EDGE;
     if (
       !origin ||
-      !/^[a-f0-9]{64}$/i.test(edgeToken || "")
+      !/^[a-f0-9]{64}$/i.test(edgeToken || "") ||
+      !canonicalEdge ||
+      typeof canonicalEdge.fetch !== "function"
     ) {
       for (const message of batch.messages) message.retry();
       return;
     }
 
-    const endpoint = new URL("/internal/mail/events", origin);
+    // Queue events are real inbound activity too. Route them through the same
+    // canonical edge so a sleeping machine is woken. The CDN edge never replays
+    // this POST; Queue redelivery plus Backend provider_event_id uniqueness is
+    // the at-least-once idempotency boundary.
+    const endpoint = new URL("/internal/mail/events", "https://" + API_HOST);
     for (const message of batch.messages) {
       try {
         const body = typeof message.body === "string"
           ? message.body
           : JSON.stringify(message.body);
-        const response = await fetch(endpoint, {
+        const request = new Request(endpoint, {
           method: "POST",
           headers: {
             "Authorization": `Bearer ${edgeToken}`,
@@ -157,11 +164,14 @@ export default {
           body,
           redirect: "manual",
         });
+        const response = await canonicalEdge.fetch(request);
+        try { await response.body?.cancel(); } catch {}
         if (response.status === 202) message.ack();
         else message.retry();
       } catch {
-        // Preserve Queue's at-least-once delivery contract. The backend's
-        // provider_event_id uniqueness makes retries safe.
+        // Preserve Queue's at-least-once contract. Provider wake responses,
+        // transport failures and Backend non-202 responses all retry; a later
+        // delivery is deduplicated by the Backend's provider_event_id ledger.
         message.retry();
       }
     }
