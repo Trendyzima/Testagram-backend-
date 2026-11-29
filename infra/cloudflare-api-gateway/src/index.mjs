@@ -427,8 +427,12 @@ export default {
       if (source.method !== "GET" && source.method !== "HEAD") { init.body = source.body; init.duplex = "half"; }
       return new Request(upstreamUrl, init);
     };
-    // Only replay GET/HEAD. Ambiguous writes are never automatically replayed.
-    const replaySafe = request.method === "GET" || request.method === "HEAD";
+    // Replay safe reads and only the Backend-enforced idempotent post-create
+    // route. An arbitrary Idempotency-Key never makes another mutation replayable.
+    const idempotentPostCreate = request.method === "POST" &&
+      incoming.pathname === "/api/social/posts" &&
+      Boolean(request.headers.get("idempotency-key")?.trim());
+    const replaySafe = request.method === "GET" || request.method === "HEAD" || idempotentPostCreate;
     const retryRequest = replaySafe ? request.clone() : null;
     let upstreamResponse = null;
     let transportFailed = false;
