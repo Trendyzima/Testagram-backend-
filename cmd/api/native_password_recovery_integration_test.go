@@ -68,12 +68,10 @@ func TestNativePasswordRecoveryRequestIsAntiEnumeration(t *testing.T) {
 	defer cancel()
 	userID, email, _ := nativeRecoveryTestIdentity(t, db)
 
-	// Deliberately make delivery unavailable. The public response must remain
-	// the same for a known and an unknown address, while the failure is logged
-	// without exposing the recovery token or recipient address.
-	for _, key := range []string{"SMTP_HOST", "SMTP_USERNAME", "SMTP_PASSWORD", "AUTH_FROM_EMAIL"} {
-		t.Setenv(key, "")
-	}
+	// Native delivery is configured for this test. The public response remains
+	// identical for known and unknown addresses while a real recovery message
+	// is transactionally queued in the encrypted outbox.
+	configureMailWorkerTest(t)
 	t.Setenv("AUTH_PUBLIC_BASE_URL", "https://www.testagram.site")
 	svc := &service{db: db}
 
