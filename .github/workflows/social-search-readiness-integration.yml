@@ -1,0 +1,93 @@
+name: Social search readiness PostgreSQL integration
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "cmd/api/main.go"
+      - "cmd/api/social_search_readiness.go"
+      - "cmd/api/social_search_readiness_integration_test.go"
+      - ".github/workflows/social-search-readiness-integration.yml"
+  push:
+    branches: [main]
+    paths:
+      - "cmd/api/main.go"
+      - "cmd/api/social_search_readiness.go"
+      - "cmd/api/social_search_readiness_integration_test.go"
+      - ".github/workflows/social-search-readiness-integration.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  readiness:
+    name: Verify post-search readiness against isolated PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.11"
+          cache: true
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Create isolated native search schema fixture
+        env:
+          DATABASE_URL: postgres://postgres:ci-only-password@localhost:5432/postgres?sslmode=disable
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE SCHEMA testagram_local;
+          CREATE TABLE testagram_local.accounts (
+            user_id uuid,
+            username text,
+            display_name text,
+            avatar_key text,
+            protected_account boolean,
+            account_status text,
+            discoverable_by_username boolean
+          );
+          CREATE TABLE testagram_local.posts (
+            id uuid,
+            author_id uuid,
+            text text,
+            visibility text,
+            media_ids jsonb,
+            language text,
+            created_at timestamptz,
+            deleted_at timestamptz,
+            likes_count bigint,
+            replies_count bigint,
+            reposts_count bigint
+          );
+          CREATE TABLE testagram_local.follows (
+            follower_id uuid,
+            following_id uuid,
+            status text
+          );
+          CREATE TABLE testagram_local.blocks (
+            blocker_id uuid,
+            blocked_id uuid
+          );
+          CREATE TABLE testagram_local.mutes (
+            muter_id uuid,
+            muted_id uuid
+          );
+          SQL
+      - name: Test complete schema, missing objects and least-privilege grants
+        env:
+          TESTAGRAM_TEST_DATABASE_URL: postgres://postgres:ci-only-password@localhost:5432/postgres?sslmode=disable
+        run: go test -race -count=1 ./cmd/api -run '^TestSocialSearchSchemaReadinessPostgresIntegration$' -v
