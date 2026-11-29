@@ -854,13 +854,18 @@ write_dc_env_value TESTAGRAM_VIDEO_WORKER_IMAGE "$TESTAGRAM_VIDEO_WORKER_IMAGE"
 read_dc_env_value() {
   sed -n "s/^$1=//p" "$DC_ENV" | tail -n 1
 }
-# The Data Centre owns the platform API credential. Preserve its existing
-# 256-bit value across deployments, repair only missing/invalid values, and
-# mirror it into the Backend runtime .env. Never print or send the secret to
-# GitHub Actions; it is generated and synchronized only on the VPS.
-PLATFORM_INTERNAL_TOKEN="$(read_dc_env_value PLATFORM_INTERNAL_TOKEN)"
-if [[ ! "$PLATFORM_INTERNAL_TOKEN" =~ ^[A-Fa-f0-9]{64}$ ]]; then
+# Rotate once during this rollout so no previously pasted or otherwise
+# untrusted value can become the platform credential. After the marker is
+# committed, preserve the VPS-owned 256-bit value across normal deployments.
+# Never print or send the secret to GitHub Actions.
+PLATFORM_TOKEN_SYNC_MARKER="$ROOT/.platform-token-sync-v1"
+if [[ ! -s "$PLATFORM_TOKEN_SYNC_MARKER" ]]; then
   PLATFORM_INTERNAL_TOKEN="$(openssl rand -hex 32)"
+else
+  PLATFORM_INTERNAL_TOKEN="$(read_dc_env_value PLATFORM_INTERNAL_TOKEN)"
+  if [[ ! "$PLATFORM_INTERNAL_TOKEN" =~ ^[A-Fa-f0-9]{64}$ ]]; then
+    PLATFORM_INTERNAL_TOKEN="$(openssl rand -hex 32)"
+  fi
 fi
 write_dc_env_value PLATFORM_INTERNAL_TOKEN "$PLATFORM_INTERNAL_TOKEN"
 write_env_value PLATFORM_INTERNAL_TOKEN "$PLATFORM_INTERNAL_TOKEN"
@@ -869,6 +874,8 @@ if [[ "$(read_dc_env_value PLATFORM_INTERNAL_TOKEN)" != "$(read_env_value PLATFO
   echo "::error::Backend and Data Centre platform credentials did not synchronize."
   exit 1
 fi
+printf 'v1\\n' > "$PLATFORM_TOKEN_SYNC_MARKER"
+chmod 600 "$PLATFORM_TOKEN_SYNC_MARKER"
 write_dc_env_value VPS_MINIO_ENDPOINT "http://object-storage:9000"
 write_dc_env_value VPS_MINIO_REGION "us-east-1"
 write_dc_env_value VPS_MINIO_METADATA_BUCKET "$MINIO_METADATA_BUCKET"
