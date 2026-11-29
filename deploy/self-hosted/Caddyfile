@@ -113,6 +113,7 @@ testagram.site {
       header_up Host api.testagram.site
       header_up X-Forwarded-Host api.testagram.site
       header_up X-Forwarded-Proto https
+      header_up -X-Testagram-Edge-Token
     }
   }
   # Keep private observability endpoints closed even when the origin is
