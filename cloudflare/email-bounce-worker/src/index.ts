@@ -82,6 +82,11 @@ export class BounceDelivery {
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
+    if (request.method === "POST" && url.pathname === "/health") {
+      await this.state.storage.put("health_probe", Date.now());
+      await this.state.storage.delete("health_probe");
+      return new Response(null, { status: 204 });
+    }
     if (request.method !== "POST" || url.pathname !== "/enqueue") {
       return new Response("Not found", { status: 404 });
     }
@@ -271,6 +276,16 @@ export default {
     }
 
     try {
+      const durableProbe = env.BOUNCE_DELIVERIES.get(
+        env.BOUNCE_DELIVERIES.idFromName("testagram-bounce-health-v1"),
+      );
+      const durableResponse = await durableProbe.fetch(
+        new Request("https://bounce.internal/health", { method: "POST" }),
+      );
+      if (durableResponse.status !== 204) {
+        return new Response("Testagram durable bounce storage probe failed", { status: 503 });
+      }
+
       let probe: Response | null = null;
       for (let attempt = 0; attempt < 2; attempt += 1) {
         probe = await fetch(env.TESTAGRAM_BOUNCE_INGRESS_URL, {
