@@ -12,9 +12,18 @@ DEPLOYMENT = (ROOT / "scripts" / "start-instabox-deployment.sh").read_text(encod
 
 
 class CloudflareApiGatewayDeploymentOrderTests(unittest.TestCase):
+    def test_standard_https_api_origin_cannot_bypass_the_edge_token(self):
+        api_block = CADDYFILE.split("{$API_DOMAIN} {", 1)[1].split("\n}", 1)[0]
+        self.assertIn("@api_edge header X-Testagram-Edge-Token {$EDGE_PROXY_SHARED_TOKEN}", api_block)
+        self.assertIn("handle @api_edge", api_block)
+        self.assertIn("handle /healthz", api_block)
+        self.assertIn("handle {\n    respond 404\n  }", api_block)
+        self.assertNotIn("handle {\n    reverse_proxy api:8080", api_block)
+
     def test_caddy_8443_routes_only_authenticated_api_probes_without_edge_token(self):
-        probe_start = CADDYFILE.index("@api_probe {")
-        token_start = CADDYFILE.index("@api_edge header X-Testagram-Edge-Token")
+        listener_start = CADDYFILE.index(":8443 {")
+        probe_start = CADDYFILE.index("@api_probe {", listener_start)
+        token_start = CADDYFILE.index("@api_edge header X-Testagram-Edge-Token", listener_start)
         self.assertLess(probe_start, token_start)
         self.assertIn("path /healthz /internal/edge/recovery-ready /internal/tv/catalog", CADDYFILE)
         self.assertIn("header X-Forwarded-Host api.testagram.site", CADDYFILE)
