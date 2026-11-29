@@ -172,7 +172,7 @@ class NativeMailDeploymentTest(unittest.TestCase):
         self.assertIn(".tcp25.outlook.reachable == true", diagnostic)
         self.assertIn(".tcp25.yahoo.reachable == true", diagnostic)
         self.assertIn("outbound TCP/25 to Gmail, Outlook and Yahoo MX hosts", diagnostic)
-        self.assertIn("at least one Yahoo MX host", diagnostic)
+        self.assertIn('"mta7.am0.yahoodns.net"', diagnostic)
         self.assertIn("/v1/machines/$INSTABOX_MACHINE_ID/exec", diagnostic)
         self.assertIn("socket.create_connection", diagnostic)
         self.assertIn("socket.gethostbyaddr", diagnostic)
