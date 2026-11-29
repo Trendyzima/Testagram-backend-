@@ -36,6 +36,17 @@ class InstaBoxNativeMailEgressTests(unittest.TestCase):
         self.assertIn("TESTAGRAM_MAIL_EGRESS_IPV4", deploy)
         self.assertNotIn("TESTAGRAM_NATIVE_MAIL_EXPECTED_EGRESS_IPV4", workflow)
 
+    def test_native_mail_failure_does_not_block_core_deployment(self):
+        deploy = (ROOT / "scripts/start-instabox-deployment.sh").read_text()
+        workflow = (ROOT / ".github/workflows/instabox-deploy.yml").read_text()
+        self.assertIn("MAIL_EGRESS_READY=false", deploy)
+        self.assertIn("MAIL_DNS_READY=false", deploy)
+        self.assertIn("MAIL_BOUNCE_READY=false", deploy)
+        self.assertIn('if [[ "$MAIL_EGRESS_READY" == "true" && "$MAIL_DNS_READY" == "true" && "$MAIL_BOUNCE_READY" == "true" ]]', deploy)
+        self.assertIn('write_env_value TESTAGRAM_MAIL_DELIVERY_ENABLED false', deploy)
+        self.assertIn("Core services deployed; native mail outbox remains paused", deploy)
+        self.assertIn("needs['diagnose-native-mail-egress'].result == 'failure'", workflow)
+
     def test_instabox_disables_inbound_smtp_listener_and_host_port_probe(self):
         deploy = (ROOT / "scripts/start-instabox-deployment.sh").read_text()
         compose = (ROOT / "deploy/self-hosted/docker-compose.yml").read_text()
