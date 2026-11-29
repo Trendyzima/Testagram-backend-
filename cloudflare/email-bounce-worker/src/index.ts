@@ -115,9 +115,15 @@ export class BounceDelivery {
       attempts: 0,
       createdAt: Date.now(),
     };
-    await this.state.storage.put("raw", raw);
-    await this.state.storage.put("record", record);
-    await this.state.storage.setAlarm(Date.now() + 1000);
+    try {
+      await this.state.storage.put("raw", raw);
+      await this.state.storage.put("record", record);
+      await this.state.storage.setAlarm(Date.now() + 1000);
+    } catch (error) {
+      // Never leave an un-scheduled partial delivery that looks accepted.
+      await this.state.storage.deleteAll().catch(() => {});
+      throw error;
+    }
     return Response.json({ ok: true, accepted: true }, { status: 202 });
   }
 
