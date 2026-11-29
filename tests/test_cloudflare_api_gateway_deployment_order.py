@@ -41,6 +41,7 @@ class CloudflareApiGatewayDeploymentOrderTests(unittest.TestCase):
         self.assertIn("queues subscription update testagram-mail-delivery-events --id", WORKFLOW)
         self.assertIn("--enabled false", WORKFLOW)
         self.assertIn("Obsolete Cloudflare Email Sending subscription remains enabled", WORKFLOW)
+        self.assertLess(WORKFLOW.index("queues subscription update testagram-mail-delivery-events"), WORKFLOW.index("# Recheck route ownership to close the preflight-to-deploy race."))
 
     def test_signed_native_bounce_ingress_uses_the_canonical_recovery_edge(self):
         worker_source = (ROOT / "infra" / "cloudflare-api-gateway" / "src" / "index.mjs").read_text(encoding="utf-8")
