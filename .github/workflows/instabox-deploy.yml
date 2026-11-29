@@ -101,7 +101,7 @@ jobs:
     environment: production
     if: github.event_name == 'workflow_dispatch' && (inputs.confirm_production_deploy == true || (inputs.diagnose_native_mail_egress == true && inputs.confirm_diagnostic_wake == true))
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     env:
       INSTABOX_API_KEY: ${{ secrets.INSTABOX_API_KEY }}
       INSTABOX_MACHINE_NAME: ${{ vars.INSTABOX_MACHINE_NAME || 'testagramdb' }}
@@ -134,7 +134,73 @@ jobs:
           echo "Resolved the existing Testagram machine by its configured name; no machine-ID secret is required."
           echo "machine_id=$INSTABOX_MACHINE_ID" >> "$GITHUB_OUTPUT"
           echo "INSTABOX_MACHINE_ID=$INSTABOX_MACHINE_ID" >> "$GITHUB_ENV"
-      - name: Inspect actual InstaBox SMTP egress without changing machine state
+
+          # This job only runs after confirm_diagnostic_wake or production
+          # confirmation. Exec cannot inspect a paused machine, so wake it first.
+          machine_status="$(mktemp)"
+          operation_response="$(mktemp)"
+          trap 'rm -f "$inventory_response" "$machine_response" "$start_response" "$machine_status" "$operation_response"' EXIT
+          status_code="$(curl --silent --show-error --connect-timeout 10 --max-time 30 \
+            -o "$machine_status" -w '%{http_code}' \
+            -H "X-API-Key: $INSTABOX_API_KEY" \
+            "https://api.instabox.sh/v1/machines/$INSTABOX_MACHINE_ID")"
+          if [[ "$status_code" != 2?? ]]; then
+            echo "::error::InstaBox machine status lookup failed before diagnostic wake (HTTP $status_code)."
+            jq -c '.error // .message // .' "$machine_status" 2>/dev/null || head -c 2000 "$machine_status"
+            exit 1
+          fi
+          machine="$(cat "$machine_status")"
+          state="$(jq -r '.state // empty' <<<"$machine")"
+          ready="$(jq -r '.runtime.ready // false' <<<"$machine")"
+          if [[ "$state" != "running" || "$ready" != "true" ]]; then
+            echo "Waking the explicitly authorized InstaBox machine before the read-only network probe (state=$state, ready=$ready)."
+            start_status="$(curl --silent --show-error --connect-timeout 10 --max-time 30 \
+              --retry 3 --retry-connrefused --retry-delay 2 --retry-max-time 45 \
+              -o "$start_response" -w '%{http_code}' -X POST \
+              -H "X-API-Key: $INSTABOX_API_KEY" \
+              -H "Idempotency-Key: testagram-diagnostic-wake-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+              -H "Content-Type: application/json" -d '{}' \
+              "https://api.instabox.sh/v1/machines/$INSTABOX_MACHINE_ID/start")"
+            if [[ "$start_status" != 2?? ]]; then
+              echo "::error::InstaBox diagnostic wake failed (HTTP $start_status)."
+              jq -c '.error // .message // .' "$start_response" 2>/dev/null || head -c 2000 "$start_response"
+              exit 1
+            fi
+            operation_id="$(jq -r '.id // empty' "$start_response")"
+            if [[ -z "$operation_id" ]]; then
+              echo "::error::InstaBox accepted the wake request without returning an operation ID."
+              jq -c '.' "$start_response"
+              exit 1
+            fi
+            for attempt in $(seq 1 60); do
+              status_code="$(curl --silent --show-error --connect-timeout 10 --max-time 30 \
+                -o "$machine_status" -w '%{http_code}' \
+                -H "X-API-Key: $INSTABOX_API_KEY" \
+                "https://api.instabox.sh/v1/machines/$INSTABOX_MACHINE_ID")"
+              if [[ "$status_code" != 2?? ]]; then
+                echo "::error::InstaBox status polling failed during diagnostic wake (HTTP $status_code)."
+                jq -c '.error // .message // .' "$machine_status" 2>/dev/null || head -c 2000 "$machine_status"
+                exit 1
+              fi
+              machine="$(cat "$machine_status")"
+              state="$(jq -r '.state // empty' <<<"$machine")"
+              ready="$(jq -r '.runtime.ready // false' <<<"$machine")"
+              [[ "$state" == "running" && "$ready" == "true" ]] && break
+              if [[ "$state" == "error" ]]; then
+                echo "::error::InstaBox entered error state while waking for diagnostic."
+                jq -c '{name,state,runtime,operationId}' <<<"$machine"
+                exit 1
+              fi
+              sleep 5
+            done
+            if [[ "$state" != "running" || "$ready" != "true" ]]; then
+              echo "::error::InstaBox did not become running and ready within 300 seconds for the authorized diagnostic."
+              jq -c '{name,state,runtime,operationId}' <<<"$machine"
+              exit 1
+            fi
+          fi
+          echo "InstaBox is running and ready; starting the read-only SMTP egress probe."
+      - name: Inspect actual InstaBox SMTP egress after authorized wake
         shell: bash
         env:
           INSTABOX_MACHINE_ID: ${{ steps.machine.outputs.machine_id }}

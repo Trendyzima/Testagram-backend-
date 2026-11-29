@@ -1436,6 +1436,15 @@ if [[ "$MAIL_EGRESS_READY" == "true" && "$MAIL_DNS_READY" == "true" && "$MAIL_BO
     echo "::error::API image changed unexpectedly while enabling native mail delivery."
     exit 1
   fi
+  # Verify the environment inside PID 1's container namespace, not just the
+  # host .env file or Compose interpolation. The outbox reads this at startup.
+  if ! sudo docker exec "$api_container" sh -ec 'test "$(printenv TESTAGRAM_MAIL_DELIVERY_ENABLED)" = true'; then
+    echo "::error::Running API container does not have TESTAGRAM_MAIL_DELIVERY_ENABLED=true; refusing to report native mail as enabled."
+    sudo docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$api_container" | grep '^TESTAGRAM_MAIL_DELIVERY_ENABLED=' || true
+    sudo docker compose --env-file "$BASE_ENV" -f "$BASE_COMPOSE" logs --tail=120 api
+    exit 1
+  fi
+  echo "Verified the running API process environment has TESTAGRAM_MAIL_DELIVERY_ENABLED=true."
   echo "Native mail outbox delivery enabled only after verified SMTP egress, DNS and Cloudflare bounce ingress acceptance."
 else
   write_env_value TESTAGRAM_MAIL_DELIVERY_ENABLED false
