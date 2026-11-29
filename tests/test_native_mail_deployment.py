@@ -47,7 +47,7 @@ class NativeMailDeploymentTest(unittest.TestCase):
         self.assertLess(api_start, worker)
         self.assertLess(worker, enable)
         self.assertLess(enable, api_restart)
-        runtime_assertion = deploy.index('docker exec "$api_container" sh -ec')
+        runtime_assertion = deploy.index('if ! sudo docker exec "$api_container" sh -ec')
         self.assertGreater(runtime_assertion, api_restart)
         self.assertIn('printenv TESTAGRAM_MAIL_DELIVERY_ENABLED', deploy)
         self.assertIn('= true', deploy[runtime_assertion:])
