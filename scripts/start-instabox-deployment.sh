@@ -1310,6 +1310,23 @@ expect_http_status() {
   fi
   echo "Verified service authentication: $description returned HTTP $expected."
 }
+platform_container="$(sudo docker compose --env-file "$DC_ENV" -f "$DATACENTRE/backend/docker-compose.yml" ps -q platform)"
+if [[ -z "$platform_container" ]]; then
+  echo "::error::Data Centre platform API container was not created."
+  exit 1
+fi
+platform_health=""
+for attempt in $(seq 1 36); do
+  platform_health="$(sudo docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$platform_container" 2>/dev/null || echo missing)"
+  [[ "$platform_health" == healthy ]] && break
+  [[ "$platform_health" == unhealthy || "$platform_health" == exited || "$platform_health" == dead || "$platform_health" == missing ]] && break
+  sleep 5
+done
+if [[ "$platform_health" != healthy ]]; then
+  echo "::error::Data Centre platform API did not become healthy."
+  sudo docker logs --tail=100 "$platform_container" 2>&1 || true
+  exit 1
+fi
 # The Backend API was initially started before the Data Centre overlay
 # environment was prepared. Recreate it now so it loads the synchronized token
 # and the private platform hostname, then require a healthy runtime before probes.
