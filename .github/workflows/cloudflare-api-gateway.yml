@@ -138,6 +138,22 @@ jobs:
           npx --yes wrangler@4 deploy --config infra/cloudflare-api-gateway/wrangler.toml
           printf '%s' "$EDGE_PROXY_SHARED_TOKEN" | npx --yes wrangler@4 secret put EDGE_PROXY_SHARED_TOKEN --config infra/cloudflare-api-gateway/wrangler.toml
           
+          # Native direct-MX SMTP is authoritative. Cloudflare Email Sending
+          # events do not describe this transport; disable the obsolete project
+          # subscription if present, but retain the queue/DLQ for audit/retention.
+          curl --silent --show-error --fail --connect-timeout 10 --max-time 30 "${auth[@]}" \
+            "$API/accounts/$ACCOUNT_ID/queues?per_page=100" -o "$RUNNER_TEMP/queues.json"
+          if jq -e '.success == true and any(.result[]?; .queue_name == "testagram-mail-delivery-events")' "$RUNNER_TEMP/queues.json" >/dev/null; then
+            npx --yes wrangler@4 queues subscription list testagram-mail-delivery-events --json > "$RUNNER_TEMP/mail-subscriptions.json"
+            subscription_id="$(jq -r --arg name "testagram-mail-delivery-events-testagram-site" '(.result // .)[]? | select(.name == $name and .source.type == "email.sending" and .source.domain == "testagram.site") | .id' "$RUNNER_TEMP/mail-subscriptions.json" | head -n 1)"
+            if [[ -n "$subscription_id" ]]; then
+              npx --yes wrangler@4 queues subscription update testagram-mail-delivery-events --id "$subscription_id" --enabled false
+              npx --yes wrangler@4 queues subscription list testagram-mail-delivery-events --json > "$RUNNER_TEMP/mail-subscriptions-verified.json"
+              jq -e --arg name "testagram-mail-delivery-events-testagram-site" '(.result // .) | any(.[]?; .name == $name and .enabled == false)' "$RUNNER_TEMP/mail-subscriptions-verified.json" >/dev/null || { echo "::error::Obsolete Cloudflare Email Sending subscription remains enabled."; exit 1; }
+            fi
+          fi
+          echo "Native SMTP bounce ingress remains active through the canonical recovery edge; obsolete Email Sending subscription is disabled if present." >> "$GITHUB_STEP_SUMMARY"
+
           # Recheck route ownership to close the preflight-to-deploy race. The
           # route is attached only after the secret is present, avoiding a
           # public 503 window during first deployment.
@@ -192,21 +208,7 @@ jobs:
               exit 1
             }
           echo "API edge secret installed before route attachment; canonical route ownership verified." >> "$GITHUB_STEP_SUMMARY"
-          # Native direct-MX SMTP is authoritative. Cloudflare Email Sending
-          # events do not describe this transport; disable the obsolete project
-          # subscription if present, but retain the queue/DLQ for audit/retention.
-          curl --silent --show-error --fail --connect-timeout 10 --max-time 30 "${auth[@]}" \
-            "$API/accounts/$ACCOUNT_ID/queues?per_page=100" -o "$RUNNER_TEMP/queues.json"
-          if jq -e '.success == true and any(.result[]?; .queue_name == "testagram-mail-delivery-events")' "$RUNNER_TEMP/queues.json" >/dev/null; then
-            npx --yes wrangler@4 queues subscription list testagram-mail-delivery-events --json > "$RUNNER_TEMP/mail-subscriptions.json"
-            subscription_id="$(jq -r --arg name "testagram-mail-delivery-events-testagram-site" '(.result // .)[]? | select(.name == $name and .source.type == "email.sending" and .source.domain == "testagram.site") | .id' "$RUNNER_TEMP/mail-subscriptions.json" | head -n 1)"
-            if [[ -n "$subscription_id" ]]; then
-              npx --yes wrangler@4 queues subscription update testagram-mail-delivery-events --id "$subscription_id" --enabled false
-              npx --yes wrangler@4 queues subscription list testagram-mail-delivery-events --json > "$RUNNER_TEMP/mail-subscriptions-verified.json"
-              jq -e --arg name "testagram-mail-delivery-events-testagram-site" '(.result // .) | any(.[]?; .name == $name and .enabled == false)' "$RUNNER_TEMP/mail-subscriptions-verified.json" >/dev/null || { echo "::error::Obsolete Cloudflare Email Sending subscription remains enabled."; exit 1; }
-            fi
-          fi
-          echo "Native SMTP bounce ingress remains active through the canonical recovery edge; obsolete Email Sending subscription is disabled if present." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Verify canonical API ingress after deployment
         shell: bash
         run: |
