@@ -129,7 +129,7 @@ test("marks upstream 503 responses for safe client recovery and normalizes gatew
 
     globalThis.fetch = async () => new Response(
       JSON.stringify({ ok: false, error: { code: "BACKEND_TEMPORARY", message: "Retry later" } }),
-      { status: 503, headers: { "content-type": "application/json", "retry-after": "9" } },
+      { status: 503, headers: { "content-type": "application/json", "retry-after": "9", "x-testagram-service": "testagram-api" } },
     );
     const backendResponse = await gateway.fetch(apiRequest("/api/feed/home"), {
       APP_ORIGIN,
