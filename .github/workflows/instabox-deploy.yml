@@ -86,6 +86,8 @@ jobs:
           python3 tests/test_instabox_image_digest_verification.py -v
           python3 tests/test_instabox_web_image_release_wiring.py -v
           python3 tests/test_instabox_deployment_polling.py -v
+          python3 tests/test_instabox_exec_transport.py -v
+          python3 -m py_compile scripts/instabox-exec.py
       - name: Exercise native identity migrations against PostgreSQL
         run: |
           bash -n scripts/test-identity-registration-migration.sh
@@ -106,6 +108,8 @@ jobs:
       INSTABOX_API_KEY: ${{ secrets.INSTABOX_API_KEY }}
       INSTABOX_MACHINE_NAME: ${{ vars.INSTABOX_MACHINE_NAME || 'testagramdb' }}
     steps:
+      - name: Check out the shared InstaBox exec transport
+        uses: actions/checkout@v4
       - name: Validate InstaBox diagnostic access
         id: machine
         shell: bash
@@ -312,16 +316,9 @@ jobs:
           # anything specific to the longer diagnostic script.
           jq -n -c '{argv:["printf","instabox-exec-contract-ok"],timeoutSeconds:15}' > "$smoke_payload"
           jq -e 'type == "object" and (.argv | type == "array" and length >= 1) and .timeoutSeconds == 15' "$smoke_payload" >/dev/null
-          smoke_status="$(curl --http1.1 --silent --show-error --connect-timeout 10 --max-time 30 \
-            -o "$smoke_response" -w '%{http_code}' -X POST \
-            -H "X-API-Key: $INSTABOX_API_KEY" \
-            -H "Accept: application/json" \
-            -H "Content-Type: application/json" \
-            --data-binary "@$smoke_payload" \
-            "https://api.instabox.sh/v1/machines/$INSTABOX_MACHINE_ID/exec" || true)"
-          if [[ "$smoke_status" != 2?? ]]; then
-            echo "::error::InstaBox minimal exec contract probe failed (HTTP $smoke_status); full SMTP diagnostic was not submitted."
-            jq -c 'if type == "object" then {error_code:(.error.code // .error_code // .code // null),message:(.error.message // .message // null),request_id:(.error.requestId // null)} else {message:(tostring[0:1000])} end' "$smoke_response" 2>/dev/null || head -c 1000 "$smoke_response"
+          if ! python3 scripts/instabox-exec.py "$INSTABOX_MACHINE_ID" 30 < "$smoke_payload" > "$smoke_response"; then
+            echo "::error::InstaBox minimal exec contract probe failed; full SMTP diagnostic was not submitted."
+            jq -c 'if type == "object" then {error_code:(.error.code // .error_code // .code // null),message:(.error.message // .message // null),request_id:(.error.requestId // .request_id // .requestId // null)} else {message:(tostring[0:1000])} end' "$smoke_response" 2>/dev/null || head -c 1000 "$smoke_response"
             exit 1
           fi
           if ! jq -e '.exitCode == 0 and (.stdout | contains("instabox-exec-contract-ok"))' "$smoke_response" >/dev/null; then
@@ -332,8 +329,8 @@ jobs:
           echo "InstaBox exec API contract probe passed over HTTP/1.1."
 
           # Build and validate the exact JSON document before it leaves the runner.
-          # --data-binary @file preserves every byte (including escaped newlines)
-          # instead of passing a shell-expanded body through curl's form-data path.
+          # The shared Python transport sends these exact UTF-8 JSON bytes with
+          # an explicit Content-Length and the endpoint's documented Bearer auth.
           jq -n -c --arg cmd "$cmd" --argjson timeoutSeconds 120 \
             '{argv:["bash","-lc",$cmd],timeoutSeconds:$timeoutSeconds}' > "$payload_file"
           jq -e 'type == "object" and (.argv | type == "array" and length == 3 and .argv[0] == "bash" and .argv[1] == "-lc" and (.argv[2] | type == "string" and length > 0)) and .timeoutSeconds == 120' \
@@ -345,16 +342,9 @@ jobs:
           fi
           echo "Validated InstaBox exec JSON payload (bytes=$payload_bytes, keys=argv,timeoutSeconds)."
 
-          exec_status="$(curl --http1.1 --silent --show-error --connect-timeout 10 --max-time 150 \
-            -o "$exec_response" -w '%{http_code}' -X POST \
-            -H "X-API-Key: $INSTABOX_API_KEY" \
-            -H "Accept: application/json" \
-            -H "Content-Type: application/json" \
-            --data-binary "@$payload_file" \
-            "https://api.instabox.sh/v1/machines/$INSTABOX_MACHINE_ID/exec" || true)"
-          if [[ "$exec_status" != 2?? ]]; then
-            echo "::error::InstaBox read-only exec request failed (HTTP $exec_status)."
-            jq -c 'if type == "object" then {error_code:(.error.code // .code // null),message:(.error.message // .message // null)} else {message:(tostring[0:1000])} end' "$exec_response" 2>/dev/null || head -c 1000 "$exec_response"
+          if ! python3 scripts/instabox-exec.py "$INSTABOX_MACHINE_ID" 150 < "$payload_file" > "$exec_response"; then
+            echo "::error::InstaBox read-only exec request failed."
+            jq -c 'if type == "object" then {error_code:(.error.code // .error_code // .code // null),message:(.error.message // .message // null),request_id:(.error.requestId // .request_id // .requestId // null)} else {message:(tostring[0:1000])} end' "$exec_response" 2>/dev/null || head -c 1000 "$exec_response"
             exit 1
           fi
           result="$(cat "$exec_response")"
@@ -769,10 +759,7 @@ jobs:
           for attempt in $(seq 1 90); do
             # InstaBox may briefly be unreachable while the machine starts.
             # A failed log poll must not abort an otherwise running deployment.
-            if ! result="$(curl --silent --show-error --fail --connect-timeout 8 --max-time 20 \
-              -X POST -H "X-API-Key: $INSTABOX_API_KEY" \
-              -H "Content-Type: application/json" -d "$payload" \
-              "$API/v1/machines/$MACHINE_ID/exec" 2>"$RUNNER_TEMP/instabox-poll-curl.err")"; then
+            if ! result="$(printf '%s' "$payload" | python3 scripts/instabox-exec.py "$MACHINE_ID" 20 2>"$RUNNER_TEMP/instabox-poll-curl.err")"; then
               echo "::warning::InstaBox control plane is temporarily unreachable while polling deployment logs (attempt $attempt/90); retrying."
               if [[ -s "$RUNNER_TEMP/instabox-poll-curl.err" ]]; then
                 sed -n '1,2p' "$RUNNER_TEMP/instabox-poll-curl.err"
@@ -868,9 +855,7 @@ jobs:
           REMOTE_HEALTH_CHECK
           )"
           payload="$(jq -nc --arg cmd "$cmd" '{cmd:$cmd,timeoutSeconds:180}')"
-          result="$(curl -fsS -X POST -H "X-API-Key: $INSTABOX_API_KEY" \
-            -H "Content-Type: application/json" -d "$payload" \
-            "$API/v1/machines/$MACHINE_ID/exec")"
+          result="$(printf '%s' "$payload" | python3 scripts/instabox-exec.py "$MACHINE_ID" 180)"
           code="$(jq -r '.exitCode // 1' <<<"$result")"
           if [[ "$code" != "0" ]]; then
             echo "::error::One or more deployed Testagram services are not healthy."
@@ -969,9 +954,7 @@ jobs:
           CDN_URL="${{ steps.publish_cdn.outputs.cdn_url }}"
           cmd='set -euo pipefail; API_ORIGIN="${API_ORIGIN%/}"; CDN_ORIGIN="${CDN_URL%/}"; curl -fsS -H "X-Forwarded-Host: api.testagram.site" "$API_ORIGIN/healthz" | grep -q testagram-api; curl -fsS "$CDN_ORIGIN/healthz" | grep -q testagram-cdn; ROOT=/data/home/testagram; BASE_ENV="$ROOT/repos/backend/deploy/self-hosted/.env"; upsert_env(){ key="$1"; value="$2"; if grep -q "^${key}=" "$BASE_ENV"; then sed -i "s|^${key}=.*|${key}=${value}|" "$BASE_ENV"; else printf "%s=%s\n" "$key" "$value" >> "$BASE_ENV"; fi; }; PUBLIC_CDN_URL="https://media.testagram.site"; upsert_env MINIO_PUBLIC_ENDPOINT "http://object-storage:9000"; upsert_env CDN_MEDIA_BASE_URL "$PUBLIC_CDN_URL"; upsert_env MEDIA_PUBLIC_BASE_URL "$PUBLIC_CDN_URL/v1"; sudo docker compose --env-file "$BASE_ENV" -f "$ROOT/repos/backend/deploy/self-hosted/docker-compose.yml" up -d --force-recreate media-cache api; for attempt in $(seq 1 36); do if sudo docker compose --env-file "$BASE_ENV" -f "$ROOT/repos/backend/deploy/self-hosted/docker-compose.yml" exec -T media-cache /app/healthcheck && sudo docker compose --env-file "$BASE_ENV" -f "$ROOT/repos/backend/deploy/self-hosted/docker-compose.yml" exec -T api wget -q -O /dev/null http://127.0.0.1:8082/readyz; then break; fi; sleep 5; done; cdn_container="$(sudo docker compose --env-file "$BASE_ENV" -f "$ROOT/repos/backend/deploy/self-hosted/docker-compose.yml" ps -q media-cache)"; api_container="$(sudo docker compose --env-file "$BASE_ENV" -f "$ROOT/repos/backend/deploy/self-hosted/docker-compose.yml" ps -q api)"; check_env(){ container="$1"; key="$2"; expected="$3"; if ! sudo docker inspect --format "{{range .Config.Env}}{{println .}}{{end}}" "$container" | grep -Fqx -- "$key=$expected"; then echo "Runtime env mismatch: $key" >&2; exit 1; fi; }; expected_purge="$(sed -n "s/^CDN_PURGE_TOKEN=//p" "$BASE_ENV" | tail -n 1)"; check_env "$cdn_container" PUBLIC_BASE_URL "$PUBLIC_CDN_URL"; check_env "$cdn_container" PURGE_TOKEN "$expected_purge"; check_env "$api_container" CDN_MEDIA_BASE_URL "$PUBLIC_CDN_URL"; check_env "$api_container" MEDIA_PUBLIC_BASE_URL "$PUBLIC_CDN_URL/v1"; check_env "$api_container" CDN_PURGE_URL "http://media-cache:8081/api/cache/purge"; check_env "$api_container" CDN_PURGE_TOKEN "$expected_purge"; sudo docker compose --env-file "$BASE_ENV" -f "$ROOT/repos/backend/deploy/self-hosted/docker-compose.yml" exec -T media-cache /app/healthcheck; sudo docker compose --env-file "$BASE_ENV" -f "$ROOT/repos/backend/deploy/self-hosted/docker-compose.yml" exec -T api wget -q -O /dev/null http://127.0.0.1:8082/readyz'
           payload="$(jq -nc --arg cmd "$cmd" --arg api "$API_ORIGIN" --arg cdn "$CDN_URL" '{cmd:$cmd,envs:{API_ORIGIN:$api,CDN_URL:$cdn},timeoutSeconds:240}')"
-          result="$(curl -fsS -X POST -H "X-API-Key: $INSTABOX_API_KEY" \
-            -H "Content-Type: application/json" -d "$payload" \
-            "$API/v1/machines/$MACHINE_ID/exec")"
+          result="$(printf '%s' "$payload" | python3 scripts/instabox-exec.py "$MACHINE_ID" 240)"
           code="$(jq -r '.exitCode // 1' <<<"$result")"
           if [[ "$code" != "0" ]]; then
             echo "::error::Could not apply the public media URL to the backend."

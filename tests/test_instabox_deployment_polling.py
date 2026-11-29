@@ -11,7 +11,7 @@ DEPLOY_SCRIPT = (ROOT / "scripts/start-instabox-deployment.sh").read_text(encodi
 class InstaBoxDeploymentPollingTests(unittest.TestCase):
     def test_transient_control_plane_failures_are_retried(self):
         step = WORKFLOW.split("- name: Wait for deployment and report logs", 1)[1].split("\n      - name:", 1)[0]
-        self.assertIn("--connect-timeout 8 --max-time 20", step)
+        self.assertIn('python3 scripts/instabox-exec.py "$MACHINE_ID" 20', step)
         self.assertIn('2>"$RUNNER_TEMP/instabox-poll-curl.err"', step)
         self.assertIn("InstaBox control plane is temporarily unreachable", step)
         self.assertIn("sleep 25", step)
