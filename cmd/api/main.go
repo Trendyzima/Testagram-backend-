@@ -28,6 +28,7 @@ import (
 	"github.com/Trendyzima/Testagram-backend-/internal/federationoutbox"
 	"github.com/Trendyzima/Testagram-backend-/internal/media"
 	"github.com/Trendyzima/Testagram-backend-/internal/mediaassertion"
+	"github.com/Trendyzima/Testagram-backend-/internal/platformclient"
 	moderationpkg "github.com/Trendyzima/Testagram-backend-/internal/moderation"
 	"github.com/Trendyzima/Testagram-backend-/internal/replication"
 	"github.com/Trendyzima/Testagram-backend-/internal/videoclient"
@@ -93,6 +94,7 @@ type service struct {
 	media                      *media.Signer
 	mediaIntentFactory         *media.IntentFactory
 	dataCentreMedia            *datacentreclient.Client
+	platformAPI                 *platformclient.Client
 	videoService               *videoclient.Client
 	identityEvidenceMedia      identityEvidenceMediaClient
 	// Explicit operator policy gate; the handler still requires live PostgreSQL and Admin Console readiness on every request.
@@ -1304,6 +1306,19 @@ func main() {
 			log.Fatalf("configure private Data Centre media client: %v", err)
 		}
 	}
+	var platformAPI *platformclient.Client
+	platformURL := strings.TrimSpace(os.Getenv("PLATFORM_API_URL"))
+	platformToken := strings.TrimSpace(os.Getenv("PLATFORM_INTERNAL_TOKEN"))
+	if platformURL != "" || platformToken != "" {
+		if platformURL == "" || platformToken == "" {
+			log.Fatal("PLATFORM_API_URL and PLATFORM_INTERNAL_TOKEN must be configured together")
+		}
+		platformAPI, err = platformclient.New(platformURL, platformToken, &http.Client{Timeout: 2 * time.Second})
+		if err != nil {
+			log.Fatalf("configure private Data Centre platform client: %v", err)
+		}
+		log.Printf("private Data Centre platform event and audit integration enabled")
+	}
 	var videoService *videoclient.Client
 	if videoURL := env("DATA_CENTRE_VIDEO_API_URL", ""); videoURL != "" {
 		videoService, err = videoclient.New(videoURL, nil)
@@ -1484,7 +1499,7 @@ func main() {
 	}
 	svc := &service{
 		db: db, edgeRecoveryReadinessToken: edgeRecoveryReadinessToken, moderation: moderation, upstream: &http.Client{Timeout: 8 * time.Second},
-		media: mediaSigner, mediaIntentFactory: mediaIntentFactory, dataCentreMedia: dataCentreMedia, videoService: videoService, identityEvidenceMedia: identityEvidenceMedia, freshMediaEnabled: freshMediaEnabled, virtualStorage: virtualStorageManager, mediaReplicator: mediaReplicator, algorithm: algorithm,
+		media: mediaSigner, mediaIntentFactory: mediaIntentFactory, dataCentreMedia: dataCentreMedia, platformAPI: platformAPI, videoService: videoService, identityEvidenceMedia: identityEvidenceMedia, freshMediaEnabled: freshMediaEnabled, virtualStorage: virtualStorageManager, mediaReplicator: mediaReplicator, algorithm: algorithm,
 		cdnMediaAssertions: cdnMediaAssertions, cdnMediaBaseURL: cdnMediaBaseURL, cdnOriginAuthToken: cdnOriginAuthToken, cdnPurger: cdnPurger,
 		freshMediaInternalToken: freshMediaInternalToken,
 		federationInternalToken: federationBackendToken, federationOutbox: federationOutboxStore, federationClient: federationAPIClient,
