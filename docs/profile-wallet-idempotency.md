@@ -19,6 +19,12 @@ A repeated request with the same key returns the existing request state. A pendi
 
 The Flutter client must persist the request key and exact payload before the network call, reuse the same key for an ambiguous retry, and block a different deposit until the prior attempt is resolved. STK Push acceptance is not settlement. M-Pesa B2C withdrawals are outside this capability and remain unavailable.
 
+## Internal transfer recovery
+
+- Flutter persists the exact confirmed transfer payload and idempotency key in secure storage before the first request.
+- If the app is interrupted or the response is lost, Flutter calls `testagram.wallet.transfer.status` with that key. The Backend scopes the lookup to the authenticated sender and returns only the matching committed transfer.
+- If no committed transfer is found, Flutter may safely retry the exact stored payload with the same key. Backend wallet row locks and the idempotency record ensure one debit/credit pair; a different transfer remains blocked until the ambiguous attempt is resolved.
+
 ## Operational boundary
 
 This document describes application contracts only. It does not authorize production routing changes, M-Pesa payout activation, or a production deployment. Staging acceptance must use isolated provider credentials and a non-production callback endpoint.
