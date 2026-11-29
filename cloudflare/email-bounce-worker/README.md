@@ -54,9 +54,10 @@ Wrangler is executed inside the official Node 22 Bookworm-slim Docker image on I
    deployments, the probe config preserves the existing rule while enabling
    the temporary HTTP health endpoint.
 6. A signed health request invokes the actual Cloudflare Worker runtime. The
-   Worker calls the public Testagram API and requires the native endpoint
-   marker plus the expected unsigned-request HTTP 401. The Worker returns
-   HTTP 204 only if that subrequest succeeds.
+   Worker first verifies a Durable Object storage write/delete, then calls the
+   public Testagram API and requires the native endpoint marker plus the
+   expected unsigned-request HTTP 401. The Worker returns HTTP 204 only if
+   both probes succeed.
 7. The script deploys the final `wrangler.toml` configuration with
    `workers_dev=false`, `preview_urls=false`, and the literal `b@bounces.testagram.site` email rule.
    It reapplies the HMAC secret, verifies the email rule targets this Worker,
