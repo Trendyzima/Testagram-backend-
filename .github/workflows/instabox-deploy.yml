@@ -29,6 +29,11 @@ on:
         required: true
         type: boolean
         default: true
+      confirm_diagnostic_wake:
+        description: "Explicitly allow the read-only InstaBox exec diagnostic to wake an automatically idle-paused machine"
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -94,7 +99,7 @@ jobs:
     name: Read-only InstaBox native mail network diagnostic
     needs: validate
     environment: production
-    if: github.event_name == 'workflow_dispatch' && (inputs.diagnose_native_mail_egress == true || inputs.confirm_production_deploy == true)
+    if: github.event_name == 'workflow_dispatch' && (inputs.confirm_production_deploy == true || (inputs.diagnose_native_mail_egress == true && inputs.confirm_diagnostic_wake == true))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
