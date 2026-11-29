@@ -255,3 +255,82 @@ test("retries Queue events on non-202 responses, transport errors and missing se
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("wakes the exact InstaBox machine, waits for private app readiness, then retries a safe read once", async () => {
+  const originalFetch = globalThis.fetch;
+  let originCalls = 0;
+  const machineId = "machine-test-123";
+  const stub = { async fetch(url) {
+    const path = new URL(url).pathname;
+    if (path === "/acquire") return Response.json({ ok: true, leaseId: "lease-1" });
+    if (path === "/key") return Response.json({ ok: true, key: "wake-key-1" });
+    if (path === "/release") return Response.json({ ok: true });
+    throw new Error("unexpected coordinator path " + path);
+  }};
+  const env = {
+    APP_ORIGIN, EDGE_PROXY_SHARED_TOKEN: "a".repeat(64), INSTABOX_API_KEY: "provider-test-key",
+    MACHINE_ID: machineId, EDGE_RECOVERY_READINESS_TOKEN: "b".repeat(64),
+    RECOVERY_COORDINATOR: { idFromName(name) { assert.equal(name, machineId); return "machine-object"; }, get(id) { assert.equal(id, "machine-object"); return stub; } },
+  };
+  globalThis.fetch = async (input, init) => {
+    const url = typeof input === "string" ? input : input.url;
+    if (url.startsWith(APP_ORIGIN + "/api/feed/home")) {
+      originCalls += 1;
+      if (originCalls === 1) return new Response("<html>origin asleep</html>", { status: 503, headers: { "content-type": "text/html" } });
+      return Response.json({ ok: true });
+    }
+    if (url === "https://api.instabox.sh/v1/machines/" + machineId + "/wake") {
+      return Response.json({ machine: { id: machineId, state: "running", desiredState: "running", runtime: { ready: true } } });
+    }
+    if (url === APP_ORIGIN + "/internal/edge/recovery-ready") {
+      assert.equal(new Headers(init.headers).get("authorization"), "Bearer " + "b".repeat(64));
+      return Response.json({ ok: true, ready: true, service: "testagram-api" });
+    }
+    throw new Error("unexpected fetch " + url);
+  };
+  try {
+    const response = await gateway.fetch(apiRequest("/api/feed/home"), env);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true });
+    assert.equal(originCalls, 2);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("never automatically replays a write after an ambiguous origin failure", async () => {
+  const originalFetch = globalThis.fetch;
+  let writeCalls = 0;
+  const machineId = "machine-test-123";
+  const stub = { async fetch(url) {
+    const path = new URL(url).pathname;
+    if (path === "/acquire") return Response.json({ ok: true, leaseId: "lease-2" });
+    if (path === "/key") return Response.json({ ok: true, key: "wake-key-2" });
+    if (path === "/release") return Response.json({ ok: true });
+    throw new Error("unexpected coordinator path " + path);
+  }};
+  globalThis.fetch = async (input) => {
+    const url = typeof input === "string" ? input : input.url;
+    if (url.startsWith(APP_ORIGIN + "/api/social/posts")) {
+      writeCalls += 1;
+      return new Response("<html>origin asleep</html>", { status: 503, headers: { "content-type": "text/html" } });
+    }
+    if (url === "https://api.instabox.sh/v1/machines/" + machineId + "/wake") {
+      return Response.json({ machine: { id: machineId, state: "running", desiredState: "running", runtime: { ready: true } } });
+    }
+    if (url === APP_ORIGIN + "/internal/edge/recovery-ready") return Response.json({ ok: true, ready: true, service: "testagram-api" });
+    throw new Error("unexpected fetch " + url);
+  };
+  const env = {
+    APP_ORIGIN, EDGE_PROXY_SHARED_TOKEN: "a".repeat(64), INSTABOX_API_KEY: "provider-test-key",
+    MACHINE_ID: machineId, EDGE_RECOVERY_READINESS_TOKEN: "b".repeat(64),
+    RECOVERY_COORDINATOR: { idFromName: () => "machine-object", get: () => stub },
+  };
+  try {
+    const response = await gateway.fetch(apiRequest("/api/social/posts", {
+      method: "POST", headers: { "content-type": "application/json", "idempotency-key": "post-key-1" }, body: '{"text":"hello"}',
+    }), env);
+    assert.equal(response.status, 503);
+    assert.equal(response.headers.get("x-testagram-recovery"), "ready");
+    assert.equal(writeCalls, 1);
+  } finally { globalThis.fetch = originalFetch; }
+});
