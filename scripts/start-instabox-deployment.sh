@@ -107,14 +107,79 @@ if ! sudo docker compose version >/dev/null 2>&1; then
 fi
 sudo docker info >/dev/null
 
-# Gmail-first acceptance: verify the exact recipient MX used for Gmail.
-# Other mailbox providers are intentionally outside this release gate.
-mx_host="gmail-smtp-in.l.google.com"
-if ! timeout 12 bash -c "exec 3<>/dev/tcp/$mx_host/25"; then
-  echo "::error::InstaBox cannot establish outbound TCP/25 to Gmail MX $mx_host; Gmail verification delivery cannot be accepted."
-  exit 1
-fi
-echo "Verified outbound TCP/25 reachability to Gmail MX $mx_host."
+# Direct-MX delivery must work for every target mailbox family before the
+# release can enable native mail. Test real TCP/25 sockets from the machine,
+# not DNS-only resolution or a GitHub runner's network.
+python3 - <<'PY'
+import json
+import socket
+import smtplib
+import ssl
+import sys
+
+providers = {
+    "gmail": ["gmail-smtp-in.l.google.com"],
+    "outlook": ["outlook-com.olc.protection.outlook.com"],
+    "yahoo": [
+        "mta5.am0.yahoodns.net",
+        "mta6.am0.yahoodns.net",
+        "mta7.am0.yahoodns.net",
+    ],
+}
+results = {}
+for provider, hosts in providers.items():
+    connected = None
+    errors = []
+    for host in hosts:
+        try:
+            addresses = socket.getaddrinfo(host, 25, socket.AF_INET, socket.SOCK_STREAM)
+        except OSError as exc:
+            errors.append(host + ": DNS " + type(exc).__name__)
+            continue
+        for item in addresses[:6]:
+            address = item[4][0]
+            try:
+                with socket.create_connection((address, 25), timeout=7):
+                    connected = {"host": host, "ipv4": address}
+                    break
+            except OSError as exc:
+                errors.append(host + " " + address + ": " + type(exc).__name__)
+        if connected:
+            break
+
+    tls = None
+    tls_errors = []
+    for host in hosts:
+        try:
+            with smtplib.SMTP(host, 25, timeout=7) as client:
+                code, _ = client.ehlo("mail.testagram.site")
+                if code != 250 or not client.has_extn("starttls"):
+                    raise RuntimeError("MX did not advertise SMTP STARTTLS after EHLO")
+                client.starttls(context=ssl.create_default_context())
+                code, _ = client.ehlo("mail.testagram.site")
+                if code != 250:
+                    raise RuntimeError("post-TLS EHLO was not accepted")
+                tls = {"ok": True, "host": host, "tls_version": client.sock.version()}
+                break
+        except Exception as exc:
+            tls_errors.append(host + " " + type(exc).__name__ + ": " + str(exc))
+
+    results[provider] = {
+        "reachable": connected is not None,
+        "connection": connected,
+        "errors": errors[-3:],
+        "starttls": tls or {"ok": False, "errors": tls_errors[-3:]},
+    }
+print(json.dumps(results, indent=2, sort_keys=True))
+failed = [
+    name for name, result in results.items()
+    if not result["reachable"] or not result["starttls"]["ok"]
+]
+if failed:
+    print("Direct SMTP TCP/25 + verified STARTTLS preflight failed for: " + ", ".join(failed), file=sys.stderr)
+    raise SystemExit(1)
+print("Verified direct SMTP TCP/25, EHLO and certificate-validated STARTTLS to Gmail, Outlook and Yahoo MX networks.")
+PY
 
 
 # Native Testagram mail connects directly to recipient MX hosts; no provider preflight or credentials are used.
