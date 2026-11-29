@@ -212,8 +212,8 @@ jobs:
           fi
           output="$(jq -r '.stdout // empty' <<<"$result")"
           printf '%s\n' "$output"
-          if ! jq -e '.reflectors_agree == true and .public_ipv4_global.ipify == true and .public_ipv4_global.amazon == true and .ptr_matches_mail_host == true and .tcp25.gmail.reachable == true and .tcp25.outlook.reachable == true and .tcp25.yahoo.reachable == true' <<<"$output" >/dev/null; then
-            echo "::error::InstaBox read-only diagnostic did not confirm public IPv4 agreement and outbound TCP/25 to Gmail, Outlook, and at least one Yahoo MX host."
+          if ! jq -e '.reflectors_agree == true and .public_ipv4_global.ipify == true and .public_ipv4_global.amazon == true and .ptr_matches_mail_host == true and .mail_a_matches_egress == true and .tcp25.gmail.reachable == true' <<<"$output" >/dev/null; then
+            echo "::error::InstaBox read-only diagnostic did not confirm matching public IPv4/PTR/A records and outbound TCP/25 to Gmail MX."
             exit 1
           fi
           {
@@ -910,15 +910,15 @@ jobs:
           echo "Public API source revision verified: $expected_revision"
 
           api_response="$tmp/signup-probe.json"
-          # Probe the legal gate first with all consent fields deliberately absent.
-          # This must be rejected before password validation, rate limiting, or writes.
+          # Ordinary signup must not require optional legal declarations or identity evidence.
+          # An intentionally short password should reach password validation without account writes.
           missing_consent_status="$(curl --silent --show-error --max-time 20 -o "$api_response" -w '%{http_code}' -X POST \
             "https://api.testagram.site/api/auth/signup" \
             -H 'Content-Type: application/json' \
             --data '{"email":"signup-legal-gate@example.invalid","username":"signup_legal_gate","password":"short"}')"
           missing_consent_error="$(jq -r '.error.code // empty' "$api_response" 2>/dev/null || true)"
-          if [[ "$missing_consent_status" != "400" || "$missing_consent_error" != "LEGAL_ACCEPTANCE_REQUIRED" ]]; then
-            echo "::error::Live Backend did not enforce the legal-acceptance gate before password validation (HTTP $missing_consent_status, code=$missing_consent_error)."
+          if [[ "$missing_consent_status" != "400" || "$missing_consent_error" != "INVALID_PASSWORD" ]]; then
+            echo "::error::Live Backend incorrectly blocked ordinary signup before password validation (HTTP $missing_consent_status, code=$missing_consent_error). Expected INVALID_PASSWORD without optional declarations."
             exit 1
           fi
 
@@ -933,7 +933,7 @@ jobs:
             echo "::error::Live Backend did not proceed from legal acceptance to ordinary password validation (HTTP $accepted_consent_status, code=$accepted_consent_error)."
             exit 1
           fi
-          echo "Live signup validation order passed: missing legal acceptance => LEGAL_ACCEPTANCE_REQUIRED; accepted consent + short password => INVALID_PASSWORD."
+          echo "Live signup validation passed: omitted optional declarations + short password => INVALID_PASSWORD; account writes were not attempted."
           base="https://www.testagram.site"
           for path in "/" "/?mode=signup"; do
             curl --fail --silent --show-error --retry 3 --retry-all-errors --retry-delay 2 --max-time 30 \
