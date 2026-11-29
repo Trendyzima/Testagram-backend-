@@ -138,56 +138,45 @@ test("rejects requests for another hostname and redirects HTTP to canonical HTTP
   assert.equal(insecure.headers.get("location"), "https://api.testagram.site/healthz");
 });
 
-test("forwards Cloudflare Email Sending Queue events and acknowledges only HTTP 202", async () => {
-  const originalFetch = globalThis.fetch;
-  const calls = [];
-  const actions = [];
-  globalThis.fetch = async (input, init) => {
-    calls.push({ input: String(input), init });
-    return new Response("accepted", { status: 202 });
-  };
-  try {
-    const body = {
-      type: "cf.email.sending.message.delivered",
-      source: { type: "email.sending", domain: "testagram.site" },
-      payload: { eventId: "event-1", messageId: "message-1", recipient: "person@example.net" },
-    };
-    const message = { body, ack: () => actions.push("ack"), retry: () => actions.push("retry") };
-    await gateway.queue({ messages: [message] }, testEnv());
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0].input, APP_ORIGIN + "/internal/mail/events");
-    assert.equal(calls[0].init.method, "POST");
-    assert.equal(calls[0].init.headers.Authorization, "Bearer " + EDGE_TOKEN);
-    assert.equal(calls[0].init.headers["X-Testagram-Edge-Token"], EDGE_TOKEN);
-    assert.deepEqual(JSON.parse(calls[0].init.body), body);
-    assert.deepEqual(actions, ["ack"]);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});
-
-test("retries Queue events on non-202 responses, transport errors and missing secrets", async () => {
-  const originalFetch = globalThis.fetch;
-  const actions = [];
-  const makeMessage = (name) => ({
-    body: { type: "cf.email.sending.message.failed", payload: { eventId: name } },
-    ack: () => actions.push(name + ":ack"),
-    retry: () => actions.push(name + ":retry"),
+test("routes native SMTP bounce reports through the canonical recovery edge without replaying the signed POST", async () => {
+  const forwarded = [];
+  const env = testEnv({
+    CANONICAL_RECOVERY_EDGE: {
+      async fetch(request) {
+        forwarded.push(request);
+        return new Response(JSON.stringify({
+          ok: false,
+          error: "application_ready_retry_required",
+          message: "Testagram is awake and ready.",
+        }), {
+          status: 503,
+          headers: {
+            "content-type": "application/json",
+            "x-testagram-recovery": "ready",
+            "retry-after": "1",
+          },
+        });
+      },
+    },
   });
-  try {
-    globalThis.fetch = async () => new Response("unavailable", { status: 503 });
-    await gateway.queue({ messages: [makeMessage("server-error")] }, testEnv());
-
-    globalThis.fetch = async () => { throw new Error("private origin detail"); };
-    await gateway.queue({ messages: [makeMessage("network-error")] }, testEnv());
-
-    await gateway.queue({ messages: [makeMessage("missing-secret")] }, { APP_ORIGIN });
-    assert.deepEqual(actions, [
-      "server-error:retry",
-      "network-error:retry",
-      "missing-secret:retry",
-    ]);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
+  const rawReport = "MIME-Version: 1.0\\r\\nContent-Type: multipart/report; report-type=delivery-status; boundary=report-boundary\\r\\n\\r\\n--report-boundary\\r\\nContent-Type: text/plain\\r\\n\\r\\nDelivery status\\r\\n--report-boundary--\\r\\n";
+  const response = await gateway.fetch(apiRequest("/internal/mail/bounce", {
+    method: "POST",
+    headers: {
+      "content-type": "message/rfc822",
+      "x-testagram-bounce-timestamp": "1760000000",
+      "x-testagram-bounce-signature": "sha256=test-signature",
+    },
+    body: rawReport,
+  }), env);
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get("x-testagram-recovery"), "ready");
+  assert.equal(response.headers.get("retry-after"), "1");
+  assert.equal(forwarded.length, 1);
+  assert.equal(forwarded[0].url, "https://api.testagram.site/internal/mail/bounce");
+  assert.equal(forwarded[0].method, "POST");
+  assert.equal(forwarded[0].headers.get("x-testagram-edge-token"), EDGE_TOKEN);
+  assert.equal(forwarded[0].headers.get("x-testagram-bounce-signature"), "sha256=test-signature");
+  assert.equal(await forwarded[0].text(), rawReport);
 });
+
