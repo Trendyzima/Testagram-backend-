@@ -73,7 +73,7 @@ jobs:
               "$url/healthz?forensic_monitor=$GITHUB_RUN_ID" || true)"
             if [[ "$status" != "200" ]] ||
                ! grep -Eiq '^x-testagram-cdn:[[:space:]]*testagram-edge[[:space:]]*$' "$headers" ||
-               ! grep -Eiq "^x-testagram-cdn-version:[[:space:]]*$expected_version[[:space:]]*$" "$headers" ||
+               ! grep -Eiq "^x-testagram-cdn-version:[[:space:]]*${expected_version}[[:space:]]*$" "$headers" ||
                ! jq -e '.ok == true and .service == "testagram-cdn"' "$body" >/dev/null 2>&1; then
               fail "$label does not serve the pinned Go CDN identity/version (HTTP $status)."
               return 1
