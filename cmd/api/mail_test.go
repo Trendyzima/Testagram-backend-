@@ -64,6 +64,17 @@ func TestMailRuntimeConfigurationCanPauseOutboundDelivery(t *testing.T) {
 	}
 }
 
+func TestMailRuntimeRequiresExplicitDeliveryEnablement(t *testing.T) {
+	t.Setenv("TESTAGRAM_MAIL_DELIVERY_ENABLED", "")
+	if err := mailRuntimeConfigurationError(); err == nil || !strings.Contains(err.Error(), "explicitly enabled") {
+		t.Fatalf("unset mail delivery gate was not fail-closed: %v", err)
+	}
+	t.Setenv("TESTAGRAM_MAIL_DELIVERY_ENABLED", "true")
+	if err := mailRuntimeConfigurationError(); err == nil || strings.Contains(err.Error(), "explicitly enabled") {
+		t.Fatalf("explicit enablement did not advance to key and DNS readiness checks: %v", err)
+	}
+}
+
 func TestMailCipherEncryptsAndDecrypts(t *testing.T) {
 	key := strings.Repeat("ab", 32)
 	t.Setenv("TESTAGRAM_MAIL_ENCRYPTION_KEY", key)
