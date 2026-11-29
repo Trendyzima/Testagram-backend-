@@ -326,8 +326,8 @@ test("never automatically replays a write after an ambiguous origin failure", as
     RECOVERY_COORDINATOR: { idFromName: () => "machine-object", get: () => stub },
   };
   try {
-    const response = await gateway.fetch(apiRequest("/api/social/posts", {
-      method: "POST", headers: { "content-type": "application/json", "idempotency-key": "post-key-1" }, body: '{"text":"hello"}',
+    const response = await gateway.fetch(apiRequest("/api/wallet/transfers", {
+      method: "POST", headers: { "content-type": "application/json", "idempotency-key": "transfer-key-1" }, body: '{"text":"hello"}',
     }), env);
     assert.equal(response.status, 503);
     assert.equal(response.headers.get("x-testagram-recovery"), "ready");
