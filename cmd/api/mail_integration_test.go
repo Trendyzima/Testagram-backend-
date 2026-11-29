@@ -353,8 +353,8 @@ func TestNativeSignupCreatesUnverifiedIdentityAndQueuesVerificationEmail(t *test
 		// Exercise the outbox worker boundary with a deterministic sender.
 		// This verifies dispatch to the transport adapter, not real MX delivery.
 		configureMailWorkerTest(t)
-		// Keep the same encryption key used when signup created the outbox row.
-		t.Setenv("TESTAGRAM_MAIL_ENCRYPTION_KEY", strings.Repeat("7b", 32))
+		// configureMailWorkerTest preserves the same encryption key used when
+		// signup created the outbox row; never rotate it mid-flight in this test.
 		t.Setenv("TESTAGRAM_MAIL_DELIVERY_ENABLED", "true")
 		if _, err := db.Exec(ctx, "UPDATE testagram_mail.outbox SET available_at=now()+interval '1 day' WHERE status='pending'"); err != nil {
 			t.Fatal(err)
