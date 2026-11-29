@@ -1,4 +1,3 @@
-import re
 import unittest
 from pathlib import Path
 
@@ -10,8 +9,9 @@ CADDYFILE = ROOT / "deploy" / "self-hosted" / "Caddyfile"
 class TestCaddyFederationWakeMarker(unittest.TestCase):
     def test_both_apex_and_public_port_fail_closed_routes_mark_intentional_503(self):
         config = CADDYFILE.read_text(encoding="utf-8")
-        handlers = re.findall(r"handle @activitypub \\{(.*?)\\n  \\}", config, re.DOTALL)
-        self.assertEqual(len(handlers), 2)
+        sections = config.split("handle @activitypub {")[1:]
+        self.assertEqual(len(sections), 2)
+        handlers = [section.split("\\n  }", 1)[0] for section in sections]
         for handler in handlers:
             self.assertIn('header X-Testagram-Service "testagram-federation-disabled"', handler)
             self.assertIn("respond \"Federation is disabled until locked G3 protocol acceptance passes.\" 503", handler)
