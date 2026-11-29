@@ -230,7 +230,20 @@ jobs:
           REMOTE
           )"
           payload="$(jq -nc --arg cmd "$cmd" '{cmd:$cmd,timeoutSeconds:120}')"
-          result="$(curl -fsS --connect-timeout 10 --max-time 150 -X POST -H "X-API-Key: $INSTABOX_API_KEY" -H "Content-Type: application/json" -d "$payload" "https://api.instabox.sh/v1/machines/$INSTABOX_MACHINE_ID/exec")"
+          exec_response="$(mktemp)"
+          trap 'rm -f "$exec_response"' EXIT
+          exec_status="$(curl --silent --show-error --connect-timeout 10 --max-time 150 \
+            -o "$exec_response" -w '%{http_code}' -X POST \
+            -H "X-API-Key: $INSTABOX_API_KEY" \
+            -H "Content-Type: application/json" \
+            -d "$payload" \
+            "https://api.instabox.sh/v1/machines/$INSTABOX_MACHINE_ID/exec" || true)"
+          if [[ "$exec_status" != 2?? ]]; then
+            echo "::error::InstaBox read-only exec request failed (HTTP $exec_status)."
+            jq -c 'if type == "object" then {error_code:(.error.code // .code // null),message:(.error.message // .message // null)} else {message:(tostring[0:1000])} end' "$exec_response" 2>/dev/null || head -c 1000 "$exec_response"
+            exit 1
+          fi
+          result="$(cat "$exec_response")"
           code="$(jq -r '.exitCode // 1' <<<"$result")"
           if [[ "$code" != "0" ]]; then
             echo "::error::Read-only InstaBox diagnostic command failed."
