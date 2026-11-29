@@ -18,3 +18,13 @@ max_batch_size = 10
 max_batch_timeout = 5
 max_retries = 5
 dead_letter_queue = "testagram-mail-delivery-events-dlq"
+
+# Durable coordination serializes provider wake/start operations and preserves
+# lifecycle idempotency keys across concurrent API requests.
+[[durable_objects.bindings]]
+name = "RECOVERY_COORDINATOR"
+class_name = "RecoveryCoordinator"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RecoveryCoordinator"]
