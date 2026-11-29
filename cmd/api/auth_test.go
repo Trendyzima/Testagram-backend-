@@ -348,11 +348,11 @@ func TestSignupDoesNotRequireLegalDeclarationsBeforeDatabaseChecks(t *testing.T)
 		name string
 		body string
 	}{
-		{name: "all declarations omitted", body: `{"email":"legal-gate@example.invalid","username":"legal_gate","password":"short"}`},
-		{name: "terms omitted", body: `{"email":"legal@example.invalid","username":"legal_user","password":"short","privacy_accepted":true,"age_confirmed":true}`},
-		{name: "privacy omitted", body: `{"email":"legal@example.invalid","username":"legal_user","password":"short","terms_accepted":true,"age_confirmed":true}`},
-		{name: "age declaration omitted", body: `{"email":"legal@example.invalid","username":"legal_user","password":"short","terms_accepted":true,"privacy_accepted":true}`},
-		{name: "all declarations explicitly false", body: `{"email":"legal@example.invalid","username":"legal_user","password":"short","terms_accepted":false,"privacy_accepted":false,"age_confirmed":false}`},
+		{name: "all declarations omitted", body: `{"email":"legal-gate@example.invalid","username":"legal_gate","password":"long-enough-password"}`},
+		{name: "terms omitted", body: `{"email":"legal@example.invalid","username":"legal_user","password":"long-enough-password","privacy_accepted":true,"age_confirmed":true}`},
+		{name: "privacy omitted", body: `{"email":"legal@example.invalid","username":"legal_user","password":"long-enough-password","terms_accepted":true,"age_confirmed":true}`},
+		{name: "age declaration omitted", body: `{"email":"legal@example.invalid","username":"legal_user","password":"long-enough-password","terms_accepted":true,"privacy_accepted":true}`},
+		{name: "all declarations explicitly false", body: `{"email":"legal@example.invalid","username":"legal_user","password":"long-enough-password","terms_accepted":false,"privacy_accepted":false,"age_confirmed":false}`},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -380,7 +380,7 @@ func TestSignupWithAllLegalDeclarationsStillReachesAuthStore(t *testing.T) {
 	// database error proves all three legal fields passed the first gate.
 	svc := &service{db: nil}
 	request := httptest.NewRequest(http.MethodPost, "/api/auth/signup", strings.NewReader(
-		`{"email":"legal@example.invalid","username":"legal_user","password":"short","terms_accepted":true,"privacy_accepted":true,"age_confirmed":true}`,
+		`{"email":"legal@example.invalid","username":"legal_user","password":"long-enough-password","terms_accepted":true,"privacy_accepted":true,"age_confirmed":true}`,
 	))
 	request.Header.Set("Content-Type", "application/json")
 	response := httptest.NewRecorder()

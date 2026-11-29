@@ -170,7 +170,7 @@ func TestNativeSignupCreatesUnverifiedIdentityAndQueuesVerificationEmail(t *test
 	db := nativeRecoveryTestDatabase(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	t.Setenv("TESTAGRAM_MAIL_ENCRYPTION_KEY", strings.Repeat("7b", 32))
+	configureMailWorkerTest(t)
 	t.Setenv("AUTH_PUBLIC_BASE_URL", "https://www.testagram.site")
 	t.Setenv("TESTAGRAM_AUTH_JWT_SECRET", strings.Repeat("s", 48))
 
@@ -353,8 +353,8 @@ func TestNativeSignupCreatesUnverifiedIdentityAndQueuesVerificationEmail(t *test
 		// Exercise the outbox worker boundary with a deterministic sender.
 		// This verifies dispatch to the transport adapter, not real MX delivery.
 		configureMailWorkerTest(t)
-		// Keep the same encryption key used when signup created the outbox row.
-		t.Setenv("TESTAGRAM_MAIL_ENCRYPTION_KEY", strings.Repeat("7b", 32))
+		// configureMailWorkerTest preserves the same encryption key used when
+		// signup created the outbox row; never rotate it mid-flight in this test.
 		t.Setenv("TESTAGRAM_MAIL_DELIVERY_ENABLED", "true")
 		if _, err := db.Exec(ctx, "UPDATE testagram_mail.outbox SET available_at=now()+interval '1 day' WHERE status='pending'"); err != nil {
 			t.Fatal(err)
@@ -795,7 +795,7 @@ func TestResendVerificationDoesNotClaimEmailQueuedWhenMailKeyIsUnavailable(t *te
 
 func TestResendVerificationKeepsUnknownAddressResponseGeneric(t *testing.T) {
 	db := nativeRecoveryTestDatabase(t)
-	t.Setenv("TESTAGRAM_MAIL_ENCRYPTION_KEY", strings.Repeat("6a", 32))
+	configureMailWorkerTest(t)
 	svc := &service{db: db}
 	req := httptest.NewRequest(http.MethodPost, "/api/auth/resend-verification",
 		strings.NewReader(`{"email":"unknown-resend@example.test"}`))
@@ -807,5 +807,76 @@ func TestResendVerificationKeepsUnknownAddressResponseGeneric(t *testing.T) {
 	}
 	if rec.Code != http.StatusAccepted || !strings.Contains(rec.Body.String(), "If the address has an unverified Testagram account") {
 		t.Fatalf("unknown-address resend disclosed account state or failed: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestNativeSignupFailsClosedWhenMailDeliveryIsPaused(t *testing.T) {
+	db := nativeRecoveryTestDatabase(t)
+	configureMailWorkerTest(t)
+	t.Setenv("TESTAGRAM_MAIL_DELIVERY_ENABLED", "false")
+
+	email := fmt.Sprintf("mail-paused-signup-%d@example.test", time.Now().UTC().UnixNano())
+	username := fmt.Sprintf("mp%d", time.Now().UTC().UnixNano())
+	body, err := json.Marshal(authInput{
+		Email: email, Username: username, Password: "correct-horse-battery-staple-2026",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/signup", strings.NewReader(string(body)))
+	req.RemoteAddr = "192.0.2.250:23456"
+	rec := httptest.NewRecorder()
+	if !(&service{db: db}).authRespond(rec, req, "signup") {
+		t.Fatal("signup route was not handled")
+	}
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "EMAIL_UNAVAILABLE") {
+		t.Fatalf("paused native mail signup returned status=%d body=%s; want 503 EMAIL_UNAVAILABLE", rec.Code, rec.Body.String())
+	}
+	var identities, queued int
+	if err := db.QueryRow(context.Background(), "SELECT count(*) FROM testagram_auth.identities WHERE email_normalized=$1", email).Scan(&identities); err != nil {
+		t.Fatal(err)
+	}
+	fingerprint, err := mailRecipientFingerprint(email)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(context.Background(), "SELECT count(*) FROM testagram_mail.outbox WHERE recipient_fingerprint=$1", fingerprint).Scan(&queued); err != nil {
+		t.Fatal(err)
+	}
+	if identities != 0 || queued != 0 {
+		t.Fatalf("paused mail created identity=%d queued_messages=%d; want neither", identities, queued)
+	}
+}
+
+func TestSignupRejectsInvalidPasswordBeforeNativeMailAvailabilityGate(t *testing.T) {
+	db := nativeRecoveryTestDatabase(t)
+	t.Setenv("TESTAGRAM_MAIL_DELIVERY_ENABLED", "false")
+	t.Setenv("TESTAGRAM_MAIL_ENCRYPTION_KEY", "")
+	email := fmt.Sprintf("invalid-password-%d@example.test", time.Now().UTC().UnixNano())
+	username := fmt.Sprintf("ipw%d", time.Now().UTC().UnixNano())
+
+	body, err := json.Marshal(authInput{
+		Email: email, Username: username, Password: "short",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/signup", strings.NewReader(string(body)))
+	req.RemoteAddr = "192.0.2.249:23456"
+	rec := httptest.NewRecorder()
+	if !(&service{db: db}).authRespond(rec, req, "signup") {
+		t.Fatal("signup route was not handled")
+	}
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "INVALID_PASSWORD") {
+		t.Fatalf("invalid password with paused mail returned status=%d body=%s; want 400 INVALID_PASSWORD", rec.Code, rec.Body.String())
+	}
+	var identities int
+	if err := db.QueryRow(context.Background(),
+		"SELECT count(*) FROM testagram_auth.identities WHERE email_normalized=$1", email,
+	).Scan(&identities); err != nil {
+		t.Fatal(err)
+	}
+	if identities != 0 {
+		t.Fatalf("invalid password created %d identity records", identities)
 	}
 }

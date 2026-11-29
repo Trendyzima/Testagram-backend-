@@ -68,12 +68,10 @@ func TestNativePasswordRecoveryRequestIsAntiEnumeration(t *testing.T) {
 	defer cancel()
 	userID, email, _ := nativeRecoveryTestIdentity(t, db)
 
-	// Deliberately make delivery unavailable. The public response must remain
-	// the same for a known and an unknown address, while the failure is logged
-	// without exposing the recovery token or recipient address.
-	for _, key := range []string{"SMTP_HOST", "SMTP_USERNAME", "SMTP_PASSWORD", "AUTH_FROM_EMAIL"} {
-		t.Setenv(key, "")
-	}
+	// Native delivery is configured for this test. The public response remains
+	// identical for known and unknown addresses while a real recovery message
+	// is transactionally queued in the encrypted outbox.
+	configureMailWorkerTest(t)
 	t.Setenv("AUTH_PUBLIC_BASE_URL", "https://www.testagram.site")
 	svc := &service{db: db}
 
@@ -438,5 +436,51 @@ func TestNativeVerificationResendRotatesCredentialsAndQueuesEncryptedMail(t *tes
 	}
 	if !verified || profiles != 1 {
 		t.Fatalf("resend verification final state verified=%v profiles=%d; want true,1", verified, profiles)
+	}
+}
+
+func TestNativePasswordRecoveryFailsClosedWhenMailDeliveryIsPaused(t *testing.T) {
+	db := nativeRecoveryTestDatabase(t)
+	ctx := context.Background()
+	userID, email, _ := nativeRecoveryTestIdentity(t, db)
+	configureMailWorkerTest(t)
+	t.Setenv("TESTAGRAM_MAIL_DELIVERY_ENABLED", "false")
+	svc := &service{db: db}
+
+	request := func(address, ip string) *httptest.ResponseRecorder {
+		body, err := json.Marshal(map[string]string{"email": address})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPost, "/api/auth/forgot-password", strings.NewReader(string(body)))
+		req.RemoteAddr = ip + ":12345"
+		rec := httptest.NewRecorder()
+		if !svc.authRespond(rec, req, "forgot-password") {
+			t.Fatal("forgot-password route was not handled")
+		}
+		return rec
+	}
+
+	known := request(email, "192.0.2.251")
+	unknown := request(fmt.Sprintf("unknown-%d@example.test", time.Now().UnixNano()), "192.0.2.252")
+	for _, response := range []*httptest.ResponseRecorder{known, unknown} {
+		if response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), "EMAIL_UNAVAILABLE") {
+			t.Fatalf("paused recovery mail returned status=%d body=%s; want 503 EMAIL_UNAVAILABLE", response.Code, response.Body.String())
+		}
+	}
+	var resetRows int
+	if err := db.QueryRow(ctx, "SELECT count(*) FROM testagram_auth.password_reset_tokens WHERE user_id=$1::uuid AND consumed_at IS NULL AND expires_at>now()", userID).Scan(&resetRows); err != nil {
+		t.Fatal(err)
+	}
+	fingerprint, err := mailRecipientFingerprint(email)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var queued int
+	if err := db.QueryRow(ctx, "SELECT count(*) FROM testagram_mail.outbox WHERE recipient_fingerprint=$1", fingerprint).Scan(&queued); err != nil {
+		t.Fatal(err)
+	}
+	if resetRows != 0 || queued != 0 {
+		t.Fatalf("paused recovery created reset_tokens=%d queued_messages=%d; want neither", resetRows, queued)
 	}
 }

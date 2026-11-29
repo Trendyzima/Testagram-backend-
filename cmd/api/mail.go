@@ -93,8 +93,8 @@ func validateMailContent(subject, html, plainText string) error {
 }
 
 func mailRuntimeConfigurationError() error {
-	if strings.EqualFold(strings.TrimSpace(os.Getenv("TESTAGRAM_MAIL_DELIVERY_ENABLED")), "false") {
-		return errors.New("native mail delivery is paused until bounce ingress is verified")
+	if !strings.EqualFold(strings.TrimSpace(os.Getenv("TESTAGRAM_MAIL_DELIVERY_ENABLED")), "true") {
+		return errors.New("native mail delivery must be explicitly enabled after bounce ingress is verified")
 	}
 	if err := mailProviderConfigurationError(); err != nil {
 		return err

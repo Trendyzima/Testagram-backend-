@@ -17,6 +17,7 @@ import (
 )
 
 func TestNativeApprovedIdentityProvisioningAndEmailVerification(t *testing.T) {
+	configureMailWorkerTest(t)
 	dsn := strings.TrimSpace(os.Getenv("TEST_DATABASE_URL"))
 	if dsn == "" {
 		t.Skip("TEST_DATABASE_URL is required for native approved-identity provisioning integration")
