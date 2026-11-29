@@ -52,6 +52,17 @@ class NativeMailDeploymentTest(unittest.TestCase):
         self.assertIn('printenv TESTAGRAM_MAIL_DELIVERY_ENABLED', deploy)
         self.assertIn('= true', deploy[runtime_assertion:])
 
+    def test_authorized_native_mail_diagnostic_wakes_paused_instabox_before_exec(self):
+        workflow = (ROOT / ".github/workflows/instabox-deploy.yml").read_text()
+        diagnostic = workflow.split("  diagnose-native-mail-egress:", 1)[1].split("\n  deploy:", 1)[0]
+        self.assertIn("inputs.confirm_diagnostic_wake == true", diagnostic)
+        self.assertIn("/v1/machines/$INSTABOX_MACHINE_ID/start", diagnostic)
+        wake = diagnostic.index("/v1/machines/$INSTABOX_MACHINE_ID/start")
+        exec_call = diagnostic.index("/v1/machines/$INSTABOX_MACHINE_ID/exec")
+        self.assertLess(wake, exec_call)
+        self.assertIn('state == "running" && "$ready" == "true"', diagnostic)
+        self.assertIn("Idempotency-Key: testagram-diagnostic-wake-", diagnostic)
+
     def test_instabox_uses_http_bounce_ingress_not_unreachable_smtp_port(self):
         compose = (ROOT / "deploy/self-hosted/docker-compose.yml").read_text()
         main = (ROOT / "cmd/api/main.go").read_text()
