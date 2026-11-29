@@ -127,6 +127,7 @@ full path.
 - [ ] Exactly one SPF record authorizes InstaBox and Cloudflare Email Routing.
 - [ ] Testagram `tg2026` DKIM verifies on real outbound messages.
 - [ ] DMARC policy is preserved and recipient results show SPF/DKIM/DMARC pass.
+- [ ] Durable Object SQLite migration and storage health probe pass.
 - [ ] Worker-to-API health probe passes and temporary `workers.dev` URL is off.
 - [ ] Cloudflare email rule receives a generated plus-address.
 - [ ] Durable Object persists the original DSN before the Email Worker acknowledges it.
