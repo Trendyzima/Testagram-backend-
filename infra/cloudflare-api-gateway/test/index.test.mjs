@@ -47,6 +47,8 @@ test("delegates API requests to the canonical CDN Worker with trusted edge heade
       "x-forwarded-host": "attacker.example",
       "x-forwarded-proto": "http",
       "x-real-ip": "203.0.113.9",
+      "x-testagram-edge-token": "attacker-supplied-token",
+      "x-testagram-edge": "attacker-supplied-marker",
       forwarded: "for=203.0.113.9;host=attacker.example",
       connection: "keep-alive, x-remove-me",
       "x-remove-me": "untrusted",
