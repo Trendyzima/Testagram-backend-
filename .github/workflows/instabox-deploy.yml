@@ -239,7 +239,7 @@ jobs:
           fi
           output="$(jq -r '.stdout // empty' <<<"$result")"
           printf '%s\n' "$output"
-          if ! jq -e '.reflectors_agree == true and .public_ipv4_global.ipify == true and .public_ipv4_global.amazon == true and .ptr_matches_mail_host == true and .mail_a_matches_egress == true and .tcp25.gmail.reachable == true and .tcp25.outlook.reachable == true and .tcp25.yahoo.reachable == true and .smtp_starttls.gmail.ok == true and .smtp_starttls.outlook.ok == true and .smtp_starttls.yahoo.ok == true' <<<"$output" >/dev/null; then
+          if ! jq -e '.reflectors_agree == true and .public_ipv4_global.ipify == true and .public_ipv4_global.amazon == true and .ptr_matches_mail_host == true and .mail_a_matches_egress == true and .tcp25.gmail.reachable == true and .tcp25.outlook.reachable == true and .tcp25.yahoo.reachable == true and .tcp25.outlook.reachable == true and .tcp25.yahoo.reachable == true and .smtp_starttls.gmail.ok == true and .smtp_starttls.outlook.ok == true and .smtp_starttls.yahoo.ok == true' <<<"$output" >/dev/null; then
             echo "::error::InstaBox read-only diagnostic must confirm matching public IPv4/PTR/A records and outbound TCP/25 and certificate-verified SMTP STARTTLS to Gmail, Outlook and Yahoo MX hosts."
             exit 1
           fi
