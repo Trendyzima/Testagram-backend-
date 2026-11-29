@@ -3,6 +3,7 @@
 from __future__ import annotations
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -17,6 +18,8 @@ def main() -> int:
     if len(sys.argv) not in (2, 3) or not sys.argv[1].strip():
         fail("usage: instabox-exec.py MACHINE_ID [TIMEOUT_SECONDS] < request.json")
     machine_id = sys.argv[1].strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", machine_id):
+        fail("invalid InstaBox machine ID")
     try:
         timeout = float(sys.argv[2]) if len(sys.argv) == 3 else 160.0
         if not 1 <= timeout <= 300:
