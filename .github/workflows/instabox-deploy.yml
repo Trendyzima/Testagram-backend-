@@ -301,14 +301,30 @@ jobs:
           PY
           REMOTE
           )"
-          payload="$(jq -nc --arg cmd "$cmd" '{cmd:$cmd,timeoutSeconds:120}')"
+          payload_file="$(mktemp)"
           exec_response="$(mktemp)"
-          trap 'rm -f "$exec_response"' EXIT
+          trap 'rm -f "$payload_file" "$exec_response"' EXIT
+
+          # Build and validate the exact JSON document before it leaves the runner.
+          # --data-binary @file preserves every byte (including escaped newlines)
+          # instead of passing a shell-expanded body through curl's form-data path.
+          jq -n -c --arg cmd "$cmd" --argjson timeoutSeconds 120 \
+            '{cmd:$cmd,timeoutSeconds:$timeoutSeconds}' > "$payload_file"
+          jq -e 'type == "object" and (.cmd | type == "string" and length > 0) and .timeoutSeconds == 120' \
+            "$payload_file" >/dev/null
+          payload_bytes="$(wc -c < "$payload_file" | tr -d ' ')"
+          if (( payload_bytes > 65536 )); then
+            echo "::error::InstaBox diagnostic exec payload exceeds the 64 KiB request safety limit."
+            exit 1
+          fi
+          echo "Validated InstaBox exec JSON payload (bytes=$payload_bytes, keys=cmd,timeoutSeconds)."
+
           exec_status="$(curl --silent --show-error --connect-timeout 10 --max-time 150 \
             -o "$exec_response" -w '%{http_code}' -X POST \
             -H "X-API-Key: $INSTABOX_API_KEY" \
+            -H "Accept: application/json" \
             -H "Content-Type: application/json" \
-            -d "$payload" \
+            --data-binary "@$payload_file" \
             "https://api.instabox.sh/v1/machines/$INSTABOX_MACHINE_ID/exec" || true)"
           if [[ "$exec_status" != 2?? ]]; then
             echo "::error::InstaBox read-only exec request failed (HTTP $exec_status)."
