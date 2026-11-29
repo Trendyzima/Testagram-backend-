@@ -1,0 +1,25 @@
+name: Cloudflare bounce Worker validation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "cloudflare/email-bounce-worker/**"
+      - "tests/test_cloudflare_bounce_durable_delivery.py"
+      - ".github/workflows/cloudflare-bounce-worker-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  worker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Bundle the final email Worker and Durable Object without deploying
+        run: npx --yes wrangler@4.113.0 deploy --dry-run --config cloudflare/email-bounce-worker/wrangler.toml --outdir /tmp/testagram-bounce-worker-build
+      - name: Run durable bounce contract tests
+        run: python3 -m unittest discover -s tests -p "test_cloudflare_bounce_durable_delivery.py"
