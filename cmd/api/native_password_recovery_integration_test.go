@@ -439,7 +439,6 @@ func TestNativeVerificationResendRotatesCredentialsAndQueuesEncryptedMail(t *tes
 	}
 }
 
-
 func TestNativePasswordRecoveryFailsClosedWhenMailDeliveryIsPaused(t *testing.T) {
 	db := nativeRecoveryTestDatabase(t)
 	ctx := context.Background()
