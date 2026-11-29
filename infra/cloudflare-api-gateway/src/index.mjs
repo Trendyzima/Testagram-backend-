@@ -423,6 +423,11 @@ export default {
 
     if (transportFailed || gatewayFailure) {
       if (upstreamResponse) { try { await upstreamResponse.body?.cancel(); } catch {} }
+      const recoveryConfigured = typeof env.MACHINE_ID === "string" && env.MACHINE_ID.trim() !== "" &&
+        typeof env.INSTABOX_API_KEY === "string" && env.INSTABOX_API_KEY !== "" &&
+        typeof env.EDGE_RECOVERY_READINESS_TOKEN === "string" && /^[A-Fa-f0-9]{64}$/.test(env.EDGE_RECOVERY_READINESS_TOKEN) &&
+        env.RECOVERY_COORDINATOR && typeof env.RECOVERY_COORDINATOR.idFromName === "function" && typeof env.RECOVERY_COORDINATOR.get === "function";
+      if (!recoveryConfigured) return recoveryUnavailable("api_origin_unavailable", 2);
       const provider = await wakeMachine(env);
       if (!provider.ready) {
         if (provider.leaseId) await completeLifecycleRecovery(env, String(env.MACHINE_ID || "").trim(), provider.leaseId, provider.retireEpoch === true).catch(() => {});
