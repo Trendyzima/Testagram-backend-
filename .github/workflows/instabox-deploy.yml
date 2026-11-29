@@ -770,6 +770,13 @@ jobs:
           fi
           jq -r '.stdout // empty' <<<"$result"
 
+      - name: Ensure InstaBox public-port agent is installed
+        shell: bash
+        run: |
+          set -euo pipefail
+          API="https://api.instabox.sh"
+          MACHINE_ID="${{ steps.machine.outputs.machine_id }}"
+
       - name: Publish Go CDN media endpoint over HTTPS
         id: publish_cdn
         shell: bash
@@ -852,7 +859,7 @@ jobs:
           URL="${{ steps.publish_apex.outputs.apex_url }}"
           CDN_URL="${{ steps.publish_cdn.outputs.cdn_url }}"
           for attempt in $(seq 1 30); do
-            api_status="$(curl -sS --connect-timeout 5 --max-time 10 -D /tmp/api-health.headers -o /tmp/api-health.json -w '%{http_code}' "$URL/healthz" || true)"
+            api_status="$(curl -sS --connect-timeout 5 --max-time 10 -H 'X-Forwarded-Host: api.testagram.site' -D /tmp/api-health.headers -o /tmp/api-health.json -w '%{http_code}' "$URL/healthz" || true)"
             if [[ "$api_status" == "200" ]] && grep -Eiq '^x-testagram-service:[[:space:]]*testagram-api[[:space:]]*$' /tmp/api-health.headers && jq -e '.ok == true and .service == "testagram-api"' /tmp/api-health.json >/dev/null && curl -fsS "$CDN_URL/healthz" >/tmp/cdn-health.json && grep -q '"service":"testagram-cdn"' /tmp/cdn-health.json; then
               for path in /readyz /metrics; do
                 status="$(curl -sS -o /dev/null -w '%{http_code}' "$URL$path" || true)"
