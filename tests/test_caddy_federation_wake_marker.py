@@ -11,7 +11,7 @@ class TestCaddyFederationWakeMarker(unittest.TestCase):
         config = CADDYFILE.read_text(encoding="utf-8")
         sections = config.split("handle @activitypub {")[1:]
         self.assertEqual(len(sections), 2)
-        handlers = [section.split("\\n  }", 1)[0] for section in sections]
+        handlers = [section.split(chr(10) + "  }", 1)[0] for section in sections]
         for handler in handlers:
             self.assertIn('header X-Testagram-Service "testagram-federation-disabled"', handler)
             self.assertIn("respond \"Federation is disabled until locked G3 protocol acceptance passes.\" 503", handler)
