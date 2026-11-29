@@ -23,7 +23,6 @@ type pushDeviceRegistration struct {
 	Token    string `json:"token"`
 }
 
-
 func pushTokenAEAD() (cipher.AEAD, error) {
 	raw, err := hex.DecodeString(strings.TrimSpace(env("TESTAGRAM_PUSH_TOKEN_ENCRYPTION_KEY", "")))
 	if err != nil || len(raw) != 32 {
