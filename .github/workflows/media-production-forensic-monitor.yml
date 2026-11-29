@@ -129,32 +129,55 @@ jobs:
             fail "Cloudflare Worker custom-domain inventory is unavailable."
           fi
 
-          # Enumerate every R2 bucket and prove that none still binds the public media hostname.
-          if cf_get "/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets?per_page=100&page=1" "$tmp/buckets.json"; then
-            bucket_pages="$(jq -r '.result_info.total_pages // 1' "$tmp/buckets.json")"
-            if [[ "$bucket_pages" -gt 1 ]]; then
-              fail "R2 bucket inventory is paginated; cannot prove absence of a legacy media custom-domain binding."
-            else
-              r2_owner_found=false
-              while IFS= read -r bucket; do
-                [[ -n "$bucket" ]] || continue
-                if cf_get "/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets/$bucket/domains/custom" "$tmp/r2-domains.json"; then
-                  if jq -e '.domains[]? | select(.domain=="media.testagram.site")' "$tmp/r2-domains.json" >/dev/null; then
-                    r2_owner_found=true
-                    echo "- R2 binding found for media.testagram.site on bucket: $bucket (hostname ownership conflict)." >> "$report"
-                  fi
-                else
-                  fail "Could not inspect custom-domain bindings for R2 bucket $bucket."
-                fi
-              done < <(jq -r '.result.buckets[]?.name // empty' "$tmp/buckets.json")
-              if [[ "$r2_owner_found" == true ]]; then
-                fail "R2 still owns or advertises a custom-domain binding for media.testagram.site; do not detach it without an explicit reviewed handoff."
-              else
-                echo "- R2: no bucket in the complete first-page inventory advertises media.testagram.site as a custom domain; bucket data was not touched." >> "$report"
-              fi
+          # Enumerate every R2 bucket using Cloudflare's cursor pagination.
+          # Never infer a clean ownership state from only the first page.
+          bucket_names="$tmp/r2-bucket-names.txt"
+          : > "$bucket_names"
+          cursor=""
+          r2_inventory_ok=true
+          for page in $(seq 1 100); do
+            args=(--get --data-urlencode "per_page=1000")
+            [[ -z "$cursor" ]] || args+=(--data-urlencode "cursor=$cursor")
+            bucket_status="$(curl --silent --show-error --connect-timeout 8 --max-time 35 \
+              -o "$tmp/buckets.json" -w '%{http_code}' \
+              -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+              -H 'Accept: application/json' "${args[@]}" \
+              "$CF_API/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets" || true)"
+            if [[ "$bucket_status" != "200" ]] || ! jq -e '.success == true and (.result.buckets | type=="array")' "$tmp/buckets.json" >/dev/null 2>&1; then
+              fail "Cloudflare R2 bucket inventory failed on page $page."
+              r2_inventory_ok=false
+              break
             fi
-          else
-            fail "Cloudflare R2 bucket inventory unavailable; R2 ownership preservation cannot be verified."
+            jq -r '.result.buckets[]?.name // empty' "$tmp/buckets.json" >> "$bucket_names"
+            next_cursor="$(jq -r '.result_info.cursor // ""' "$tmp/buckets.json")"
+            if [[ -z "$next_cursor" ]]; then
+              break
+            fi
+            if [[ "$next_cursor" == "$cursor" || "$page" == "100" ]]; then
+              fail "Cloudflare R2 cursor pagination did not advance or exceeded 100 pages; ownership cannot be proven."
+              r2_inventory_ok=false
+              break
+            fi
+            cursor="$next_cursor"
+          done
+          if [[ "$r2_inventory_ok" == true ]]; then
+            r2_owner_found=false
+            while IFS= read -r bucket; do
+              [[ -n "$bucket" ]] || continue
+              if cf_get "/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets/$bucket/domains/custom" "$tmp/r2-domains.json"; then
+                if jq -e '.domains[]? | select(.domain=="media.testagram.site")' "$tmp/r2-domains.json" >/dev/null; then
+                  r2_owner_found=true
+                  echo "- R2 binding found for media.testagram.site on bucket: $bucket (hostname ownership conflict)." >> "$report"
+                fi
+              else
+                fail "Could not inspect custom-domain bindings for R2 bucket $bucket."
+              fi
+            done < "$bucket_names"
+            if [[ "$r2_owner_found" == true ]]; then
+              fail "R2 still owns or advertises a custom-domain binding for media.testagram.site; do not detach it without an explicit reviewed handoff."
+            else
+              echo "- R2: all enumerated buckets inspected; none advertises media.testagram.site as a custom domain. Bucket data was not touched." >> "$report"
+            fi
           fi
 
           # Resolve the intended machine by its configured name using GET-only API calls.
