@@ -108,6 +108,8 @@ jobs:
       INSTABOX_API_KEY: ${{ secrets.INSTABOX_API_KEY }}
       INSTABOX_MACHINE_NAME: ${{ vars.INSTABOX_MACHINE_NAME || 'testagramdb' }}
     steps:
+      - name: Check out the shared InstaBox exec transport
+        uses: actions/checkout@v4
       - name: Validate InstaBox diagnostic access
         id: machine
         shell: bash
