@@ -1305,10 +1305,10 @@ expect_http_status() {
   local container="$1" expected="$2" description="$3" command="$4" output
   output="$(sudo docker exec "$container" sh -ec "$command" 2>&1 || true)"
   if ! grep -Eq "HTTP/1\\.[01] $expected([[:space:]]|$)|HTTP/2 $expected([[:space:]]|$)" <<< "$output"; then
-    echo "::error::Federation auth smoke failed for $description; expected HTTP $expected (response redacted)."
+    echo "::error::service auth smoke failed for $description; expected HTTP $expected (response redacted)."
     return 1
   fi
-  echo "Verified Federation authentication: $description returned HTTP $expected."
+  echo "Verified service authentication: $description returned HTTP $expected."
 }
 # Verify the real Backend -> Data Centre platform API path with the
 # synchronized runtime credential. The accepted event is a non-sensitive
