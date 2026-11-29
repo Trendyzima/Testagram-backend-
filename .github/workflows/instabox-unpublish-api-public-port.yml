@@ -60,9 +60,15 @@ jobs:
             exit 1
           }
 
+          legacy_url="https://8080-agq4me2xgrgx5ge52ts437tqea.instabox.tech"
           curl --silent --show-error --fail --connect-timeout 10 --max-time 30 "${auth[@]}" "$API/v1/machines/$INSTABOX_MACHINE_ID/ports" -o "$ports"
           if ! jq -e '.ports | any(.port == 8080)' "$ports" >/dev/null; then
-            echo "Legacy direct API port 8080 is already unpublished; no change needed." >> "$GITHUB_STEP_SUMMARY"
+            public_status="$(curl --silent --show-error --connect-timeout 3 --max-time 8 -o "$result" -w '%{http_code}' "$legacy_url/healthz" || true)"
+            if [[ "$public_status" == "200" ]] && grep -q '"service":"testagram-api"' "$result"; then
+              echo "::error::Provider inventory omits port 8080, but the retired public URL still serves Backend API."
+              exit 1
+            fi
+            echo "Legacy direct API port 8080 is absent from provider inventory and no longer serves Backend publicly." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 
@@ -109,7 +115,6 @@ jobs:
             echo "::error::Port 8080 still appears in the published-port list after unpublish."
             exit 1
           fi
-          legacy_url="https://8080-agq4me2xgrgx5ge52ts437tqea.instabox.tech"
           retired=false
           for attempt in $(seq 1 15); do
             public_status="$(curl --silent --show-error --connect-timeout 3 --max-time 8 -o "$result" -w '%{http_code}' "$legacy_url/healthz" || true)"
