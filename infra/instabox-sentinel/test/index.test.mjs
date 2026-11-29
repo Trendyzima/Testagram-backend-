@@ -578,3 +578,15 @@ test("classifies failed check runs and deployment statuses for their owning orga
   assert.equal(deployment.organ, "CDN");
   assert.equal(deployment.severity, "P1");
 });
+
+
+test("Sentinel production deployment always verifies the InstaBox webhook after a main push", () => {
+  const workflow = readFileSync(
+    new URL("../../../.github/workflows/deploy-instabox-sentinel.yml", import.meta.url),
+    "utf8",
+  );
+  assert.match(workflow, /if: github\.event_name == 'push'\s*\n\s*working-directory: infra\/instabox-sentinel/);
+  assert.doesNotMatch(workflow, /startsWith\(github\.event\.head_commit\.message,\s*'ops\(sentinel\)'\)/);
+  assert.match(workflow, /Register or rotate the Testagram InstaBox webhook and verify delivery/);
+  assert.match(workflow, /received a successful 2xx response/);
+});
