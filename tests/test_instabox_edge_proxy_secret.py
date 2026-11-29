@@ -89,6 +89,32 @@ class EdgeProxySharedSecretTests(unittest.TestCase):
         self.assertIn('write_dc_env_value B2_S3_IDENTITY_EVIDENCE_PRIVATE_BUCKET ""', self.script)
         self.assertIn('write_dc_env_value IDENTITY_EVIDENCE_DATA_CENTRE_INTERNAL_TOKEN ""', self.script)
 
+    def test_public_api_uses_protected_caddy_8443_and_never_publishes_direct_8080(self):
+        self.assertNotIn('"port":8080', self.workflow)
+        self.assertIn('"port":8443,"name":"testagram-apex-edge","protocol":"http","access":"public"', self.workflow)
+        self.assertIn('API_ORIGIN="${{ steps.publish_apex.outputs.apex_url }}"', self.workflow)
+        self.assertIn('URL="${{ steps.publish_apex.outputs.apex_url }}"', self.workflow)
+        self.assertIn('-H "X-Forwarded-Host: api.testagram.site" "$API_ORIGIN/healthz"', self.workflow)
+        preflight = self.workflow.index("      - name: Refuse legacy direct API public port 8080")
+        port_agent = self.workflow.index("      - name: Ensure InstaBox public-port agent is installed")
+        publish_cdn = self.workflow.index("      - name: Publish Go CDN media endpoint over HTTPS")
+        self.assertLess(preflight, port_agent)
+        self.assertLess(port_agent, publish_cdn)
+        self.assertIn("Legacy direct API port 8080 is still publicly published", self.workflow)
+
+    def test_legacy_api_public_port_unpublish_is_exact_and_explicitly_approved(self):
+        unpublish = (ROOT / ".github" / "workflows" / "instabox-unpublish-api-public-port.yml").read_text(encoding="utf-8")
+        self.assertIn("default: true", unpublish)
+        self.assertIn("confirm_no_external_api_clients", unpublish)
+        self.assertIn("confirm_unpublish_port_8080", unpublish)
+        self.assertIn("default: false", unpublish)
+        self.assertIn('.port == 8080 and', unpublish)
+        self.assertIn('.name == "testagram-api"', unpublish)
+        self.assertIn('.access == "public"', unpublish)
+        self.assertIn('https://8080-agq4me2xgrgx5ge52ts437tqea.instabox.tech', unpublish)
+        self.assertIn('"$API/v1/machines/$INSTABOX_MACHINE_ID/ports/8080"', unpublish)
+        self.assertIn("Port 8080 still appears in the published-port list after unpublish", unpublish)
+
     def test_compose_and_caddy_consume_the_persisted_name(self):
         compose = (ROOT / "deploy" / "self-hosted" / "docker-compose.yml").read_text(encoding="utf-8")
         caddy = (ROOT / "deploy" / "self-hosted" / "Caddyfile").read_text(encoding="utf-8")
