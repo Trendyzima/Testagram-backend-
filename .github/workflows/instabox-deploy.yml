@@ -770,33 +770,6 @@ jobs:
           fi
           jq -r '.stdout // empty' <<<"$result"
 
-      - name: Publish the Backend API over HTTPS
-        id: publish
-        shell: bash
-        run: |
-          set -euo pipefail
-          API="https://api.instabox.sh"
-          MACHINE_ID="${{ steps.machine.outputs.machine_id }}"
-          port_agent_status="$(curl -sS -o /dev/null -w '%{http_code}' -X POST \
-            -H "X-API-Key: $INSTABOX_API_KEY" "$API/v1/machines/$MACHINE_ID/port-agent")"
-          if [[ "$port_agent_status" != "204" ]]; then
-            echo "::error::Could not install InstaBox public-port agent (HTTP $port_agent_status)."
-            exit 1
-          fi
-          body='{"port":8080,"name":"testagram-api","protocol":"http","access":"public"}'
-          published="$(curl --retry 3 --retry-all-errors --retry-delay 2 -fsS -X POST \
-            -H "X-API-Key: $INSTABOX_API_KEY" \
-            -H "Content-Type: application/json" -d "$body" \
-            "$API/v1/machines/$MACHINE_ID/ports")"
-          url="$(jq -r '.url // empty' <<<"$published")"
-          if [[ -z "$url" ]]; then
-            echo "::error::InstaBox did not return a public HTTPS URL for port 8080."
-            jq -c '.error // .' <<<"$published"
-            exit 1
-          fi
-          echo "api_url=$url" >> "$GITHUB_OUTPUT"
-          echo "Testagram API URL: $url"
-
       - name: Publish Go CDN media endpoint over HTTPS
         id: publish_cdn
         shell: bash
@@ -818,13 +791,25 @@ jobs:
           echo "cdn_url=$url" >> "$GITHUB_OUTPUT"
           echo "Go CDN URL: $url"
 
-      - name: Publish the apex federation edge over HTTPS
+      - name: Publish the protected API and apex Caddy origin over HTTPS
         id: publish_apex
         shell: bash
         run: |
           set -euo pipefail
           API="https://api.instabox.sh"
           MACHINE_ID="${{ steps.machine.outputs.machine_id }}"
+          port_agent_status="$(curl -sS -o /dev/null -w '%{http_code}' -X POST \
+            -H "X-API-Key: $INSTABOX_API_KEY" "$API/v1/machines/$MACHINE_ID/port-agent")"
+          if [[ "$port_agent_status" != "204" ]]; then
+            echo "::error::Could not install InstaBox public-port agent (HTTP $port_agent_status)."
+            exit 1
+          fi
+          ports="$(curl --retry 2 --retry-all-errors -fsS -H "X-API-Key: $INSTABOX_API_KEY" "$API/v1/machines/$MACHINE_ID/ports")"
+          if jq -e '.ports | any(.port == 8080)' <<<"$ports" >/dev/null; then
+            echo "::error::Legacy direct API port 8080 is still publicly published. Run the separately approved Unpublish Testagram API public port workflow before deployment."
+            jq -c '.ports[]? | select(.port == 8080)' <<<"$ports"
+            exit 1
+          fi
           body='{"port":8443,"name":"testagram-apex-edge","protocol":"http","access":"public"}'
           published="$(curl --retry 3 --retry-all-errors --retry-delay 2 -fsS -X POST -H "X-API-Key: $INSTABOX_API_KEY" -H "Content-Type: application/json" -d "$body" "$API/v1/machines/$MACHINE_ID/ports")"
           url="$(jq -r '.url // empty' <<<"$published")"
@@ -836,7 +821,8 @@ jobs:
           webfinger_status="$(curl -sS --connect-timeout 5 --max-time 20 -o /tmp/apex-webfinger.json -w '%{http_code}' "$url/.well-known/webfinger?resource=acct:nonexistent-probe@invalid.testagram.site" || true)"
           case "$webfinger_status" in 503) ;; *) echo "::error::Apex WebFinger must remain closed pending G3 (expected HTTP 503, got $webfinger_status)."; cat /tmp/apex-webfinger.json 2>/dev/null || true; exit 1 ;; esac
           echo "apex_url=$url" >> "$GITHUB_OUTPUT"
-          echo "Apex Caddy ingress passed health, www redirect and G3-closed WebFinger gate: $url"
+          echo "api_url=$url" >> "$GITHUB_OUTPUT"
+          echo "Protected Caddy API/apex origin passed health, www redirect and G3-closed WebFinger gate: $url"
 
       - name: Configure public CDN URL and restart Backend and Go CDN
         shell: bash
@@ -844,9 +830,9 @@ jobs:
           set -euo pipefail
           API="https://api.instabox.sh"
           MACHINE_ID="${{ steps.machine.outputs.machine_id }}"
-          API_ORIGIN="${{ steps.publish.outputs.api_url }}"
+          API_ORIGIN="${{ steps.publish_apex.outputs.apex_url }}"
           CDN_URL="${{ steps.publish_cdn.outputs.cdn_url }}"
-          cmd='set -euo pipefail; API_ORIGIN="${API_ORIGIN%/}"; CDN_ORIGIN="${CDN_URL%/}"; curl -fsS "$API_ORIGIN/healthz" | grep -q testagram-api; curl -fsS "$CDN_ORIGIN/healthz" | grep -q testagram-cdn; ROOT=/data/home/testagram; BASE_ENV="$ROOT/repos/backend/deploy/self-hosted/.env"; upsert_env(){ key="$1"; value="$2"; if grep -q "^${key}=" "$BASE_ENV"; then sed -i "s|^${key}=.*|${key}=${value}|" "$BASE_ENV"; else printf "%s=%s\n" "$key" "$value" >> "$BASE_ENV"; fi; }; PUBLIC_CDN_URL="https://media.testagram.site"; upsert_env MINIO_PUBLIC_ENDPOINT "http://object-storage:9000"; upsert_env CDN_MEDIA_BASE_URL "$PUBLIC_CDN_URL"; upsert_env MEDIA_PUBLIC_BASE_URL "$PUBLIC_CDN_URL/v1"; sudo docker compose --env-file "$BASE_ENV" -f "$ROOT/repos/backend/deploy/self-hosted/docker-compose.yml" up -d --force-recreate media-cache api; for attempt in $(seq 1 36); do if sudo docker compose --env-file "$BASE_ENV" -f "$ROOT/repos/backend/deploy/self-hosted/docker-compose.yml" exec -T media-cache /app/healthcheck && sudo docker compose --env-file "$BASE_ENV" -f "$ROOT/repos/backend/deploy/self-hosted/docker-compose.yml" exec -T api wget -q -O /dev/null http://127.0.0.1:8082/readyz; then break; fi; sleep 5; done; cdn_container="$(sudo docker compose --env-file "$BASE_ENV" -f "$ROOT/repos/backend/deploy/self-hosted/docker-compose.yml" ps -q media-cache)"; api_container="$(sudo docker compose --env-file "$BASE_ENV" -f "$ROOT/repos/backend/deploy/self-hosted/docker-compose.yml" ps -q api)"; check_env(){ container="$1"; key="$2"; expected="$3"; if ! sudo docker inspect --format "{{range .Config.Env}}{{println .}}{{end}}" "$container" | grep -Fqx -- "$key=$expected"; then echo "Runtime env mismatch: $key" >&2; exit 1; fi; }; expected_purge="$(sed -n "s/^CDN_PURGE_TOKEN=//p" "$BASE_ENV" | tail -n 1)"; check_env "$cdn_container" PUBLIC_BASE_URL "$PUBLIC_CDN_URL"; check_env "$cdn_container" PURGE_TOKEN "$expected_purge"; check_env "$api_container" CDN_MEDIA_BASE_URL "$PUBLIC_CDN_URL"; check_env "$api_container" MEDIA_PUBLIC_BASE_URL "$PUBLIC_CDN_URL/v1"; check_env "$api_container" CDN_PURGE_URL "http://media-cache:8081/api/cache/purge"; check_env "$api_container" CDN_PURGE_TOKEN "$expected_purge"; sudo docker compose --env-file "$BASE_ENV" -f "$ROOT/repos/backend/deploy/self-hosted/docker-compose.yml" exec -T media-cache /app/healthcheck; sudo docker compose --env-file "$BASE_ENV" -f "$ROOT/repos/backend/deploy/self-hosted/docker-compose.yml" exec -T api wget -q -O /dev/null http://127.0.0.1:8082/readyz'
+          cmd='set -euo pipefail; API_ORIGIN="${API_ORIGIN%/}"; CDN_ORIGIN="${CDN_URL%/}"; curl -fsS -H "X-Forwarded-Host: api.testagram.site" "$API_ORIGIN/healthz" | grep -q testagram-api; curl -fsS "$CDN_ORIGIN/healthz" | grep -q testagram-cdn; ROOT=/data/home/testagram; BASE_ENV="$ROOT/repos/backend/deploy/self-hosted/.env"; upsert_env(){ key="$1"; value="$2"; if grep -q "^${key}=" "$BASE_ENV"; then sed -i "s|^${key}=.*|${key}=${value}|" "$BASE_ENV"; else printf "%s=%s\n" "$key" "$value" >> "$BASE_ENV"; fi; }; PUBLIC_CDN_URL="https://media.testagram.site"; upsert_env MINIO_PUBLIC_ENDPOINT "http://object-storage:9000"; upsert_env CDN_MEDIA_BASE_URL "$PUBLIC_CDN_URL"; upsert_env MEDIA_PUBLIC_BASE_URL "$PUBLIC_CDN_URL/v1"; sudo docker compose --env-file "$BASE_ENV" -f "$ROOT/repos/backend/deploy/self-hosted/docker-compose.yml" up -d --force-recreate media-cache api; for attempt in $(seq 1 36); do if sudo docker compose --env-file "$BASE_ENV" -f "$ROOT/repos/backend/deploy/self-hosted/docker-compose.yml" exec -T media-cache /app/healthcheck && sudo docker compose --env-file "$BASE_ENV" -f "$ROOT/repos/backend/deploy/self-hosted/docker-compose.yml" exec -T api wget -q -O /dev/null http://127.0.0.1:8082/readyz; then break; fi; sleep 5; done; cdn_container="$(sudo docker compose --env-file "$BASE_ENV" -f "$ROOT/repos/backend/deploy/self-hosted/docker-compose.yml" ps -q media-cache)"; api_container="$(sudo docker compose --env-file "$BASE_ENV" -f "$ROOT/repos/backend/deploy/self-hosted/docker-compose.yml" ps -q api)"; check_env(){ container="$1"; key="$2"; expected="$3"; if ! sudo docker inspect --format "{{range .Config.Env}}{{println .}}{{end}}" "$container" | grep -Fqx -- "$key=$expected"; then echo "Runtime env mismatch: $key" >&2; exit 1; fi; }; expected_purge="$(sed -n "s/^CDN_PURGE_TOKEN=//p" "$BASE_ENV" | tail -n 1)"; check_env "$cdn_container" PUBLIC_BASE_URL "$PUBLIC_CDN_URL"; check_env "$cdn_container" PURGE_TOKEN "$expected_purge"; check_env "$api_container" CDN_MEDIA_BASE_URL "$PUBLIC_CDN_URL"; check_env "$api_container" MEDIA_PUBLIC_BASE_URL "$PUBLIC_CDN_URL/v1"; check_env "$api_container" CDN_PURGE_URL "http://media-cache:8081/api/cache/purge"; check_env "$api_container" CDN_PURGE_TOKEN "$expected_purge"; sudo docker compose --env-file "$BASE_ENV" -f "$ROOT/repos/backend/deploy/self-hosted/docker-compose.yml" exec -T media-cache /app/healthcheck; sudo docker compose --env-file "$BASE_ENV" -f "$ROOT/repos/backend/deploy/self-hosted/docker-compose.yml" exec -T api wget -q -O /dev/null http://127.0.0.1:8082/readyz'
           payload="$(jq -nc --arg cmd "$cmd" --arg api "$API_ORIGIN" --arg cdn "$CDN_URL" '{cmd:$cmd,envs:{API_ORIGIN:$api,CDN_URL:$cdn},timeoutSeconds:240}')"
           result="$(curl -fsS -X POST -H "X-API-Key: $INSTABOX_API_KEY" \
             -H "Content-Type: application/json" -d "$payload" \
@@ -863,7 +849,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          URL="${{ steps.publish.outputs.api_url }}"
+          URL="${{ steps.publish_apex.outputs.apex_url }}"
           CDN_URL="${{ steps.publish_cdn.outputs.cdn_url }}"
           for attempt in $(seq 1 30); do
             api_status="$(curl -sS --connect-timeout 5 --max-time 10 -D /tmp/api-health.headers -o /tmp/api-health.json -w '%{http_code}' "$URL/healthz" || true)"
@@ -920,7 +906,7 @@ jobs:
           echo "### Testagram deployment" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "- Machine: ${{ steps.machine.outputs.machine_id || 'not resolved' }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "- API URL: ${{ steps.publish.outputs.api_url || 'not published' }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- API URL (protected Caddy 8443): ${{ steps.publish_apex.outputs.apex_url || 'not published' }}" >> "$GITHUB_STEP_SUMMARY"
           echo "- Go CDN URL: ${{ steps.publish_cdn.outputs.cdn_url || 'not published' }}" >> "$GITHUB_STEP_SUMMARY"
           echo "- Apex federation edge URL: ${{ steps.publish_apex.outputs.apex_url || 'not published' }}" >> "$GITHUB_STEP_SUMMARY"
           echo "- Apex edge: port 8443; ActivityPub/WebFinger return 503 until G3 acceptance; canonical www redirect" >> "$GITHUB_STEP_SUMMARY"
