@@ -854,6 +854,22 @@ write_dc_env_value TESTAGRAM_VIDEO_WORKER_IMAGE "$TESTAGRAM_VIDEO_WORKER_IMAGE"
 read_dc_env_value() {
   sed -n "s/^$1=//p" "$DC_ENV" | tail -n 1
 }
+
+# The Backend and Data Centre platform services authenticate with the same
+# private token. Preserve an existing token across deploys; generate it only
+# when the protected Data Centre environment does not yet contain one.
+PLATFORM_INTERNAL_TOKEN="$(read_dc_env_value PLATFORM_INTERNAL_TOKEN)"
+if [[ -z "$PLATFORM_INTERNAL_TOKEN" ]]; then
+  PLATFORM_INTERNAL_TOKEN="$(openssl rand -hex 32)"
+  write_dc_env_value PLATFORM_INTERNAL_TOKEN "$PLATFORM_INTERNAL_TOKEN"
+fi
+if [[ ${#PLATFORM_INTERNAL_TOKEN} -lt 32 || "$PLATFORM_INTERNAL_TOKEN" =~ [[:space:]] ]]; then
+  echo "::error::The Data Centre platform token must contain at least 32 non-whitespace characters."
+  exit 1
+fi
+write_env_value PLATFORM_API_URL "http://platform:8095"
+write_env_value PLATFORM_INTERNAL_TOKEN "$PLATFORM_INTERNAL_TOKEN"
+unset PLATFORM_INTERNAL_TOKEN
 write_dc_env_value VPS_MINIO_ENDPOINT "http://object-storage:9000"
 write_dc_env_value VPS_MINIO_REGION "us-east-1"
 write_dc_env_value VPS_MINIO_METADATA_BUCKET "$MINIO_METADATA_BUCKET"
