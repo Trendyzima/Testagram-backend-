@@ -795,7 +795,7 @@ func TestResendVerificationDoesNotClaimEmailQueuedWhenMailKeyIsUnavailable(t *te
 
 func TestResendVerificationKeepsUnknownAddressResponseGeneric(t *testing.T) {
 	db := nativeRecoveryTestDatabase(t)
-	t.Setenv("TESTAGRAM_MAIL_ENCRYPTION_KEY", strings.Repeat("6a", 32))
+	configureMailWorkerTest(t)
 	svc := &service{db: db}
 	req := httptest.NewRequest(http.MethodPost, "/api/auth/resend-verification",
 		strings.NewReader(`{"email":"unknown-resend@example.test"}`))
