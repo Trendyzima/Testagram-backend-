@@ -47,11 +47,12 @@ Wrangler is executed inside the official Node 22 Bookworm-slim Docker image on I
 4. The Cloudflare deployment script verifies Email Routing is enabled,
    `support_subaddress=true`, all bounce-subdomain MX targets belong to
    Cloudflare, and no existing routing rule would be taken over.
-5. On first install, it bootstraps the Worker on the account's existing
-   `workers.dev` subdomain without an email address, installs the
-   HKDF-derived HMAC key from the existing mail encryption key, then deploys `wrangler-probe.toml` with the
-   email address rule. On later deployments, the probe config preserves the
-   existing rule while enabling the temporary HTTP health endpoint.
+5. On first install, it bootstraps the Worker and applies the `BounceDelivery`
+   SQLite Durable Object migration (`v1`) before registering the email route.
+   It installs the HKDF-derived HMAC key from the existing mail encryption key,
+   then deploys `wrangler-probe.toml` with the email address rule. On later
+   deployments, the probe config preserves the existing rule while enabling
+   the temporary HTTP health endpoint.
 6. A signed health request invokes the actual Cloudflare Worker runtime. The
    Worker calls the public Testagram API and requires the native endpoint
    marker plus the expected unsigned-request HTTP 401. The Worker returns
@@ -127,7 +128,9 @@ full path.
 - [ ] DMARC policy is preserved and recipient results show SPF/DKIM/DMARC pass.
 - [ ] Worker-to-API health probe passes and temporary `workers.dev` URL is off.
 - [ ] Cloudflare email rule receives a generated plus-address.
-- [ ] Worker/API outage behavior is tested; no bounce is silently lost.
+- [ ] Durable Object persists the original DSN before the Email Worker acknowledges it.
+- [ ] A forced API 503 / InstaBox cold start retries through alarms and accepts the DSN once.
+- [ ] Duplicate DSN replay is idempotent; exhausted delivery remains inspectable as a dead-letter record.
 - [ ] Real Gmail and Outlook messages reach the intended inboxes.
 - [ ] A real hard-bounce DSN suppresses once; replay creates no duplicate event.
 
