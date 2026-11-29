@@ -31,10 +31,20 @@
       header_up X-Real-IP {client_ip}
     }
   }
-  handle {
+  # Direct origin access on the ordinary HTTPS listener must not bypass
+  # the Cloudflare API edge. Keep liveness public, but require the same
+  # high-entropy edge token for every other API request.
+  @api_edge header X-Testagram-Edge-Token {$EDGE_PROXY_SHARED_TOKEN}
+  handle @api_edge {
     reverse_proxy api:8080 {
-      header_up X-Real-IP {client_ip}
+      header_up Host api.testagram.site
+      header_up X-Forwarded-Host api.testagram.site
+      header_up X-Forwarded-Proto https
+      header_up -X-Testagram-Edge-Token
     }
+  }
+  handle {
+    respond 404
   }
 }
 # The apex is the canonical Fediverse identity domain. The web frontend
