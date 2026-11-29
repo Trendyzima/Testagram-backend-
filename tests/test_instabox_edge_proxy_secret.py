@@ -114,6 +114,8 @@ class EdgeProxySharedSecretTests(unittest.TestCase):
         self.assertIn('https://8080-agq4me2xgrgx5ge52ts437tqea.instabox.tech', unpublish)
         self.assertIn('"$API/v1/machines/$INSTABOX_MACHINE_ID/ports/8080"', unpublish)
         self.assertIn("Port 8080 still appears in the published-port list after unpublish", unpublish)
+        self.assertIn("The retired 8080 public URL still serves the Backend API", unpublish)
+        self.assertIn("https://8080-agq4me2xgrgx5ge52ts437tqea.instabox.tech/healthz", unpublish)
 
     def test_compose_and_caddy_consume_the_persisted_name(self):
         compose = (ROOT / "deploy" / "self-hosted" / "docker-compose.yml").read_text(encoding="utf-8")
