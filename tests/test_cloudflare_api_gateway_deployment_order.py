@@ -102,7 +102,11 @@ class CloudflareApiGatewayDeploymentOrderTests(unittest.TestCase):
 
     def test_caddy_api_ingress_uses_the_shared_token_not_proxy_rewritten_host_metadata(self):
         self.assertIn("@api_edge header X-Testagram-Edge-Token {$EDGE_PROXY_SHARED_TOKEN}", CADDYFILE)
-        self.assertNotIn("header X-Forwarded-Host api.testagram.site", CADDYFILE)
+        self.assertEqual(CADDYFILE.count("header X-Forwarded-Host api.testagram.site"), 1)
+        probe_matcher = CADDYFILE.split("@api_probe {", 1)[1].split("}", 1)[0]
+        self.assertIn("path /healthz /internal/edge/recovery-ready /internal/tv/catalog", probe_matcher)
+        self.assertIn("header X-Forwarded-Host api.testagram.site", probe_matcher)
+        self.assertNotIn("@api_edge header X-Forwarded-Host", CADDYFILE)
         self.assertIn("reverse_proxy api:8080", CADDYFILE)
         self.assertIn("header_up -X-Testagram-Edge-Token", CADDYFILE)
         self.assertIn('verify_container_env "$BASE_ENV" "$BASE_COMPOSE" caddy EDGE_PROXY_SHARED_TOKEN "$EDGE_PROXY_SHARED_TOKEN"', DEPLOYMENT)
