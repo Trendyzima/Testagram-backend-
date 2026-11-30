@@ -26,7 +26,9 @@ func callTransportConfiguration(subject string, now time.Time) (string, []map[st
 	turnURLs := make([]string, 0, len(turnRaw))
 	for _, raw := range turnRaw {
 		value := strings.TrimSpace(raw)
-		if value == "" { continue }
+		if value == "" {
+			continue
+		}
 		separator := strings.IndexByte(value, ':')
 		if separator < 0 {
 			return "", nil, errors.New("TURN_URLS contains an invalid TURN endpoint")
@@ -42,7 +44,9 @@ func callTransportConfiguration(subject string, now time.Time) (string, []map[st
 		return "", nil, errors.New("at least one TURN endpoint is required")
 	}
 	username, credential, err := realtime.TURNRESTCredentials(subject, turnSecret, now, 10*time.Minute)
-	if err != nil { return "", nil, err }
+	if err != nil {
+		return "", nil, err
+	}
 
 	iceServers := make([]map[string]any, 0, 2)
 	stunURLs := make([]string, 0)
@@ -59,7 +63,9 @@ func callTransportConfiguration(subject string, now time.Time) (string, []map[st
 		}
 		stunURLs = append(stunURLs, "stun:"+strings.TrimPrefix(value[separator+1:], "//"))
 	}
-	if len(stunURLs) > 0 { iceServers = append(iceServers, map[string]any{"urls": stunURLs}) }
+	if len(stunURLs) > 0 {
+		iceServers = append(iceServers, map[string]any{"urls": stunURLs})
+	}
 	iceServers = append(iceServers, map[string]any{
 		"urls": turnURLs, "username": username, "credential": credential, "credentialType": "password",
 	})
@@ -69,18 +75,20 @@ func callTransportConfiguration(subject string, now time.Time) (string, []map[st
 func (s *service) callMediaResponse(userID, callID string) (map[string]any, error) {
 	secret := strings.TrimSpace(os.Getenv("REALTIME_TICKET_SECRET"))
 	websocketBase, iceServers, err := callTransportConfiguration(userID, time.Now())
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	ticket, err := realtime.IssueScoped(secret, userID, callID, "media:signal", time.Now(), 2*time.Minute)
 	if err != nil { return nil, err }
 	return map[string]any{
-		"call_id": callID,
-		"ticket": ticket,
-		"websocket_url": websocketBase + "/v1/realtime/rooms/" + callID,
-		"expires_in": 120,
-		"ice_servers": iceServers,
-		"provider": "testagram-p2p",
+		"call_id":          callID,
+		"ticket":           ticket,
+		"websocket_url":    websocketBase + "/v1/realtime/rooms/" + callID,
+		"expires_in":       120,
+		"ice_servers":      iceServers,
+		"provider":         "testagram-p2p",
 		"media_encryption": "dtls-srtp_transport_encryption_only",
-		"e2ee_enabled": false,
+		"e2ee_enabled":     false,
 	}, nil
 }
 
