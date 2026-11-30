@@ -301,8 +301,13 @@ jobs:
             docker compose exec -T postgres psql -U testagram -d testagram -v ON_ERROR_STOP=1 -Atc "SELECT 1" | grep -qx 1
             sleep 2
           done
-          result=$(docker compose exec -T postgres psql -U testagram -d testagram -v ON_ERROR_STOP=1 -Atc "select to_regclass('public.vps_nodes') is not null and to_regclass('public.vps_workloads') is not null and to_regclass('testagram_hosting.domains') is not null and to_regclass('testagram_hosting.recovery_drills') is not null and to_regclass('testagram_hosting.audit_events') is not null and to_regclass('testagram_local.wallets') is not null and to_regclass('testagram_local.wallet_transfers') is not null and to_regclass('testagram_local.wallet_ledger_entries') is not null and to_regclass('testagram_local.wallet_topups') is not null and exists (select 1 from pg_constraint where conname='wallet_transactions_transfer_or_topup_check') and exists (select 1 from pg_constraint where conname='wallet_ledger_transfer_or_topup_check')")
-          test "$result" = "t"
+          result=$(docker compose exec -T postgres psql -U testagram -d testagram -v ON_ERROR_STOP=1 -Atc "select to_regclass('public.vps_nodes') is not null and to_regclass('public.vps_workloads') is not null and to_regclass('testagram_hosting.domains') is not null and to_regclass('testagram_hosting.recovery_drills') is not null and to_regclass('testagram_hosting.audit_events') is not null and to_regclass('testagram_local.wallets') is not null and to_regclass('testagram_local.wallet_transfers') is not null and to_regclass('testagram_local.wallet_ledger_entries') is not null and to_regclass('testagram_local.wallet_transactions') is not null and to_regclass('testagram_local.wallet_topups') is not null and exists (select 1 from pg_constraint where conname='wallet_transactions_transfer_or_topup_check') and exists (select 1 from pg_constraint where conname='wallet_ledger_transfer_or_topup_check')")
+          if [ "$result" != "t" ]; then
+            docker compose exec -T postgres psql -U testagram -d testagram -c "SELECT to_regclass('testagram_local.wallets'),to_regclass('testagram_local.wallet_transfers'),to_regclass('testagram_local.wallet_ledger_entries'),to_regclass('testagram_local.wallet_transactions'),to_regclass('testagram_local.wallet_topups')"
+            docker compose exec -T postgres psql -U testagram -d testagram -c "SELECT conname FROM pg_constraint WHERE conname LIKE 'wallet_%transfer_or_topup_check' ORDER BY conname"
+            docker compose logs postgres
+            exit 1
+          fi
           COMPOSE_FILE="$PWD/docker-compose.yml" ENV_FILE="$PWD/.env" bash ../../scripts/check-social-search-schema.sh
           docker compose down -v
       - name: Ensure no live secrets were added to the example
