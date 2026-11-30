@@ -143,8 +143,8 @@ func (s *service) videoMediaAssetRevoke(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var in struct {
-		OwnerID string `json:"owner_id"`
-		Keys []string `json:"keys"`
+		OwnerID string   `json:"owner_id"`
+		Keys    []string `json:"keys"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxVideoMediaBridgeBody)
 	decoder := json.NewDecoder(r.Body)
@@ -173,7 +173,7 @@ func (s *service) videoMediaAssetRevoke(w http.ResponseWriter, r *http.Request) 
 			http.Error(w, "video media ledger revoke failed", http.StatusServiceUnavailable)
 			return
 		}
-		purgeKeys = append(purgeKeys,key)
+		purgeKeys = append(purgeKeys, key)
 	}
 	rowsErr := rows.Err()
 	rows.Close()
