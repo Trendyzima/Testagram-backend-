@@ -136,6 +136,22 @@ jobs:
           # wrangler.toml intentionally has no public route. Deploy the private
           # Worker script first, then install its secret before exposing traffic.
           npx --yes wrangler@4 deploy --config infra/cloudflare-api-gateway/wrangler.toml
+
+          # A local wrangler.toml declaration is not deployment proof. Verify
+          # Cloudflare's deployed Worker settings before exposing the API route.
+          curl --silent --show-error --fail --connect-timeout 10 --max-time 30 "${auth[@]}" \
+            "$API/accounts/$ACCOUNT_ID/workers/scripts/testagram-api-edge/settings" \
+            -o "$RUNNER_TEMP/api-edge-settings.json"
+          jq -e '.success == true and (.result.bindings | any(
+            .type == "service" and
+            .name == "CANONICAL_RECOVERY_EDGE" and
+            .service == "testagram-cdn"
+          ))' "$RUNNER_TEMP/api-edge-settings.json" >/dev/null || {
+            echo "::error::Deployed API Worker is missing the canonical testagram-cdn service binding; refusing to expose api.testagram.site."
+            exit 1
+          }
+          echo "Deployed API Worker service binding verified: CANONICAL_RECOVERY_EDGE -> testagram-cdn." >> "$GITHUB_STEP_SUMMARY"
+
           printf '%s' "$EDGE_PROXY_SHARED_TOKEN" | npx --yes wrangler@4 secret put EDGE_PROXY_SHARED_TOKEN --config infra/cloudflare-api-gateway/wrangler.toml
           
           # Native direct-MX SMTP is authoritative. Cloudflare Email Sending
