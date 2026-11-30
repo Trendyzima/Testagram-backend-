@@ -257,6 +257,14 @@ func (s *service) revokeNativeSession(ctx context.Context, claims authClaims, al
 		if _, err := tx.Exec(ctx, "UPDATE testagram_auth.sessions SET revoked_at=COALESCE(revoked_at,now()),revoke_reason='logout_all' WHERE user_id=$1::uuid AND revoked_at IS NULL", claims.Subject); err != nil {
 			return err
 		}
+		// Logout-all is also a device-notification revocation boundary. Clear
+		// encrypted provider tokens in the same transaction as session revocation
+		// so a device cannot continue receiving pushes after all sessions end.
+		if _, err := tx.Exec(ctx, `UPDATE testagram_local.push_devices
+			SET enabled=FALSE,token_ciphertext='',token_nonce='',updated_at=now()
+			WHERE user_id=$1::uuid AND enabled=TRUE`, claims.Subject); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO testagram_auth.security_audit(actor_user_id,subject_user_id,event_type,outcome,ip_hash)
 			VALUES($1::uuid,$1::uuid,'auth.logout_all','success',$2)`, claims.Subject, authFingerprint(ip)); err != nil {
 			return err
