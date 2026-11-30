@@ -26,6 +26,7 @@ OPERATION_TIMEOUT = int(os.getenv("WATCHDOG_OPERATION_TIMEOUT_SECONDS", "300"))
 RECOVERY_HEALTH_TIMEOUT = int(os.getenv("WATCHDOG_RECOVERY_HEALTH_TIMEOUT_SECONDS", "300"))
 RESTART_COOLDOWN = int(os.getenv("WATCHDOG_RESTART_COOLDOWN_SECONDS", "900"))
 AUTO_RECOVERY_RAW = os.getenv("WATCHDOG_AUTO_RECOVERY_ENABLED", "false").lower()
+RESUME_SUSPENDED_RAW = os.getenv("WATCHDOG_RESUME_SUSPENDED_ENABLED", "false").lower()
 DRY_RUN = os.getenv("WATCHDOG_DRY_RUN", "false").lower() == "true"
 
 
@@ -311,8 +312,11 @@ def check_running_service(api: API, state: dict[str, Any]) -> str:
 def recover_suspended(api: API, state: dict[str, Any]) -> str:
     """Force-resume a paused InstaBox machine after explicit operator authorization."""
     now = int(time.time())
-    if AUTO_RECOVERY_RAW != "true" or DRY_RUN:
-        return "DRY RUN: suspended machine detected; would force provider resume"
+    # InstaBox idle suspension is an intentional cost-control behavior and
+    # must recover through native wake-on-request. A separate explicit switch
+    # is required before this watchdog may force-resume any suspended machine.
+    if AUTO_RECOVERY_RAW != "true" or RESUME_SUSPENDED_RAW != "true" or DRY_RUN:
+        return "suspended machine left to InstaBox native wake-on-request; explicit suspended-resume approval is disabled"
     last_action_at = state.get("last_action_at", 0)
     try:
         last_action_at = int(last_action_at)
@@ -378,6 +382,8 @@ def main() -> int:
         raise WatchdogError("Unsafe watchdog thresholds: require positive probe/operation/recovery timeouts and a non-negative restart cooldown")
     if AUTO_RECOVERY_RAW not in ("true", "false"):
         raise WatchdogError("WATCHDOG_AUTO_RECOVERY_ENABLED must be exactly true or false")
+    if RESUME_SUSPENDED_RAW not in ("true", "false"):
+        raise WatchdogError("WATCHDOG_RESUME_SUSPENDED_ENABLED must be exactly true or false")
     if not API_KEY:
         raise WatchdogError("INSTABOX_WATCHDOG_API_KEY is required for provider-state monitoring")
     if not MACHINE_ID and not MACHINE_NAME:
