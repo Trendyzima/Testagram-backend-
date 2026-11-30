@@ -52,6 +52,8 @@ jobs:
           INSTABOX_WATCHDOG_API_KEY: ${{ secrets.INSTABOX_WATCHDOG_API_KEY || secrets.INSTABOX_API_KEY }}
           # Free-plan idle pause is intentional. Never run scheduled public keepalive probes or auto-resume cycles.
           WATCHDOG_AUTO_RECOVERY_ENABLED: ${{ vars.WATCHDOG_AUTO_RECOVERY_ENABLED || 'false' }}
+          # Suspended/idle-paused machines use native wake-on-request unless separately authorized.
+          WATCHDOG_RESUME_SUSPENDED_ENABLED: ${{ vars.WATCHDOG_RESUME_SUSPENDED_ENABLED || 'false' }}
           INSTABOX_MACHINE_ID: ${{ secrets.INSTABOX_MACHINE_ID }}
           INSTABOX_MACHINE_NAME: ${{ vars.INSTABOX_MACHINE_NAME || 'testagramdb' }}
           TESTAGRAM_HEALTH_URL: ${{ vars.TESTAGRAM_HEALTH_URL || 'https://api.testagram.site/healthz' }}
@@ -94,6 +96,7 @@ jobs:
             echo "- Machine: configured through repository variable"
             echo "- Schedule: disabled; free-plan idle pause must not be defeated by scheduled traffic"
             echo "- Recovery: operator-dispatched only; automatic lifecycle recovery is opt-in and defaults off"
+            echo "- Suspended machines are left to native wake-on-request unless WATCHDOG_RESUME_SUSPENDED_ENABLED is separately enabled"
             echo "- Idle-paused machines should wake on real user requests through InstaBox native wake-on-use"
             echo "- No scheduled health pings, pause/resume cycling, or artificial activity"
             echo "- Recovery requires provider desiredState=running; intentional stopped/suspended states are never overridden" >> "$GITHUB_STEP_SUMMARY"
