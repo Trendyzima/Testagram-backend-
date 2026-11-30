@@ -107,7 +107,8 @@ func (s *service) nativeMonetizationCapability(w http.ResponseWriter, r *http.Re
 	switch name {
 	case "testagram.creator.subscription.plan.set":
 		price, valid := moneyAmount(in["monthly_price"])
-		if !valid || price == "0" {
+		priceMinor, priceMinorValid := parseKESMinorUnits(price)
+		if !valid || !priceMinorValid || priceMinor.Sign() <= 0 {
 			fail("INVALID_SUBSCRIPTION_PRICE", "monthly_price must be a positive KES amount", http.StatusBadRequest)
 			return true
 		}
@@ -489,14 +490,16 @@ func (s *service) nativeMonetizationCapability(w http.ResponseWriter, r *http.Re
 		bid, bidOK := moneyAmount(in["bid_amount"])
 		totalBudget, totalOK := moneyAmount(in["total_budget"])
 		dailyBudget, dailyOK := moneyAmount(in["daily_budget"])
+		bidMinor, bidMinorOK := parseKESMinorUnits(bid)
+		totalMinor, totalMinorOK := parseKESMinorUnits(totalBudget)
+		dailyMinor, dailyMinorOK := parseKESMinorUnits(dailyBudget)
 		if len(campaignName) < 3 || len(campaignName) > 100 || !validHTTPSCampaignURL(creativeURL) || !validHTTPSCampaignURL(destinationURL) ||
 			(placement != "feed" && placement != "video" && placement != "story" && placement != "search") ||
-			(bidType != "cpm" && bidType != "cpc") || !bidOK || !totalOK || !dailyOK || bid == "0" || totalBudget == "0" || dailyBudget == "0" {
+			(bidType != "cpm" && bidType != "cpc") || !bidOK || !totalOK || !dailyOK ||
+			!bidMinorOK || !totalMinorOK || !dailyMinorOK || bidMinor.Sign() <= 0 || totalMinor.Sign() <= 0 || dailyMinor.Sign() <= 0 {
 			fail("INVALID_AD_CAMPAIGN", "Campaign name, HTTPS creative/destination URLs, placement, bid and budget are required", http.StatusBadRequest)
 			return true
 		}
-		totalMinor, _ := parseKESMinorUnits(totalBudget)
-		dailyMinor, _ := parseKESMinorUnits(dailyBudget)
 		if dailyMinor.Cmp(totalMinor) > 0 {
 			fail("INVALID_AD_BUDGET", "daily_budget cannot exceed total_budget", http.StatusBadRequest)
 			return true
@@ -539,7 +542,10 @@ func (s *service) nativeMonetizationCapability(w http.ResponseWriter, r *http.Re
 			fail("AD_CAMPAIGN_NOT_DRAFT", "Only draft campaigns can be submitted for review", http.StatusConflict)
 			return true
 		}
-		_, _ = tx.Exec(ctx, "INSERT INTO testagram_local.wallets(user_id,currency) VALUES($1,'KES') ON CONFLICT(user_id) DO NOTHING", userID)
+		if _, err = tx.Exec(ctx, "INSERT INTO testagram_local.wallets(user_id,currency) VALUES($1,'KES') ON CONFLICT(user_id) DO NOTHING", userID); err != nil {
+			fail("AD_CAMPAIGN_WALLET_UNAVAILABLE", "Advertiser wallet could not be loaded", http.StatusServiceUnavailable)
+			return true
+		}
 		var balance, reserved, currency, walletStatus string
 		err = tx.QueryRow(ctx, "SELECT balance::text,reserved_balance::text,currency,status FROM testagram_local.wallets WHERE user_id=$1 FOR UPDATE", userID).Scan(&balance, &reserved, &currency, &walletStatus)
 		if err != nil {
@@ -598,7 +604,12 @@ func (s *service) nativeMonetizationCapability(w http.ResponseWriter, r *http.Re
 			fail("AD_CAMPAIGN_NOT_CANCELLABLE", "Only draft or pending-review campaigns can be cancelled through this endpoint", http.StatusConflict)
 			return true
 		}
-		if reservedBudget != "0" && reservedBudget != "0.00" {
+		reservedMinor, reservedOK := parseKESMinorUnits(reservedBudget)
+		if !reservedOK {
+			fail("AD_CAMPAIGN_RESERVATION_INVALID", "Reserved campaign budget could not be reconciled", http.StatusServiceUnavailable)
+			return true
+		}
+		if reservedMinor.Sign() > 0 {
 			tag, updateErr := tx.Exec(ctx, "UPDATE testagram_local.wallets SET reserved_balance=reserved_balance-$2,updated_at=now() WHERE user_id=$1 AND reserved_balance >= $2", userID, reservedBudget)
 			if updateErr != nil || tag.RowsAffected() != 1 {
 				fail("AD_CAMPAIGN_RESERVATION_RELEASE_FAILED", "Reserved campaign budget could not be released", http.StatusServiceUnavailable)
