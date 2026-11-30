@@ -84,7 +84,7 @@ func (s *service) claimCommunicationOutbox(ctx context.Context,workerID string,l
 }
 
 func (s *service) publishCommunicationEvent(ctx context.Context,client *http.Client,endpoint,secret string,row communicationOutboxRow)error{
-	if row.EventType!="message.created"&&row.EventType!="message.updated"&&row.EventType!="message.deleted"&&row.EventType!="conversation.updated"{return io.ErrUnexpectedEOF}
+	if row.EventType!="message.created"&&row.EventType!="message.updated"&&row.EventType!="message.deleted"&&row.EventType!="conversation.updated"&&row.EventType!="call.created"&&row.EventType!="call.participant.joined"&&row.EventType!="call.participant.left"&&row.EventType!="call.ended"{return io.ErrUnexpectedEOF}
 	if !json.Valid(row.Payload){return io.ErrUnexpectedEOF}
 	body,err:=json.Marshal(realtimePublishEvent{EventID:row.EventKey,ConversationID:row.ConversationID,EventType:row.EventType,OccurredAt:row.CreatedAt.UTC(),Payload:json.RawMessage(row.Payload)})
 	if err!=nil{return err}
