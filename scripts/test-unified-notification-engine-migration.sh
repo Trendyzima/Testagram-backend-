@@ -243,7 +243,7 @@ WHERE e.event_key='ci:follow:one' AND d.channel='push'
 ON CONFLICT(delivery_id,device_id) DO NOTHING;
 
 DO $push_attempts$
-DECLARE attempt_count INTEGER; delivery_id UUID; device_id UUID;
+DECLARE attempt_count INTEGER; attempt_id UUID; delivery_id UUID; device_id UUID;
 BEGIN
   SELECT count(*) INTO attempt_count
   FROM testagram_local.notification_push_attempts a
@@ -253,21 +253,21 @@ BEGIN
   IF attempt_count<>1 THEN
     RAISE EXCEPTION 'per-device attempt uniqueness failed: % rows',attempt_count;
   END IF;
-  SELECT a.id,d.id,a.device_id INTO attempt_count,delivery_id,device_id
+  SELECT a.id,d.id,a.device_id INTO attempt_id,delivery_id,device_id
   FROM testagram_local.notification_push_attempts a
   JOIN testagram_local.notification_deliveries d ON d.id=a.delivery_id
   JOIN testagram_local.notification_events e ON e.id=d.event_id
   WHERE e.event_key='ci:follow:one' AND d.channel='push';
   UPDATE testagram_local.notification_push_attempts
   SET status='processing',attempts=1,lease_token='ci-lease',lease_expires_at=now()+interval '1 minute'
-  WHERE id=attempt_count;
+  WHERE id=attempt_id;
   UPDATE testagram_local.notification_push_attempts
   SET status='sent',provider_message_id='projects/ci/messages/1',
       lease_token=NULL,lease_expires_at=NULL,updated_at=now()
-  WHERE id=attempt_count AND status='processing' AND lease_token='ci-lease';
+  WHERE id=attempt_id AND status='processing' AND lease_token='ci-lease';
   IF NOT EXISTS (
     SELECT 1 FROM testagram_local.notification_push_attempts
-    WHERE id=attempt_count AND status='sent' AND provider_message_id='projects/ci/messages/1'
+    WHERE id=attempt_id AND status='sent' AND provider_message_id='projects/ci/messages/1'
   ) THEN
     RAISE EXCEPTION 'push attempt state transition failed';
   END IF;
