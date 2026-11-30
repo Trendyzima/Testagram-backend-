@@ -181,6 +181,7 @@ class NativeMailDeploymentTest(unittest.TestCase):
         self.assertIn("needs: [validate, diagnose-native-mail-egress]", deploy)
         self.assertIn("inputs.confirm_production_deploy == true", deploy)
         self.assertIn("needs['diagnose-native-mail-egress'].result == 'success'", deploy)
+        self.assertNotIn("needs['diagnose-native-mail-egress'].result == 'failure'", deploy)
         self.assertNotIn("inputs.diagnose_native_mail_egress != true", deploy)
         self.assertIn("Read-only InstaBox native mail network diagnostic", diagnostic)
         self.assertIn(".ptr_matches_mail_host == true", diagnostic)
