@@ -129,7 +129,7 @@ func (s *service) pushDevices(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusServiceUnavailable, errorBody("PUSH_DEVICE_REGISTER_FAILED", "Push device could not be registered", requestID))
 			return
 		}
-		defer func() { _ = tx.Rollback(r.Context()) }()
+		defer func() { _ = tx.Rollback(context.Background()) }()
 		if _, err := tx.Exec(r.Context(), "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", userID); err != nil {
 			writeJSON(w, http.StatusServiceUnavailable, errorBody("PUSH_DEVICE_REGISTER_FAILED", "Push device could not be registered", requestID))
 			return
