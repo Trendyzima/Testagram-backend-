@@ -16,6 +16,7 @@ const maxResponseBytes = 64 << 10
 // ErrResponseCommitted means an HLS response has started and must not be replaced with a JSON error body.
 var ErrResponseCommitted = errors.New("video response already committed")
 const maxVideoSegmentBytes = 256 << 20
+const maxVideoPosterBytes = 32 << 20
 
 type Client struct {
 	baseURL *url.URL
@@ -71,7 +72,37 @@ func privateServiceHost(host string) bool {
 // Proxy forwards only fixed Backend-selected /v1/video paths. It forwards the
 // validated native user token so the private Data Centre service can recheck
 // the account/session against its own PostgreSQL connection.
+func validPosterCDNRedirect(raw, cdnBaseURL string) bool {
+	location, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || location.Scheme != "https" || location.Host == "" || location.User != nil || location.RawQuery != "" || location.Fragment != "" {
+		return false
+	}
+	base, err := url.Parse(strings.TrimRight(strings.TrimSpace(cdnBaseURL), "/"))
+	if err != nil || base.Scheme != "https" || base.Host == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" || (base.Path != "" && base.Path != "/") {
+		return false
+	}
+	if !strings.EqualFold(location.Host, base.Host) {
+		return false
+	}
+	parts := strings.Split(strings.TrimPrefix(location.Path, "/v1/"), "/")
+	if len(parts) != 3 || location.Path != "/v1/"+strings.Join(parts, "/") || parts[0] != "users" || len(parts[1]) < 8 || len(parts[1]) > 128 || len(parts[2]) != 32 {
+		return false
+	}
+	for _, c := range parts[2] {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') { return false }
+	}
+	return true
+}
+
 func (c *Client) Proxy(w http.ResponseWriter, r *http.Request, path, userToken string) error {
+	return c.proxy(w, r, path, userToken, "")
+}
+
+func (c *Client) ProxyPoster(w http.ResponseWriter, r *http.Request, path, cdnBaseURL string) error {
+	return c.proxy(w, r, path, "", cdnBaseURL)
+}
+
+func (c *Client) proxy(w http.ResponseWriter, r *http.Request, path, userToken, cdnBaseURL string) error {
 	if c == nil || c.baseURL == nil || c.http == nil {
 		return errors.New("Data Centre video API is not configured")
 	}
@@ -114,6 +145,32 @@ func (c *Client) Proxy(w http.ResponseWriter, r *http.Request, path, userToken s
 		return fmt.Errorf("Data Centre video request failed: %w", err)
 	}
 	defer resp.Body.Close()
+	if strings.HasSuffix(path, "/poster") && resp.StatusCode == http.StatusOK {
+		if resp.ContentLength > maxVideoPosterBytes { return errors.New("Data Centre video poster exceeds the 32 MiB limit") }
+		for _, header := range []string{"Content-Type", "Content-Length", "ETag", "Last-Modified"} {
+			if value := resp.Header.Get(header); value != "" { w.Header().Set(header, value) }
+		}
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if value := resp.Header.Get("Cache-Control"); value != "" { w.Header().Set("Cache-Control", value) } else { w.Header().Set("Cache-Control", "public, max-age=0, s-maxage=300") }
+		w.WriteHeader(resp.StatusCode)
+		written, copyErr := io.Copy(w, io.LimitReader(resp.Body, maxVideoPosterBytes))
+		if copyErr != nil { return fmt.Errorf("%w: poster stream failed: %v", ErrResponseCommitted, copyErr) }
+		if resp.ContentLength >= 0 && written != resp.ContentLength { return fmt.Errorf("%w: poster body ended before Content-Length", ErrResponseCommitted) }
+		if resp.ContentLength < 0 && written == maxVideoPosterBytes {
+			var probe [1]byte
+			if n, probeErr := io.ReadFull(resp.Body, probe[:]); n > 0 { return fmt.Errorf("%w: poster exceeds 32 MiB limit", ErrResponseCommitted) } else if probeErr != nil && !errors.Is(probeErr, io.EOF) { return fmt.Errorf("%w: poster stream limit check failed: %v", ErrResponseCommitted, probeErr) }
+		}
+		return nil
+	}
+	if resp.StatusCode == http.StatusTemporaryRedirect && strings.HasSuffix(path, "/poster") && cdnBaseURL != "" {
+		if !validPosterCDNRedirect(resp.Header.Get("Location"), cdnBaseURL) {
+			return errors.New("Data Centre poster redirect is not an approved CDN object URL")
+		}
+		w.Header().Set("Location", resp.Header.Get("Location"))
+		w.Header().Set("Cache-Control", "public, max-age=0, s-maxage=300")
+		w.WriteHeader(http.StatusTemporaryRedirect)
+		return nil
+	}
 	if resp.StatusCode == http.StatusTemporaryRedirect && strings.HasSuffix(path, "/manifest") {
 		id := strings.TrimSuffix(strings.TrimPrefix(path, "/v1/videos/"), "/manifest")
 		location, parseErr := url.Parse(resp.Header.Get("Location"))

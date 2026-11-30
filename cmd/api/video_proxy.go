@@ -80,6 +80,29 @@ func (s *service) videoChannels(w http.ResponseWriter, r *http.Request) {
 	s.videoProxyRequest(w, r, "/v1/channels", limit)
 }
 
+func (s *service) videoSubscriptions(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET, OPTIONS")
+		writeJSON(w, http.StatusMethodNotAllowed, errorBody("METHOD_NOT_ALLOWED", "Use GET to list your channel subscriptions", requestID(r)))
+		return
+	}
+	s.videoProxyRequest(w, r, "/v1/subscriptions", 0)
+}
+
+func (s *service) videoChannelSubscribe(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost && r.Method != http.MethodDelete {
+		w.Header().Set("Allow", "POST, DELETE, OPTIONS")
+		writeJSON(w, http.StatusMethodNotAllowed, errorBody("METHOD_NOT_ALLOWED", "Use POST to subscribe or DELETE to unsubscribe from a creator channel", requestID(r)))
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("channel_id"))
+	if !socialUUIDPattern.MatchString(id) {
+		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_CHANNEL_ID", "A valid channel ID is required", requestID(r)))
+		return
+	}
+	s.videoProxyRequest(w, r, "/v1/channels/"+id+"/subscribe", 0)
+}
+
 func (s *service) videoOwnedList(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", "GET, OPTIONS")
@@ -247,6 +270,34 @@ func (s *service) videoManifest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.videoPublicProxyRequest(w, r, "/v1/videos/"+id+"/manifest")
+}
+
+func (s *service) videoPoster(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD, OPTIONS")
+		writeJSON(w, http.StatusMethodNotAllowed, errorBody("METHOD_NOT_ALLOWED", "Use GET or HEAD for a video poster", requestID(r)))
+		return
+	}
+	id, ok := videoProxyID(r, w)
+	if !ok {
+		return
+	}
+	requestID := requestID(r)
+	if !s.cors(w, r) {
+		writeJSON(w, http.StatusForbidden, errorBody("ORIGIN_NOT_ALLOWED", "Origin is not allowed", requestID))
+		return
+	}
+	if s.videoService == nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("VIDEO_SERVICE_NOT_CONFIGURED", "Testagram video service is not configured on the Backend", requestID))
+		return
+	}
+	if err := s.videoService.ProxyPoster(w, r, "/v1/videos/"+id+"/poster", s.cdnMediaBaseURL); err != nil {
+		if errors.Is(err, videoclient.ErrResponseCommitted) {
+			log.Printf("video poster stream interrupted after response commit: %v", err)
+			return
+		}
+		writeJSON(w, http.StatusBadGateway, errorBody("VIDEO_SERVICE_UNAVAILABLE", "Video poster could not be delivered", requestID))
+	}
 }
 
 func (s *service) videoHLS(w http.ResponseWriter, r *http.Request) {
