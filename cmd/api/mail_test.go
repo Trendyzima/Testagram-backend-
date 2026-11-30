@@ -7,6 +7,33 @@ import (
 	"testing"
 )
 
+func TestTestagramMailBaseURLAllowsOnlyCanonicalWebOrigins(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{name: "apex", input: "https://testagram.site", want: "https://testagram.site"},
+		{name: "www", input: "https://www.testagram.site/", want: "https://www.testagram.site"},
+		{name: "foreign origin", input: "https://attacker.example", want: "https://testagram.site"},
+		{name: "lookalike suffix", input: "https://testagram.site.attacker.example", want: "https://testagram.site"},
+		{name: "unapproved subdomain", input: "https://mail.testagram.site", want: "https://testagram.site"},
+		{name: "insecure scheme", input: "http://testagram.site", want: "https://testagram.site"},
+		{name: "userinfo", input: "https://attacker@example.com", want: "https://testagram.site"},
+		{name: "custom port", input: "https://testagram.site:8443", want: "https://testagram.site"},
+		{name: "path prefix", input: "https://testagram.site/auth", want: "https://testagram.site"},
+		{name: "query", input: "https://testagram.site/?next=https://attacker.example", want: "https://testagram.site"},
+		{name: "fragment", input: "https://testagram.site/#attacker", want: "https://testagram.site"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("AUTH_PUBLIC_BASE_URL", tc.input)
+			if got := testagramMailBaseURL(); got != tc.want {
+				t.Fatalf("testagramMailBaseURL() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestMailPlainTextAlternativeStripsMarkupAndDecodesEntities(t *testing.T) {
 	got := mailPlainTextFromHTML("<p>Hello &amp; welcome</p><p>Open <strong>Testagram</strong></p>")
 	if got != "Hello & welcome\nOpen Testagram" {

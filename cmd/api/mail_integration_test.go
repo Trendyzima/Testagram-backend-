@@ -336,6 +336,9 @@ func TestNativeSignupCreatesUnverifiedIdentityAndQueuesVerificationEmail(t *test
 			}
 		}
 		const linkMarker = "/verify-email?token="
+		if !strings.Contains(queued.HTML, "https://www.testagram.site"+linkMarker) {
+			t.Fatalf("verification link does not target the configured Testagram web origin: %s", queued.HTML)
+		}
 		linkStart := strings.Index(queued.HTML, linkMarker)
 		if linkStart < 0 {
 			t.Fatalf("verification email is missing its one-time link: %s", queued.HTML)

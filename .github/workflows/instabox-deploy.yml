@@ -79,6 +79,7 @@ jobs:
           python3 tests/test_native_mail_dns_api.py -v
           python3 tests/test_instabox_native_mail_egress.py -v
           python3 tests/test_native_mail_deployment.py -v
+          python3 tests/test_native_mail_public_dns.py -v
           python3 tests/test_instabox_b2_credentials.py -v
           python3 scripts/guard-native-mail-policy.py
           python3 tests/test_native_mail_provider_policy.py -v
@@ -1086,7 +1087,7 @@ jobs:
           fi
           echo "Live signup validation passed: omitted optional declarations + short password => INVALID_PASSWORD; account writes were not attempted."
           base="https://www.testagram.site"
-          for path in "/" "/?mode=signup"; do
+          for path in "/" "/?mode=signup" "/verify-email?token=verification-route-probe"; do
             curl --fail --silent --show-error --retry 3 --retry-all-errors --retry-delay 2 --max-time 30 \
               -H 'Cache-Control: no-cache' "$base$path" -o "$tmp/page.html"
             grep -Fq 'flutter_bootstrap.js' "$tmp/page.html" || {

@@ -168,5 +168,13 @@ actual_spf="$(get_records TXT "$BOUNCE_HOST" | jq -r '[.[] | select(.content | s
 [[ "$actual_spf" == *"ip4:$PUBLIC_IPV4"* && "$actual_spf" == *"include:_spf.mx.cloudflare.net"* ]] || { echo "Bounce-domain SPF is missing the verified InstaBox IP or Cloudflare routing include." >&2; exit 1; }
 actual_dkim="$(get_records TXT "$SELECTOR" | jq -r '.[0].content // empty')"
 [[ "$actual_dkim" == "v=DKIM1; k=rsa; p=$DKIM_PUBLIC_KEY" ]] || { echo "Testagram DKIM TXT record failed read-after-write verification." >&2; exit 1; }
+# Cloudflare's authenticated API read-back proves the records were written to
+# the zone, not that recipient resolvers can see them yet. Verify the published
+# A/MX/SPF/DKIM/DMARC view through two independent public recursive resolvers
+# before the deployment is allowed to enable the outbox.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+python3 "$SCRIPT_DIR/verify_native_mail_public_dns.py" \
+  --ipv4 "$PUBLIC_IPV4" --dkim-public-key "$DKIM_PUBLIC_KEY"
+
 echo "Verified mail.testagram.site A, merged bounce SPF, Testagram DKIM selector, and preserved DMARC."
 echo "Cloudflare Email Routing MX at $BOUNCE_HOST was checked and left unchanged."
