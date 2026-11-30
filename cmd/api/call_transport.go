@@ -27,11 +27,16 @@ func callTransportConfiguration(subject string, now time.Time) (string, []map[st
 	for _, raw := range turnRaw {
 		value := strings.TrimSpace(raw)
 		if value == "" { continue }
-		u, parseErr := url.Parse(value)
-		if parseErr != nil || (u.Scheme != "turn" && u.Scheme != "turns") || u.Host == "" || u.User != nil || u.Fragment != "" {
+		separator := strings.IndexByte(value, ':')
+		if separator < 0 {
 			return "", nil, errors.New("TURN_URLS contains an invalid TURN endpoint")
 		}
-		turnURLs = append(turnURLs, value)
+		scheme := strings.ToLower(value[:separator])
+		u, parseErr := url.Parse("//" + strings.TrimPrefix(value[separator+1:], "//"))
+		if parseErr != nil || (scheme != "turn" && scheme != "turns") || u.Host == "" || u.User != nil || u.Fragment != "" || u.Path != "" {
+			return "", nil, errors.New("TURN_URLS contains an invalid TURN endpoint")
+		}
+		turnURLs = append(turnURLs, scheme+":"+strings.TrimPrefix(value[separator+1:], "//"))
 	}
 	if len(turnURLs) == 0 {
 		return "", nil, errors.New("at least one TURN endpoint is required")
@@ -44,11 +49,15 @@ func callTransportConfiguration(subject string, now time.Time) (string, []map[st
 	for _, raw := range strings.Split(strings.TrimSpace(os.Getenv("STUN_URLS")), ",") {
 		value := strings.TrimSpace(raw)
 		if value == "" { continue }
-		u, parseErr := url.Parse(value)
-		if parseErr != nil || u.Scheme != "stun" || u.Host == "" || u.User != nil || u.Fragment != "" {
+		separator := strings.IndexByte(value, ':')
+		if separator < 0 || strings.ToLower(value[:separator]) != "stun" {
 			return "", nil, errors.New("STUN_URLS contains an invalid STUN endpoint")
 		}
-		stunURLs = append(stunURLs, value)
+		u, parseErr := url.Parse("//" + strings.TrimPrefix(value[separator+1:], "//"))
+		if parseErr != nil || u.Host == "" || u.User != nil || u.Fragment != "" || u.Path != "" {
+			return "", nil, errors.New("STUN_URLS contains an invalid STUN endpoint")
+		}
+		stunURLs = append(stunURLs, "stun:"+strings.TrimPrefix(value[separator+1:], "//"))
 	}
 	if len(stunURLs) > 0 { iceServers = append(iceServers, map[string]any{"urls": stunURLs}) }
 	iceServers = append(iceServers, map[string]any{
