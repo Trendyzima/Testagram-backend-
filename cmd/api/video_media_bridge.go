@@ -151,3 +151,15 @@ func (s *service) videoMediaAssetVisibility(w http.ResponseWriter, r *http.Reque
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok":true,"key":in.Key,"status":"public"})
 }
+
+
+func (s *service) videoMediaAssetReady(w http.ResponseWriter, r *http.Request) {
+	if !s.authorizeVideoMediaBridge(r) { http.Error(w, "unauthorized", http.StatusUnauthorized); return }
+	if r.Method != http.MethodGet || s.db == nil || s.dataCentreMedia == nil {
+		http.Error(w, "video media registration unavailable", http.StatusServiceUnavailable); return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	if err := s.db.Ping(ctx); err != nil { http.Error(w, "video media database unavailable", http.StatusServiceUnavailable); return }
+	writeJSON(w, http.StatusOK, map[string]any{"ok":true,"status":"ready"})
+}
