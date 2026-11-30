@@ -124,8 +124,27 @@ func (s *service) pushDevices(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		ciphertext := aead.Seal(nil, nonce, []byte(token), []byte(userID))
+		tx, err := s.db.Begin(r.Context())
+		if err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, errorBody("PUSH_DEVICE_REGISTER_FAILED", "Push device could not be registered", requestID))
+			return
+		}
+		defer func() { _ = tx.Rollback(r.Context()) }()
+		if _, err := tx.Exec(r.Context(), "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", userID); err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, errorBody("PUSH_DEVICE_REGISTER_FAILED", "Push device could not be registered", requestID))
+			return
+		}
+		// Revalidate after acquiring the same per-account lock as logout-all.
+		currentUserID, currentRequestID, authenticated := s.socialAuth(w, r)
+		if !authenticated {
+			return
+		}
+		if currentUserID != userID {
+			writeJSON(w, http.StatusUnauthorized, errorBody("AUTH_REQUIRED", "A valid authenticated session is required", currentRequestID))
+			return
+		}
 		var deviceID string
-		err = s.db.QueryRow(r.Context(), `
+		err = tx.QueryRow(r.Context(), `
 			INSERT INTO testagram_local.push_devices(
 				user_id,platform,provider,token_hash,token_ciphertext,token_nonce,enabled,last_seen_at,updated_at
 			) VALUES($1,$2,$3,$4,$5,$6,TRUE,now(),now())
@@ -141,6 +160,10 @@ func (s *service) pushDevices(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, errorBody("PUSH_DEVICE_REGISTER_FAILED", "Push device could not be registered", requestID))
+			return
+		}
+		if err := tx.Commit(r.Context()); err != nil {
 			writeJSON(w, http.StatusServiceUnavailable, errorBody("PUSH_DEVICE_REGISTER_FAILED", "Push device could not be registered", requestID))
 			return
 		}
