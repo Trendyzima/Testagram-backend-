@@ -741,6 +741,7 @@ func (s *service) internalRoutes() http.Handler {
 		mux.HandleFunc("GET /internal/video/media-assets/readyz", s.videoMediaAssetReady)
 		mux.HandleFunc("POST /internal/video/media-assets", s.videoMediaAssetRegister)
 		mux.HandleFunc("POST /internal/video/media-assets/revoke", s.videoMediaAssetRevoke)
+		mux.HandleFunc("POST /internal/video/media-assets/publish", s.videoMediaAssetPublish)
 	}
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		if s.db == nil {
