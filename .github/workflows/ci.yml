@@ -1241,7 +1241,10 @@ jobs:
         env:
           TEST_DATABASE_URL: postgres://postgres:ci-only-password@localhost:5432/postgres?sslmode=disable
           TESTAGRAM_MAIL_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
-        run: go test -race -count=1 ./cmd/api -run '^TestNativePasswordRecovery' -v
+        run: go test -race -count=1 ./cmd/api -run TestNativeAuthSessionRotationReplayAndRevocation -v
+      - name: Stop isolated PostgreSQL
+        if: always()
+        run: docker stop testagram-auth-ci || true
       - name: Run native session rotation and push-revocation PostgreSQL integration
         env:
           TEST_DATABASE_URL: postgres://postgres:ci-only-password@localhost:5432/postgres?sslmode=disable
