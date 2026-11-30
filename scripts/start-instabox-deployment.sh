@@ -846,7 +846,6 @@ FEDERATION_PUBLIC_BASE_URL=https://testagram.site
 FEDERATION_INSTANCE_DOMAIN=testagram.site
 FEDERATION_SERVICE_ACTOR_USERNAME=testagram
 FEDERATION_DELIVERY_WORKER_ENABLED=false
-FEDERATION_OUTBOX_POLLER_ENABLED=false
 FEDERATION_INBOX_WORKER_ENABLED=false
 VIDEO_SIGNING_SECRET=$(openssl rand -hex 32)
 VIDEO_ACCOUNT_QUOTA_BYTES=21474836480
@@ -942,7 +941,6 @@ write_dc_env_value FEDERATION_INGRESS_TOKEN "$FEDERATION_INGRESS_TOKEN"
 write_dc_env_value FEDERATION_BACKEND_INTERNAL_TOKEN "$FEDERATION_BACKEND_INTERNAL_TOKEN"
 write_dc_env_value ALGORITHM_INTERNAL_TOKEN "$ALGORITHM_INTERNAL_TOKEN"
 write_dc_env_value FEDERATION_DELIVERY_WORKER_ENABLED false
-write_dc_env_value FEDERATION_OUTBOX_POLLER_ENABLED false
 write_dc_env_value FEDERATION_INBOX_WORKER_ENABLED false
 write_dc_env_value FEDERATION_INBOX_ACCEPT_ENABLED false
 # Existing Data Centre .env files must receive the reviewed immutable image pins too.
@@ -1146,12 +1144,12 @@ if [[ "$federation_ready" != "true" ]]; then
   exit 1
 fi
 federation_worker_status="$(sudo docker compose --env-file "$BASE_ENV" -f "$BASE_COMPOSE" exec -T api wget -qO- --header="Authorization: Bearer $FEDERATION_INTERNAL_TOKEN" http://federation-api:8081/internal/v1/worker-status)"
-if ! jq -e '.workers.delivery_worker == false and .workers.outbox_poller == false and .workers.inbox_worker == false and .workers.inbox_accept == false' <<<"$federation_worker_status" >/dev/null; then
-  echo "::error::Federation runtime did not report all four required worker/acceptance switches enabled."
+if ! jq -e '.workers.delivery_worker == false and .workers.inbox_worker == false and .workers.inbox_accept == false' <<<"$federation_worker_status" >/dev/null; then
+  echo "::error::Federation runtime did not report all three implemented worker/acceptance switches disabled."
   jq -c '{status, workers}' <<<"$federation_worker_status" || true
   exit 1
 fi
-echo "Verified authenticated Federation runtime status: delivery, outbox polling, inbox processing and inbound acceptance remain disabled pending locked G3 protocol acceptance."
+echo "Verified authenticated Federation runtime status: delivery, inbox processing and inbound acceptance remain disabled pending locked G3 protocol acceptance."
 
 verify_running_image() {
   local service="$1" expected="$2" container actual_ref actual_image_id actual_digests
