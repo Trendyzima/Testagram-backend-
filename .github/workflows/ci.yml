@@ -1953,16 +1953,12 @@ jobs:
         run: bash tests/test-social-platform-product-foundation.sh
 
   notification-engine-schema-integration:
-      name: Unified notification PostgreSQL migration integration
-      runs-on: ubuntu-latest
-      steps:
-        - uses: actions/checkout@v7
-        - name: Run notification schema, replay, grants and delivery constraints
-          run: bash scripts/test-unified-notification-engine-migration.sh
- -v
-      - name: Stop isolated PostgreSQL
-        if: always()
-        run: docker stop testagram-auth-ci || true
+    name: Unified notification PostgreSQL migration integration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run notification schema, replay, grants and delivery constraints
+        run: bash scripts/test-unified-notification-engine-migration.sh
 
   saas-schema-integration:
     name: SaaS tenancy migration integration
