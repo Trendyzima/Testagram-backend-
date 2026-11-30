@@ -54,7 +54,6 @@ func TestVideoMediaBridgeAllowsPrivateNamespaceOnlyForPrivateAssets(t *testing.T
 	}
 }
 
-
 func TestValidVideoMediaAssetKeysRequireUniqueOwnerScopedKeys(t *testing.T) {
 	owner := "2c6e2d3a-61c1-4e8f-8d41-92f1a0d13b62"
 	keys := []string{
