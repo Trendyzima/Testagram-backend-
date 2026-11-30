@@ -684,6 +684,7 @@ func (s *service) routes() http.Handler {
 	mux.HandleFunc("POST /api/video/uploads/{video_id}/comments", s.videoComments)
 	mux.HandleFunc("OPTIONS /api/video/uploads/{video_id}/comments", s.mediaPreflight)
 	mux.HandleFunc("GET /api/video/uploads/{video_id}/manifest", s.videoManifest)
+	mux.HandleFunc("GET /api/video/uploads/{video_id}/poster", s.videoPoster)
 	mux.HandleFunc("OPTIONS /api/video/uploads/{video_id}/manifest", s.mediaPreflight)
 	mux.HandleFunc("GET /api/video/uploads/{video_id}/hls/{file}", s.videoHLS)
 	mux.HandleFunc("OPTIONS /api/video/uploads/{video_id}/hls/{file}", s.mediaPreflight)
