@@ -173,21 +173,14 @@ services:
     image: coturn/coturn:4.19.2-r0@sha256:ccdbc51e6f072130b0fc9eebda21f8d026d0a25581746c52557e887818011a3f
     profiles: ["webrtc"]
     network_mode: host
-    environment:
-      TURN_SHARED_SECRET: ${TURN_SHARED_SECRET:-}
-      TURN_REALM: ${TURN_REALM:-turn.testagram.site}
-      TURN_EXTERNAL_IP: ${TURN_EXTERNAL_IP:-}
-    entrypoint: ["/bin/sh", "-ec"]
+    # The static TURN secret is read from a root-owned config file. It is not
+    # placed in container args or environment where docker inspect can expose it.
     command:
-      - |
-        test -n "$$TURN_SHARED_SECRET" || { echo "TURN_SHARED_SECRET is required; refusing to start an unauthenticated relay" >&2; exit 1; }
-        test -n "$$TURN_EXTERNAL_IP" || { echo "TURN_EXTERNAL_IP is required; refusing to advertise an unroutable relay" >&2; exit 1; }
-        test -s /etc/coturn/tls/fullchain.pem || { echo "TURN TLS certificate is missing" >&2; exit 1; }
-        test -s /etc/coturn/tls/privkey.pem || { echo "TURN TLS private key is missing" >&2; exit 1; }
-        exec turnserver --log-file=stdout --fingerprint --use-auth-secret --static-auth-secret="$$TURN_SHARED_SECRET" --realm="$$TURN_REALM" --server-name="$$TURN_REALM" --listening-ip=0.0.0.0 --external-ip="$$TURN_EXTERNAL_IP" --listening-port=3478 --tls-listening-port=5349 --cert=/etc/coturn/tls/fullchain.pem --pkey=/etc/coturn/tls/privkey.pem --min-port=49160 --max-port=49200 --no-multicast-peers --no-loopback-peers
+      - --config-file=/etc/coturn/turnserver.conf
     volumes:
-      - ${TURN_TLS_CERT_FILE:-/dev/null}:/etc/coturn/tls/fullchain.pem:ro
-      - ${TURN_TLS_KEY_FILE:-/dev/null}:/etc/coturn/tls/privkey.pem:ro
+      - ${TURN_CONFIG_FILE:?Set TURN_CONFIG_FILE in .env}:/etc/coturn/turnserver.conf:ro
+      - ${TURN_TLS_CERT_FILE:?Set TURN_TLS_CERT_FILE in .env}:/etc/coturn/tls/fullchain.pem:ro
+      - ${TURN_TLS_KEY_FILE:?Set TURN_TLS_KEY_FILE in .env}:/etc/coturn/tls/privkey.pem:ro
     restart: unless-stopped
 
   api:
