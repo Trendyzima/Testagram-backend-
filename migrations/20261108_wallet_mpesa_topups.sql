@@ -45,6 +45,7 @@ CREATE INDEX IF NOT EXISTS testagram_local_wallet_transactions_provider_idx ON t
 
 ALTER TABLE testagram_local.wallet_ledger_entries ALTER COLUMN transfer_id DROP NOT NULL;
 ALTER TABLE testagram_local.wallet_ledger_entries ADD COLUMN IF NOT EXISTS topup_id UUID REFERENCES testagram_local.wallet_topups(id) ON DELETE RESTRICT;
+ALTER TABLE testagram_local.wallet_ledger_entries DROP CONSTRAINT IF EXISTS wallet_ledger_transfer_or_topup_check;
 ALTER TABLE testagram_local.wallet_ledger_entries ADD CONSTRAINT wallet_ledger_transfer_or_topup_check
   CHECK ((transfer_id IS NOT NULL AND topup_id IS NULL) OR (transfer_id IS NULL AND topup_id IS NOT NULL));
 CREATE UNIQUE INDEX IF NOT EXISTS testagram_local_wallet_ledger_topup_uidx ON testagram_local.wallet_ledger_entries(topup_id,user_id,direction) WHERE topup_id IS NOT NULL;
