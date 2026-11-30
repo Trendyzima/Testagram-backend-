@@ -14,7 +14,7 @@ SPEC.loader.exec_module(MODULE)
 
 class NativeMailPublicDNSTests(unittest.TestCase):
     def setUp(self):
-        self.ip = "203.0.113.25"
+        self.ip = "8.8.8.8"
         # Syntactically valid fixture length; no private key material is used.
         self.public_key = "A" * 392
         self.records = {
@@ -25,7 +25,7 @@ class NativeMailPublicDNSTests(unittest.TestCase):
                 {"type": 15, "data": "30 route3.mx.cloudflare.net."},
             ],
             ("bounces.testagram.site", "TXT"): [
-                {"type": 16, "data": '"v=spf1 ip4:203.0.113.25 include:_spf.mx.cloudflare.net ~all"'},
+                {"type": 16, "data": '"v=spf1 ip4:8.8.8.8 include:_spf.mx.cloudflare.net ~all"'},
             ],
             ("tg2026._domainkey.testagram.site", "TXT"): [
                 {"type": 16, "data": f'"v=DKIM1; k=rsa; p={self.public_key}"'},
