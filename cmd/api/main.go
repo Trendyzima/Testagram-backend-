@@ -196,6 +196,8 @@ func capabilityGroup(name string) string {
 		return "auth"
 	case strings.Contains(name, "notification"):
 		return "notifications"
+	case strings.Contains(name, "creator"), strings.Contains(name, "subscription"), strings.Contains(name, "payout"), strings.Contains(name, "ads"), strings.Contains(name, "wallet"):
+		return "monetization"
 	case strings.Contains(name, "federat"):
 		return "federation"
 	default:
@@ -1035,7 +1037,7 @@ func capabilityRateLimitKey(r *http.Request, authorization string) string {
 }
 
 func isWriteCapability(capability string) bool {
-	for _, suffix := range []string{".create", ".add", ".remove", ".update", ".delete", ".send", ".upload"} {
+	for _, suffix := range []string{".create", ".add", ".remove", ".update", ".delete", ".send", ".upload", ".set", ".subscribe", ".cancel", ".submit", ".request", ".pause"} {
 		if strings.HasSuffix(capability, suffix) {
 			return true
 		}
@@ -1121,6 +1123,9 @@ func (s *service) capability(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.nativeMPesaCapability(w, r, id, body) {
+		return
+	}
+	if s.nativeMonetizationCapability(w, r, body, id) {
 		return
 	}
 	if s.nativeWalletSpaceCapability(w, r, id, body) {
