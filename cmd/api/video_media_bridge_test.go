@@ -13,10 +13,14 @@ func TestValidVideoMediaBridgeRequest(t *testing.T) {
 		SizeBytes: 1024, SHA256: strings.Repeat("b", 64),
 	}
 	if !validVideoMediaBridgeRequest(base) { t.Fatal("valid public HLS asset registration rejected") }
+	privateRendition := base
+	privateRendition.Visibility = "private"
+	if !validVideoMediaBridgeRequest(privateRendition) { t.Fatal("private rendition in shared storage namespace was rejected") }
 	for name, mutate := range map[string]func(*videoMediaBridgeRequest){
 		"owner mismatch": func(v *videoMediaBridgeRequest) { v.Key = "users/another-user/" + strings.Repeat("a", 32) },
 		"namespace visibility mismatch": func(v *videoMediaBridgeRequest) { v.Visibility = "private" },
 		"unsupported content type": func(v *videoMediaBridgeRequest) { v.ContentType = "application/octet-stream" },
+		"unknown visibility": func(v *videoMediaBridgeRequest) { v.Visibility = "hidden" },
 		"oversized CDN asset": func(v *videoMediaBridgeRequest) { v.SizeBytes = maxVideoCDNAssetBytes + 1 },
 		"invalid digest": func(v *videoMediaBridgeRequest) { v.SHA256 = "not-a-digest" },
 		"path traversal": func(v *videoMediaBridgeRequest) { v.Key = "users/" + owner + "/../" + strings.Repeat("a", 32) },
