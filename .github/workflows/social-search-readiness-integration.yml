@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - "cmd/api/main.go"
+      - "cmd/api/search_api.go"
+      - "cmd/api/feed_home.go"
       - "cmd/api/social_search_readiness.go"
       - "cmd/api/social_search_readiness_integration_test.go"
       - ".github/workflows/social-search-readiness-integration.yml"
@@ -85,6 +87,22 @@ jobs:
           CREATE TABLE testagram_local.mutes (
             muter_id uuid,
             muted_id uuid
+          );
+          CREATE SCHEMA testagram_media;
+          CREATE TABLE testagram_media.assets (
+            object_key text,
+            owner_id text,
+            visibility text,
+            content_type text,
+            storage_namespace text,
+            storage_provider text,
+            status text,
+            checksum_sha256 text
+          );
+          CREATE TABLE testagram_media.storage_replicas (
+            object_key text,
+            provider text,
+            state text
           );
           SQL
       - name: Test complete schema, missing objects and least-privilege grants

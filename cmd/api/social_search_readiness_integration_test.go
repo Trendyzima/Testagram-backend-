@@ -35,7 +35,21 @@ func TestSocialSearchSchemaReadinessPostgresIntegration(t *testing.T) {
 		t.Fatalf("check complete social-search schema: %v", err)
 	}
 	if !ready {
-		t.Fatal("complete social-search schema and SELECT privileges must report ready")
+		t.Fatal("complete social-search and media schema with SELECT privileges must report ready")
+	}
+
+	if _, err := tx.Exec(ctx, `ALTER TABLE testagram_media.assets RENAME COLUMN checksum_sha256 TO checksum_readiness_probe`); err != nil {
+		t.Fatalf("temporarily remove a required media checksum column: %v", err)
+	}
+	ready, err = socialSearchSchemaReady(ctx, tx)
+	if err != nil {
+		t.Fatalf("check readiness with a missing media column: %v", err)
+	}
+	if ready {
+		t.Fatal("readiness must fail when a required media metadata column is missing")
+	}
+	if _, err := tx.Exec(ctx, `ALTER TABLE testagram_media.assets RENAME COLUMN checksum_readiness_probe TO checksum_sha256`); err != nil {
+		t.Fatalf("restore required media checksum column: %v", err)
 	}
 
 	if _, err := tx.Exec(ctx, `ALTER TABLE testagram_local.posts RENAME COLUMN media_ids TO media_ids_readiness_probe`); err != nil {
@@ -66,13 +80,27 @@ func TestSocialSearchSchemaReadinessPostgresIntegration(t *testing.T) {
 		t.Fatalf("restore required search relation: %v", err)
 	}
 
+	if _, err := tx.Exec(ctx, `ALTER TABLE testagram_media.storage_replicas RENAME TO storage_replicas_readiness_probe`); err != nil {
+		t.Fatalf("temporarily remove a required media replica relation: %v", err)
+	}
+	ready, err = socialSearchSchemaReady(ctx, tx)
+	if err != nil {
+		t.Fatalf("check readiness with a missing media replica relation: %v", err)
+	}
+	if ready {
+		t.Fatal("readiness must fail when the media replica relation is missing")
+	}
+	if _, err := tx.Exec(ctx, `ALTER TABLE testagram_media.storage_replicas_readiness_probe RENAME TO storage_replicas`); err != nil {
+		t.Fatalf("restore required media replica relation: %v", err)
+	}
+
 	if _, err := tx.Exec(ctx, `CREATE ROLE testagram_search_readiness_probe NOLOGIN`); err != nil {
 		t.Fatalf("create isolated least-privilege probe role: %v", err)
 	}
-	if _, err := tx.Exec(ctx, `GRANT USAGE ON SCHEMA testagram_local TO testagram_search_readiness_probe`); err != nil {
+	if _, err := tx.Exec(ctx, `GRANT USAGE ON SCHEMA testagram_local, testagram_media TO testagram_search_readiness_probe`); err != nil {
 		t.Fatalf("grant probe schema usage: %v", err)
 	}
-	if _, err := tx.Exec(ctx, `GRANT SELECT ON testagram_local.accounts, testagram_local.posts, testagram_local.follows, testagram_local.blocks, testagram_local.mutes TO testagram_search_readiness_probe`); err != nil {
+	if _, err := tx.Exec(ctx, `GRANT SELECT ON testagram_local.accounts, testagram_local.posts, testagram_local.follows, testagram_local.blocks, testagram_local.mutes, testagram_media.assets, testagram_media.storage_replicas TO testagram_search_readiness_probe`); err != nil {
 		t.Fatalf("grant probe search reads: %v", err)
 	}
 	if _, err := tx.Exec(ctx, `SET LOCAL ROLE testagram_search_readiness_probe`); err != nil {
@@ -88,7 +116,7 @@ func TestSocialSearchSchemaReadinessPostgresIntegration(t *testing.T) {
 	if _, err := tx.Exec(ctx, `RESET ROLE`); err != nil {
 		t.Fatalf("reset probe role: %v", err)
 	}
-	if _, err := tx.Exec(ctx, `REVOKE SELECT ON testagram_local.mutes FROM testagram_search_readiness_probe`); err != nil {
+	if _, err := tx.Exec(ctx, `REVOKE SELECT ON testagram_media.storage_replicas FROM testagram_search_readiness_probe`); err != nil {
 		t.Fatalf("remove one required search read privilege: %v", err)
 	}
 	if _, err := tx.Exec(ctx, `SET LOCAL ROLE testagram_search_readiness_probe`); err != nil {

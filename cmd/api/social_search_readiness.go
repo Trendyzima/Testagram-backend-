@@ -17,7 +17,9 @@ WITH required_relations(name) AS (
 		('testagram_local.posts'),
 		('testagram_local.follows'),
 		('testagram_local.blocks'),
-		('testagram_local.mutes')
+		('testagram_local.mutes'),
+		('testagram_media.assets'),
+		('testagram_media.storage_replicas')
 ),
 required_columns(table_name, column_name) AS (
 	VALUES
@@ -45,7 +47,18 @@ required_columns(table_name, column_name) AS (
 		('testagram_local.blocks','blocker_id'),
 		('testagram_local.blocks','blocked_id'),
 		('testagram_local.mutes','muter_id'),
-		('testagram_local.mutes','muted_id')
+		('testagram_local.mutes','muted_id'),
+		('testagram_media.assets','object_key'),
+		('testagram_media.assets','owner_id'),
+		('testagram_media.assets','visibility'),
+		('testagram_media.assets','content_type'),
+		('testagram_media.assets','storage_namespace'),
+		('testagram_media.assets','storage_provider'),
+		('testagram_media.assets','status'),
+		('testagram_media.assets','checksum_sha256'),
+		('testagram_media.storage_replicas','object_key'),
+		('testagram_media.storage_replicas','provider'),
+		('testagram_media.storage_replicas','state')
 )
 SELECT
 	NOT EXISTS (
@@ -68,6 +81,10 @@ SELECT
 		has_schema_privilege(current_user, to_regnamespace('testagram_local'), 'USAGE'),
 		false
 	)
+	AND COALESCE(
+		has_schema_privilege(current_user, to_regnamespace('testagram_media'), 'USAGE'),
+		false
+	)
 	AND NOT EXISTS (
 		SELECT 1
 		FROM required_relations r
@@ -78,8 +95,8 @@ SELECT
 	)
 `
 
-// socialSearchSchemaReady verifies the relations, columns and read privileges
-// required by the posts-search query. A live PostgreSQL ping alone is
+// socialSearchSchemaReady verifies the social graph and media metadata/replica
+// relations, columns and read privileges used by posts search and media URL attachment. A live PostgreSQL ping alone is
 // insufficient to establish that the application can execute that query.
 func socialSearchSchemaReady(ctx context.Context, db socialSearchReadinessQueryer) (bool, error) {
 	var ready bool
