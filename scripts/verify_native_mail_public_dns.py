@@ -6,6 +6,7 @@ This is a read-only release gate. It sends no email and changes no DNS records.
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import ipaddress
 import json
 import re
@@ -61,18 +62,34 @@ def verify_resolver(
     expected_dkim_public_key: str,
     lookup: Callable[[str, str, str], dict[str, Any]] = lookup_dns,
 ) -> list[str]:
-    a_records = answers(lookup(endpoint, "mail.testagram.site", "A"), "A")
+    queries = (
+        ("mail.testagram.site", "A"),
+        ("bounces.testagram.site", "MX"),
+        ("bounces.testagram.site", "TXT"),
+        ("tg2026._domainkey.testagram.site", "TXT"),
+        ("_dmarc.testagram.site", "TXT"),
+    )
+    # Query all five records concurrently: resolver outages remain bounded by
+    # the per-request timeout rather than five serial network timeouts.
+    with ThreadPoolExecutor(max_workers=len(queries)) as pool:
+        pending = {
+            key: pool.submit(lookup, endpoint, key[0], key[1])
+            for key in queries
+        }
+        results = {key: future.result() for key, future in pending.items()}
+
+    a_records = answers(results[("mail.testagram.site", "A")], "A")
     if len(a_records) != 1 or a_records[0] != expected_ipv4:
         raise RuntimeError("mail.testagram.site A record does not match the verified InstaBox egress IPv4")
 
-    mx_records = answers(lookup(endpoint, "bounces.testagram.site", "MX"), "MX")
+    mx_records = answers(results[("bounces.testagram.site", "MX")], "MX")
     mx_hosts = [record.split()[-1].rstrip(".").lower() for record in mx_records if record.split()]
     if len(mx_hosts) < 3 or any("mx.cloudflare.net" not in host for host in mx_hosts):
         raise RuntimeError("bounces.testagram.site does not publish all Cloudflare Email Routing MX hosts")
 
     spf_records = [
         normalize_txt(record)
-        for record in answers(lookup(endpoint, "bounces.testagram.site", "TXT"), "TXT")
+        for record in answers(results[("bounces.testagram.site", "TXT")], "TXT")
         if normalize_txt(record).lower().startswith("v=spf1")
     ]
     if len(spf_records) != 1:
@@ -83,7 +100,7 @@ def verify_resolver(
 
     dkim_records = [
         normalize_txt(record)
-        for record in answers(lookup(endpoint, "tg2026._domainkey.testagram.site", "TXT"), "TXT")
+        for record in answers(results[("tg2026._domainkey.testagram.site", "TXT")], "TXT")
         if normalize_txt(record).lower().startswith("v=dkim1")
     ]
     if len(dkim_records) != 1 or f"p={expected_dkim_public_key}" not in dkim_records[0]:
@@ -91,7 +108,7 @@ def verify_resolver(
 
     dmarc_records = [
         normalize_txt(record)
-        for record in answers(lookup(endpoint, "_dmarc.testagram.site", "TXT"), "TXT")
+        for record in answers(results[("_dmarc.testagram.site", "TXT")], "TXT")
         if normalize_txt(record).lower().startswith("v=dmarc1")
     ]
     if len(dmarc_records) != 1:
@@ -116,14 +133,21 @@ def verify_public_dns(
     for attempt in range(1, MAX_ATTEMPTS + 1):
         accepted: list[str] = []
         failures = []
-        for name, endpoint in RESOLVERS:
-            try:
-                records = verify_resolver(endpoint, expected_ipv4, expected_dkim_public_key, lookup)
-                accepted.append(name)
-                if not records:
-                    raise RuntimeError("no mail DNS records were validated")
-            except Exception as exc:  # resolver propagation/network errors are retried as one gate
-                failures.append(f"{name}: {exc}")
+        # Check both independent resolvers concurrently. Each resolver itself
+        # fans out its five DNS questions, keeping a slow resolver bounded.
+        with ThreadPoolExecutor(max_workers=len(RESOLVERS)) as pool:
+            pending = {
+                name: pool.submit(verify_resolver, endpoint, expected_ipv4, expected_dkim_public_key, lookup)
+                for name, endpoint in RESOLVERS
+            }
+            for name, future in pending.items():
+                try:
+                    records = future.result()
+                    if not records:
+                        raise RuntimeError("no mail DNS records were validated")
+                    accepted.append(name)
+                except Exception as exc:  # propagation/network failures are retried as one gate
+                    failures.append(f"{name}: {exc}")
         if len(accepted) == len(RESOLVERS):
             return {"status": "accepted", "resolvers": accepted, "records": ["mail A", "bounce MX", "bounce SPF", "Testagram DKIM", "DMARC"]}
         if attempt < MAX_ATTEMPTS:
