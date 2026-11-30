@@ -167,6 +167,29 @@ services:
     restart: "no"
     networks: [data]
 
+  # Optional public TURN relay for one-to-one WebRTC calls. Start with --profile webrtc.
+  # Host networking is intentional: TURN relay allocations use a UDP port range and must not be proxied by the HTTP port agent.
+  turn:
+    image: coturn/coturn:4.19.2-r0@sha256:ccdbc51e6f072130b0fc9eebda21f8d026d0a25581746c52557e887818011a3f
+    profiles: ["webrtc"]
+    network_mode: host
+    environment:
+      TURN_SHARED_SECRET: ${TURN_SHARED_SECRET:-}
+      TURN_REALM: ${TURN_REALM:-turn.testagram.site}
+      TURN_EXTERNAL_IP: ${TURN_EXTERNAL_IP:-}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        test -n "$$TURN_SHARED_SECRET" || { echo "TURN_SHARED_SECRET is required; refusing to start an unauthenticated relay" >&2; exit 1; }
+        test -n "$$TURN_EXTERNAL_IP" || { echo "TURN_EXTERNAL_IP is required; refusing to advertise an unroutable relay" >&2; exit 1; }
+        test -s /etc/coturn/tls/fullchain.pem || { echo "TURN TLS certificate is missing" >&2; exit 1; }
+        test -s /etc/coturn/tls/privkey.pem || { echo "TURN TLS private key is missing" >&2; exit 1; }
+        exec turnserver --log-file=stdout --fingerprint --use-auth-secret --static-auth-secret="$$TURN_SHARED_SECRET" --realm="$$TURN_REALM" --server-name="$$TURN_REALM" --listening-ip=0.0.0.0 --external-ip="$$TURN_EXTERNAL_IP" --listening-port=3478 --tls-listening-port=5349 --cert=/etc/coturn/tls/fullchain.pem --pkey=/etc/coturn/tls/privkey.pem --min-port=49160 --max-port=49200 --no-multicast-peers --no-loopback-peers
+    volumes:
+      - ${TURN_TLS_CERT_FILE:-/dev/null}:/etc/coturn/tls/fullchain.pem:ro
+      - ${TURN_TLS_KEY_FILE:-/dev/null}:/etc/coturn/tls/privkey.pem:ro
+    restart: unless-stopped
+
   api:
     image: testagram-self-hosted-api:latest
     build:
@@ -180,6 +203,15 @@ services:
       TESTAGRAM_EDGE_RECOVERY_READINESS_TOKEN: ${TESTAGRAM_EDGE_RECOVERY_READINESS_TOKEN:-}
       DATABASE_URL: postgres://${POSTGRES_USER:-testagram}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-testagram}?sslmode=disable
       TESTAGRAM_PUSH_DELIVERY_ENABLED: ${TESTAGRAM_PUSH_DELIVERY_ENABLED:-false}
+      # Realtime signaling is an authorization-only transport; Backend remains the call-state authority.
+      REALTIME_PUBLIC_URL: ${REALTIME_PUBLIC_URL:-}
+      REALTIME_TICKET_SECRET: ${REALTIME_TICKET_SECRET:-}
+      REALTIME_PUBLISH_URL: ${REALTIME_PUBLISH_URL:-}
+      REALTIME_PUBLISH_SECRET: ${REALTIME_PUBLISH_SECRET:-}
+      # coturn REST API credentials are minted per authenticated participant; never expose this secret to clients.
+      TURN_URLS: ${TURN_URLS:-}
+      TURN_SHARED_SECRET: ${TURN_SHARED_SECRET:-}
+      STUN_URLS: ${STUN_URLS:-}
       TESTAGRAM_PUSH_TOKEN_ENCRYPTION_KEY: ${TESTAGRAM_PUSH_TOKEN_ENCRYPTION_KEY:-}
       TESTAGRAM_FCM_SERVICE_ACCOUNT_JSON: ${TESTAGRAM_FCM_SERVICE_ACCOUNT_JSON:-}
       TESTAGRAM_APNS_TEAM_ID: ${TESTAGRAM_APNS_TEAM_ID:-}

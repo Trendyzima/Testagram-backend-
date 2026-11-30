@@ -227,7 +227,7 @@ func communicationResolveConversationID(ctx context.Context, q communicationQuer
 		"testagram.realtime.ticket":
 		return stringValue("conversation_id"), nil
 	case "testagram.media.token":
-		return communicationConversationForCall(ctx, q, stringValue("room_id"))
+		return communicationConversationForCall(ctx, q, stringValue("call_id"))
 	case "testagram.calls.get", "testagram.calls.join", "testagram.calls.end":
 		return communicationConversationForCall(ctx, q, stringValue("call_id"))
 	case "testagram.messages.edit_encrypted", "testagram.messages.mark_read",
