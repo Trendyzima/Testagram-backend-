@@ -9,9 +9,9 @@ import (
 
 func TestTestagramMailBaseURLAllowsOnlyCanonicalWebOrigins(t *testing.T) {
 	for _, tc := range []struct {
-		name string
+		name  string
 		input string
-		want string
+		want  string
 	}{
 		{name: "apex", input: "https://testagram.site", want: "https://testagram.site"},
 		{name: "www", input: "https://www.testagram.site/", want: "https://www.testagram.site"},
