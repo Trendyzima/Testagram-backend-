@@ -259,5 +259,22 @@ class NativeMailDeploymentTest(unittest.TestCase):
         self.assertNotIn('write_record MX', script)
         self.assertIn("apex MX records and existing routing rules were not modified", script)
 
+    def test_public_dns_is_verified_through_two_resolvers_before_outbox_activation(self):
+        reconciler = (ROOT / "scripts/reconcile-instabox-native-mail-dns.sh").read_text()
+        verifier = (ROOT / "scripts/verify_native_mail_public_dns.py").read_text()
+        deploy = (ROOT / "scripts/start-instabox-deployment.sh").read_text()
+        dns_check = reconciler.index("verify_native_mail_public_dns.py")
+        dns_success = reconciler.index('Verified mail.testagram.site A')
+        self.assertLess(dns_check, dns_success)
+        self.assertIn("https://cloudflare-dns.com/dns-query", verifier)
+        self.assertIn("https://dns.google/resolve", verifier)
+        self.assertIn("mail.testagram.site", verifier)
+        self.assertIn("bounces.testagram.site", verifier)
+        self.assertIn("tg2026._domainkey.testagram.site", verifier)
+        self.assertIn("_dmarc.testagram.site", verifier)
+        self.assertIn("include:_spf.mx.cloudflare.net", verifier)
+        self.assertIn("TESTAGRAM_MAIL_DELIVERY_ENABLED true", deploy)
+        self.assertIn("verify_native_mail_public_dns.py", reconciler)
+
 if __name__ == "__main__":
     unittest.main()
