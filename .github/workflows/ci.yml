@@ -2670,10 +2670,6 @@ jobs:
         - uses: actions/checkout@v7
         - name: Run notification schema, replay, grants and delivery constraints
           run: bash scripts/test-unified-notification-engine-migration.sh
- -v
-      - name: Stop isolated PostgreSQL
-        if: always()
-        run: docker stop testagram-auth-ci || true
 
   saas-schema-integration:
     name: SaaS tenancy migration integration
@@ -3385,10 +3381,6 @@ jobs:
         - uses: actions/checkout@v7
         - name: Run notification schema, replay, grants and delivery constraints
           run: bash scripts/test-unified-notification-engine-migration.sh
- -v
-      - name: Stop isolated PostgreSQL
-        if: always()
-        run: docker stop testagram-auth-ci || true
 
   saas-schema-integration:
     name: SaaS tenancy migration integration
