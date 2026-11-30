@@ -293,6 +293,9 @@ func apnsInvalidToken(status int, reason string) bool {
 }
 
 func (w *pushDeliveryWorker) sendFCM(ctx context.Context, platform, deviceToken, eventID, eventType string) pushOutcome {
+	if platform != "android" && platform != "ios" {
+		return pushOutcome{ErrorCode: "fcm_unsupported_platform"}
+	}
 	access, err := w.fcmAccessToken(ctx)
 	if err != nil {
 		return pushOutcome{ErrorCode: "fcm_auth_unavailable", Retryable: true}
