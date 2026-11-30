@@ -271,11 +271,7 @@ func (w *pushDeliveryWorker) send(ctx context.Context, provider, platform, token
 	}
 }
 
-func (w *pushDeliveryWorker) sendFCM(ctx context.Context, platform, deviceToken, eventID, eventType string) pushOutcome {
-	access, err := w.fcmAccessToken(ctx)
-	if err != nil {
-		return pushOutcome{ErrorCode: "fcm_auth_unavailable", Retryable: true}
-	}
+func fcmMessage(platform, deviceToken, eventID, eventType string) map[string]any {
 	message := map[string]any{"token": deviceToken, "data": safePushData(eventID, eventType)}
 	switch platform {
 	case "android":
@@ -288,10 +284,20 @@ func (w *pushDeliveryWorker) sendFCM(ctx context.Context, platform, deviceToken,
 				"sound": "default",
 			}},
 		}
-	default:
-		return pushOutcome{ErrorCode: "fcm_unsupported_platform"}
 	}
-	body, err := json.Marshal(map[string]any{"message": message})
+	return map[string]any{"message": message}
+}
+
+func apnsInvalidToken(status int, reason string) bool {
+	return status == 410 || reason == "Unregistered"
+}
+
+func (w *pushDeliveryWorker) sendFCM(ctx context.Context, platform, deviceToken, eventID, eventType string) pushOutcome {
+	access, err := w.fcmAccessToken(ctx)
+	if err != nil {
+		return pushOutcome{ErrorCode: "fcm_auth_unavailable", Retryable: true}
+	}
+	body, err := json.Marshal(fcmMessage(platform, deviceToken, eventID, eventType))
 	if err != nil {
 		return pushOutcome{ErrorCode: "fcm_payload_invalid"}
 	}
@@ -368,7 +374,7 @@ func (w *pushDeliveryWorker) sendAPNS(ctx context.Context, deviceToken, eventID,
 		Reason string `json:"reason"`
 	}
 	_ = json.Unmarshal(responseBody, &result)
-	if resp.StatusCode == 410 || result.Reason == "Unregistered" {
+	if apnsInvalidToken(resp.StatusCode, result.Reason) {
 		return pushOutcome{ErrorCode: "apns_unregistered", InvalidToken: true}
 	}
 	if resp.StatusCode == 429 || resp.StatusCode >= 500 || resp.StatusCode == 401 || resp.StatusCode == 403 {
