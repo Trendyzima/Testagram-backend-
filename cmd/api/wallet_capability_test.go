@@ -36,6 +36,30 @@ func TestMoneyAmount(t *testing.T) {
 	}
 }
 
+func TestParseKESMinorUnitsUsesExactIntegerArithmetic(t *testing.T) {
+	tests := []struct {
+		input string
+		want  string
+		ok    bool
+	}{
+		{input: "0.01", want: "1", ok: true},
+		{input: "1", want: "100", ok: true},
+		{input: "125.5", want: "12550", ok: true},
+		{input: "10000.00", want: "1000000", ok: true},
+		{input: "92233720368547758.08", want: "9223372036854775808", ok: true},
+		{input: "0.001", ok: false},
+		{input: "1e2", ok: false},
+		{input: "1.", ok: false},
+		{input: "-1.00", ok: false},
+	}
+	for _, test := range tests {
+		got, ok := parseKESMinorUnits(test.input)
+		if ok != test.ok || (ok && got.String() != test.want) {
+			t.Errorf("parseKESMinorUnits(%q) = (%v,%v), want (%s,%v)", test.input, got, ok, test.want, test.ok)
+		}
+	}
+}
+
 func TestValidWalletTransferStatusKey(t *testing.T) {
 	tests := []struct {
 		name  string

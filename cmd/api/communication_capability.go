@@ -107,33 +107,10 @@ func (s *service) nativeCommunicationCapability(w http.ResponseWriter, r *http.R
 	}
 	switch name {
 	case "testagram.media.token":
-		roomID := str("room_id")
-		roomType := str("room_type")
-		if roomType != "call" || !socialUUIDPattern.MatchString(roomID) {
-			fail("INVALID_MEDIA_ROOM", "Only an authorized call room is available on the Backend signaling service", http.StatusBadRequest)
-			return true
-		}
-		var conversationID string
-		e := s.db.QueryRow(ctx, `SELECT c.conversation_id::text FROM testagram_local.call_sessions c
-			WHERE c.id=$1 AND c.status IN ('ringing','active')
-			AND EXISTS(SELECT 1 FROM testagram_local.conversation_members cm WHERE cm.conversation_id=c.conversation_id AND cm.user_id=$2 AND cm.left_at IS NULL)
-			AND EXISTS(SELECT 1 FROM testagram_local.call_participants cp WHERE cp.call_id=c.id AND cp.user_id=$2 AND cp.left_at IS NULL)`, roomID, userID).Scan(&conversationID)
-		if e != nil {
-			fail("CALL_NOT_AVAILABLE", "Call is unavailable or access is denied", http.StatusForbidden)
-			return true
-		}
-		secret := strings.TrimSpace(os.Getenv("REALTIME_TICKET_SECRET"))
-		publicURL := strings.TrimRight(strings.TrimSpace(os.Getenv("REALTIME_PUBLIC_URL")), "/")
-		if secret == "" || publicURL == "" {
-			fail("REALTIME_NOT_CONFIGURED", "Secure call signaling is not configured", http.StatusServiceUnavailable)
-			return true
-		}
-		ticket, e := realtime.IssueScoped(secret, userID, roomID, "media:signal", time.Now(), 2*time.Minute)
-		if e != nil {
-			fail("REALTIME_TICKET_FAILED", "Could not issue call signaling access", http.StatusServiceUnavailable)
-			return true
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"token": ticket, "ws_url": publicURL + "/v1/realtime/rooms/" + roomID, "room_id": roomID, "room_type": "call", "role": "participant", "ice_servers": []any{map[string]any{"urls": "stun:stun.l.google.com:19302"}}})
+		// A signalling websocket and public STUN server are not a production
+		// media transport. Do not mint a media ticket until a real, authenticated
+		// SFU/TURN and media-encryption adapter is configured and accepted.
+		fail("CALL_MEDIA_NOT_READY", "Live call media is unavailable until Testagram's authenticated media transport, TURN and media-encryption lifecycle are implemented", http.StatusServiceUnavailable)
 		return true
 	case "testagram.realtime.ticket":
 		conversationID := str("conversation_id")
@@ -487,110 +464,11 @@ func (s *service) nativeCommunicationCapability(w http.ResponseWriter, r *http.R
 		_ = json.Unmarshal(metadata, &meta)
 		writeJSON(w, http.StatusOK, map[string]any{"id": id, "call_id": id, "conversation_id": cid, "created_by": creator, "provider": "testagram-p2p", "room_name": room, "kind": kind, "status": state, "e2ee_enabled": unverifiedCommunicationEncryptionState().Enabled, "e2ee_epoch": unverifiedCommunicationEncryptionState().Epoch, "metadata": meta, "created_at": created})
 		return true
-	case "testagram.calls.create":
-		conversationID := str("conversation_id")
-		kind := str("kind")
-		if kind == "" {
-			kind = "video"
-		}
-		if !socialUUIDPattern.MatchString(conversationID) || (kind != "voice" && kind != "video" && kind != "screen") {
-			fail("INVALID_CALL", "Call details are invalid", http.StatusBadRequest)
-			return true
-		}
-		room := newCallRoom()
-		if room == "" {
-			fail("CALL_ROOM_ENTROPY_UNAVAILABLE", "Could not securely generate a call room identifier", http.StatusServiceUnavailable)
-			return true
-		}
-		tx, e := s.db.Begin(ctx)
-		if e != nil {
-			fail("CALL_CREATE_FAILED", "Could not begin call creation", http.StatusServiceUnavailable)
-			return true
-		}
-		defer func() { _ = tx.Rollback(context.Background()) }()
-		var id string
-		e = tx.QueryRow(ctx, `INSERT INTO testagram_local.call_sessions(conversation_id,created_by,room_name,kind,e2ee_enabled)
-			SELECT $1,$2,$3,$4,FALSE
-			WHERE EXISTS(SELECT 1 FROM testagram_local.conversation_members WHERE conversation_id=$1 AND user_id=$2 AND left_at IS NULL)
-			AND (SELECT count(*) FROM testagram_local.conversation_members WHERE conversation_id=$1 AND left_at IS NULL)=2
-			RETURNING id::text`, conversationID, userID, room, kind).Scan(&id)
-		if errors.Is(e, pgx.ErrNoRows) {
-			fail("CONVERSATION_ACCESS_DENIED", "Conversation membership is required", http.StatusForbidden)
-			return true
-		}
-		if e != nil {
-			fail("CALL_CREATE_FAILED", "Could not create call session", http.StatusServiceUnavailable)
-			return true
-		}
-		if _, e = tx.Exec(ctx, "INSERT INTO testagram_local.call_participants(call_id,user_id) VALUES($1,$2)", id, userID); e != nil {
-			fail("CALL_CREATE_FAILED", "Could not register the call creator", http.StatusServiceUnavailable)
-			return true
-		}
-		if e = tx.Commit(ctx); e != nil {
-			fail("CALL_CREATE_FAILED", "Could not commit call creation", http.StatusServiceUnavailable)
-			return true
-		}
-		writeJSON(w, http.StatusCreated, map[string]any{"call_id": id, "provider": "testagram-p2p", "room_name": room, "kind": kind, "status": "ringing", "conversation_id": conversationID, "e2ee_enabled": false})
-		return true
-	case "testagram.calls.join":
-		id := str("call_id")
-		if !socialUUIDPattern.MatchString(id) {
-			fail("INVALID_CALL", "A valid call ID is required", http.StatusBadRequest)
-			return true
-		}
-		tx, e := s.db.Begin(ctx)
-		if e != nil {
-			fail("CALL_JOIN_FAILED", "Could not begin call join", http.StatusServiceUnavailable)
-			return true
-		}
-		defer func() { _ = tx.Rollback(context.Background()) }()
-		var callStatus string
-		err := tx.QueryRow(ctx, "SELECT status FROM testagram_local.call_sessions WHERE id=$1 FOR UPDATE", id).Scan(&callStatus)
-		if errors.Is(err, pgx.ErrNoRows) || (err == nil && callStatus != "ringing" && callStatus != "active") {
-			fail("CALL_NOT_AVAILABLE", "Call is unavailable or access is denied", http.StatusNotFound)
-			return true
-		}
-		if err != nil {
-			fail("CALL_JOIN_FAILED", "Could not lock call session", http.StatusServiceUnavailable)
-			return true
-		}
-		var member, alreadyJoined bool
-		if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM testagram_local.conversation_members cm JOIN testagram_local.call_sessions c ON c.conversation_id=cm.conversation_id WHERE c.id=$1 AND cm.user_id=$2 AND cm.left_at IS NULL)", id, userID).Scan(&member); err != nil {
-			fail("CALL_JOIN_FAILED", "Could not verify conversation membership", http.StatusServiceUnavailable)
-			return true
-		}
-		if !member {
-			fail("CALL_NOT_AVAILABLE", "Call is unavailable or access is denied", http.StatusNotFound)
-			return true
-		}
-		if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM testagram_local.call_participants WHERE call_id=$1 AND user_id=$2 AND left_at IS NULL)", id, userID).Scan(&alreadyJoined); err != nil {
-			fail("CALL_JOIN_FAILED", "Could not verify call participation", http.StatusServiceUnavailable)
-			return true
-		}
-		if !alreadyJoined {
-			var activeParticipants int
-			if err = tx.QueryRow(ctx, "SELECT count(*) FROM testagram_local.call_participants WHERE call_id=$1 AND left_at IS NULL", id).Scan(&activeParticipants); err != nil {
-				fail("CALL_JOIN_FAILED", "Could not verify call capacity", http.StatusServiceUnavailable)
-				return true
-			}
-			if activeParticipants >= 2 {
-				fail("CALL_FULL", "This call already has its maximum two participants", http.StatusConflict)
-				return true
-			}
-		}
-		if _, err = tx.Exec(ctx, "INSERT INTO testagram_local.call_participants(call_id,user_id) VALUES($1,$2) ON CONFLICT(call_id,user_id) DO UPDATE SET joined_at=now(),left_at=NULL", id, userID); err != nil {
-			fail("CALL_JOIN_FAILED", "Could not register call participant", http.StatusServiceUnavailable)
-			return true
-		}
-		if _, err = tx.Exec(ctx, "UPDATE testagram_local.call_sessions SET status='active',started_at=COALESCE(started_at,now()) WHERE id=$1", id); err != nil {
-			fail("CALL_JOIN_FAILED", "Could not activate call session", http.StatusServiceUnavailable)
-			return true
-		}
-		if err = tx.Commit(ctx); err != nil {
-			fail("CALL_JOIN_FAILED", "Could not commit call join", http.StatusServiceUnavailable)
-			return true
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"call_id": id, "joined": true})
+	case "testagram.calls.create", "testagram.calls.join":
+		// Creating a database room is not a call. Keep the public capability
+		// disabled until a real media provider, scoped participant credentials,
+		// TURN, and encrypted media negotiation are implemented end to end.
+		fail("CALL_TRANSPORT_NOT_READY", "Live calls are unavailable until authenticated media transport and encrypted media negotiation are ready", http.StatusServiceUnavailable)
 		return true
 	case "testagram.calls.end":
 		id := str("call_id")

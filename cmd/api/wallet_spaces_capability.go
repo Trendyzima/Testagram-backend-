@@ -5,9 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"math"
+	"math/big"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -28,27 +29,74 @@ func validWalletUsername(value string) bool {
 	return true
 }
 
-func moneyAmount(value any) (string, float64, bool) {
-	var raw string
+func parseKESMinorUnits(raw string) (*big.Int, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || len(raw) > 32 || strings.ContainsAny(raw, "+-eE, \t\r\n") {
+		return nil, false
+	}
+	parts := strings.Split(raw, ".")
+	if len(parts) > 2 || parts[0] == "" || (len(parts) == 2 && parts[1] == "") {
+		return nil, false
+	}
+	for _, r := range parts[0] {
+		if r < '0' || r > '9' {
+			return nil, false
+		}
+	}
+	whole, ok := new(big.Int).SetString(parts[0], 10)
+	if !ok {
+		return nil, false
+	}
+	fraction := ""
+	if len(parts) == 2 {
+		fraction = parts[1]
+		if len(fraction) > 2 {
+			return nil, false
+		}
+		for _, r := range fraction {
+			if r < '0' || r > '9' {
+				return nil, false
+			}
+		}
+	}
+	if len(fraction) == 1 {
+		fraction += "0"
+	}
+	if fraction == "" {
+		fraction = "00"
+	}
+	cents, ok := new(big.Int).SetString(fraction, 10)
+	if !ok {
+		return nil, false
+	}
+	whole.Mul(whole, big.NewInt(100))
+	return whole.Add(whole, cents), true
+}
+
+func moneyAmount(value any) (string, *big.Int, bool) {
+	var minor *big.Int
 	switch v := value.(type) {
 	case string:
-		raw = strings.TrimSpace(v)
-	case float64:
-		if math.IsNaN(v) || math.IsInf(v, 0) || math.Abs(v*100-math.Round(v*100)) > 0.000001 {
-			return "", 0, false
+		var ok bool
+		minor, ok = parseKESMinorUnits(v)
+		if !ok {
+			return "", nil, false
 		}
-		raw = strconv.FormatFloat(v, 'f', 2, 64)
+	case float64:
+		if math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 || v > 10000 ||
+			math.Abs(v*100-math.Round(v*100)) > 0.000001 {
+			return "", nil, false
+		}
+		minor = big.NewInt(int64(math.Round(v * 100)))
 	default:
-		return "", 0, false
+		return "", nil, false
 	}
-	if len(raw) == 0 || len(raw) > 24 || strings.ContainsAny(raw, "eE,+- ") {
-		return "", 0, false
+	if minor.Sign() <= 0 || minor.Cmp(big.NewInt(1000000)) > 0 {
+		return "", nil, false
 	}
-	n, err := strconv.ParseFloat(raw, 64)
-	if err != nil || n <= 0 || n > 10000 || math.Abs(n*100-math.Round(n*100)) > 0.000001 {
-		return "", 0, false
-	}
-	return strconv.FormatFloat(n, 'f', 2, 64), n, true
+	whole, cents := new(big.Int), new(big.Int)
+	whole.QuoRem(minor, big.NewInt(100), cents)
+	return fmt.Sprintf("%s.%02d", whole.String(), cents.Int64()), minor, true
 }
 
 var errWalletIdempotencyConflict = errors.New("wallet idempotency key payload conflict")
@@ -75,7 +123,7 @@ func walletTransferTx(ctx context.Context, tx pgx.Tx, sender, recipient, amount,
 	if err != nil {
 		return "", false, err
 	}
-	balances := map[string]float64{}
+	balances := map[string]*big.Int{}
 	currencies := map[string]string{}
 	statuses := map[string]string{}
 	for rows.Next() {
@@ -84,10 +132,10 @@ func walletTransferTx(ctx context.Context, tx pgx.Tx, sender, recipient, amount,
 			rows.Close()
 			return "", false, err
 		}
-		value, parseErr := strconv.ParseFloat(balance, 64)
-		if parseErr != nil {
+		value, valid := parseKESMinorUnits(balance)
+		if !valid {
 			rows.Close()
-			return "", false, parseErr
+			return "", false, fmt.Errorf("wallet balance is not a valid KES decimal")
 		}
 		balances[id] = value
 		currencies[id] = strings.TrimSpace(currency)
@@ -118,8 +166,11 @@ func walletTransferTx(ctx context.Context, tx pgx.Tx, sender, recipient, amount,
 	if err != pgx.ErrNoRows {
 		return "", false, err
 	}
-	amountValue, _ := strconv.ParseFloat(amount, 64)
-	if balances[sender]+0.000001 < amountValue {
+	amountMinor, validAmount := parseKESMinorUnits(amount)
+	if !validAmount || amountMinor.Sign() <= 0 {
+		return "", false, fmt.Errorf("transfer amount is not a valid KES decimal")
+	}
+	if balances[sender].Cmp(amountMinor) < 0 {
 		return "", false, pgx.ErrNoRows
 	}
 	var transferID string
