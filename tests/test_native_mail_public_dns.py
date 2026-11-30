@@ -1,5 +1,6 @@
 import importlib.util
 import pathlib
+import threading
 import unittest
 
 
@@ -74,12 +75,15 @@ class NativeMailPublicDNSTests(unittest.TestCase):
             MODULE.verify_resolver("https://resolver.invalid", self.ip, self.public_key, self.lookup)
 
     def test_public_gate_retries_propagation_failures(self):
-        attempts = {"count": 0}
+        first_failure_pending = True
+        lock = threading.Lock()
 
         def delayed_lookup(endpoint, name, record_type):
-            attempts["count"] += 1
-            if attempts["count"] == 1:
-                raise OSError("resolver has not observed the new record")
+            nonlocal first_failure_pending
+            with lock:
+                if first_failure_pending:
+                    first_failure_pending = False
+                    raise OSError("resolver has not observed the new record")
             return self.lookup(endpoint, name, record_type)
 
         result = MODULE.verify_public_dns(
