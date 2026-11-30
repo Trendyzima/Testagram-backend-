@@ -139,8 +139,7 @@ func newPushDeliveryWorker(db *pgxpool.Pool) (*pushDeliveryWorker, error) {
 }
 
 func parsePushRSAPrivateKey(raw string) (*rsa.PrivateKey, error) {
-	block, _ := pem.Decode([]byte(strings.ReplaceAll(raw, "\n", "
-")))
+	block, _ := pem.Decode([]byte(strings.ReplaceAll(raw, string([]byte{92, 110}), string([]byte{10}))))
 	if block == nil { return nil, errors.New("missing PEM block") }
 	if key, err := x509.ParsePKCS8PrivateKey(block.Bytes); err == nil {
 		if rsaKey, ok := key.(*rsa.PrivateKey); ok { return rsaKey, nil }
@@ -149,8 +148,7 @@ func parsePushRSAPrivateKey(raw string) (*rsa.PrivateKey, error) {
 }
 
 func parsePushECDSAPrivateKey(raw string) (*ecdsa.PrivateKey, error) {
-	block, _ := pem.Decode([]byte(strings.ReplaceAll(strings.TrimSpace(raw), "\n", "
-")))
+	block, _ := pem.Decode([]byte(strings.ReplaceAll(strings.TrimSpace(raw), string([]byte{92, 110}), string([]byte{10}))))
 	if block == nil { return nil, errors.New("missing PEM block") }
 	if key, err := x509.ParsePKCS8PrivateKey(block.Bytes); err == nil {
 		if ecKey, ok := key.(*ecdsa.PrivateKey); ok { return ecKey, nil }
