@@ -72,14 +72,8 @@ SELECT gap FROM gaps ORDER BY gap;
 SQL
 )"
 
-if [[ -n "${gaps//[/}" ]]; then
+if [[ -n "$(printf '%s' "$gaps" | tr -d '[:space:]')" ]]; then
   printf 'FAIL: posts-search media metadata schema is incomplete for the configured PostgreSQL role.\n%s\n' "$gaps" >&2
-  exit 1
-fi
-
-echo "PASS: posts-search media metadata/replica relations, columns and SELECT privileges are present."
-\r\n\t ']/}" ]]; then
-  printf 'FAIL: posts-search media metadata schema is incomplete for the configured PostgreSQL role.\\n%s\\n' "$gaps" >&2
   exit 1
 fi
 
