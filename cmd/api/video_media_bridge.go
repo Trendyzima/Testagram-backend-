@@ -144,8 +144,8 @@ func (s *service) videoMediaAssetVisibility(w http.ResponseWriter, r *http.Reque
 		WHERE object_key=$1 AND owner_id=$2 AND storage_provider='data-centre' AND storage_namespace='media-public' AND status='ready'`, in.Key, in.OwnerID)
 	if err != nil { http.Error(w, "video media visibility update failed", http.StatusServiceUnavailable); return }
 	if result.RowsAffected() != 1 {
-		var visibility string
-		if err := s.db.QueryRow(r.Context(), "SELECT visibility FROM testagram_media.assets WHERE object_key=$1 AND owner_id=$2 AND storage_provider='data-centre'", in.Key, in.OwnerID).Scan(&visibility); err != nil || visibility != "public" {
+		var visibility, namespace string
+		if err := s.db.QueryRow(r.Context(), "SELECT visibility,storage_namespace FROM testagram_media.assets WHERE object_key=$1 AND owner_id=$2 AND storage_provider='data-centre'", in.Key, in.OwnerID).Scan(&visibility,&namespace); err != nil || visibility != "public" || namespace != "media-public" {
 			http.Error(w, "video media asset not found or not publishable", http.StatusConflict); return
 		}
 	}
