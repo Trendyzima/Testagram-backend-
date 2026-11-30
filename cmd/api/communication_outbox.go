@@ -71,7 +71,7 @@ func (s *service) runCommunicationOutbox(ctx context.Context) {
 }
 
 func (s *service) claimCommunicationOutbox(ctx context.Context, workerID string, limit int) ([]communicationOutboxRow, error) {
-	rows, err := s.db.Query(ctx,`WITH due AS (
+	rows, err := s.db.Query(ctx, `WITH due AS (
 		SELECT id FROM testagram_local.communication_outbox
 		WHERE status IN ('pending','failed') AND next_attempt_at<=now()
 		  AND (lease_until IS NULL OR lease_until<now())
@@ -135,7 +135,7 @@ func (s *service) publishCommunicationEvent(ctx context.Context, client *http.Cl
 }
 
 func (s *service) completeCommunicationOutbox(ctx context.Context, workerID string, id int64) {
-	_, err := s.db.Exec(ctx,`UPDATE testagram_local.communication_outbox
+	_, err := s.db.Exec(ctx, `UPDATE testagram_local.communication_outbox
 		SET status='sent',sent_at=now(),claimed_by=NULL,lease_until=NULL,last_error=''
 		WHERE id=$1 AND status='processing' AND claimed_by=$2`, id, workerID)
 	if err != nil {
