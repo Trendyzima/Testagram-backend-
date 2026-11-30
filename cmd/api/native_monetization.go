@@ -175,11 +175,54 @@ func (s *service) nativeMonetizationCapability(w http.ResponseWriter, r *http.Re
 			fail("INVALID_SUBSCRIPTION_REQUEST", "A different creator_id and a valid idempotency_key are required", http.StatusBadRequest)
 			return true
 		}
+		tx, err := s.db.Begin(ctx)
+		if err != nil {
+			fail("SUBSCRIPTION_START_FAILED", "Subscription could not be started", http.StatusServiceUnavailable)
+			return true
+		}
+		defer tx.Rollback(ctx)
+
+		// Reconcile a previous committed request before checking the current plan
+		// or active period. A creator may have since paused or repriced the plan.
+		replay := func() bool {
+			var transferID, recipientID, kind string
+			err := tx.QueryRow(ctx, `SELECT id::text,recipient_id::text,kind FROM testagram_local.wallet_transfers
+				WHERE sender_id=$1 AND idempotency_key=$2`, userID, key).Scan(&transferID, &recipientID, &kind)
+			if err == pgx.ErrNoRows {
+				return false
+			}
+			if err != nil {
+				fail("SUBSCRIPTION_RECOVERY_UNAVAILABLE", "Original subscription payment could not be reconciled", http.StatusServiceUnavailable)
+				return true
+			}
+			if recipientID != creatorID || kind != "subscription" {
+				fail("SUBSCRIPTION_IDEMPOTENCY_CONFLICT", "This idempotency key was already used for a different wallet request", http.StatusConflict)
+				return true
+			}
+			var subscriptionID, storedStatus string
+			var storedEnd time.Time
+			err = tx.QueryRow(ctx, `SELECT id::text,status,current_period_end FROM testagram_local.creator_subscriptions
+				WHERE transfer_id=$1`, transferID).Scan(&subscriptionID, &storedStatus, &storedEnd)
+			if err != nil {
+				fail("SUBSCRIPTION_RECOVERY_REQUIRED", "The original subscription transfer exists but its subscription record needs reconciliation", http.StatusServiceUnavailable)
+				return true
+			}
+			if err = tx.Commit(ctx); err != nil {
+				fail("SUBSCRIPTION_READ_FAILED", "Subscription status could not be confirmed", http.StatusServiceUnavailable)
+				return true
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"subscription_id": subscriptionID, "creator_id": creatorID, "transfer_id": transferID, "status": storedStatus, "current_period_end": storedEnd, "duplicate": true})
+			return true
+		}
+		if replay() {
+			return true
+		}
+
 		var planID, price, planTitle string
-		err := s.db.QueryRow(ctx, `SELECT p.id::text,p.monthly_price::text,p.title
+		err = tx.QueryRow(ctx, `SELECT p.id::text,p.monthly_price::text,p.title
 			FROM testagram_local.creator_subscription_plans p
 			JOIN testagram_local.accounts a ON a.user_id=p.creator_id AND a.account_status='active'
-			WHERE p.creator_id=$1 AND p.status='active'`, creatorID).Scan(&planID, &price, &planTitle)
+			WHERE p.creator_id=$1 AND p.status='active' FOR SHARE OF p`, creatorID).Scan(&planID, &price, &planTitle)
 		if err == pgx.ErrNoRows {
 			fail("SUBSCRIPTION_PLAN_NOT_AVAILABLE", "This creator does not currently accept subscriptions", http.StatusNotFound)
 			return true
@@ -188,22 +231,23 @@ func (s *service) nativeMonetizationCapability(w http.ResponseWriter, r *http.Re
 			fail("SUBSCRIPTION_PLAN_UNAVAILABLE", "Creator subscription plan could not be loaded", http.StatusServiceUnavailable)
 			return true
 		}
-		tx, err := s.db.Begin(ctx)
-		if err != nil {
-			fail("SUBSCRIPTION_START_FAILED", "Subscription could not be started", http.StatusServiceUnavailable)
-			return true
-		}
-		defer tx.Rollback(ctx)
+
 		var existingID, existingStatus string
 		var periodEnd time.Time
 		err = tx.QueryRow(ctx, `SELECT id::text,status,current_period_end FROM testagram_local.creator_subscriptions
 			WHERE subscriber_id=$1 AND creator_id=$2 FOR UPDATE`, userID, creatorID).Scan(&existingID, &existingStatus, &periodEnd)
-		if err == nil && existingStatus == "active" && periodEnd.After(time.Now().UTC()) {
-			fail("SUBSCRIPTION_ALREADY_ACTIVE", "You already have an active subscription to this creator", http.StatusConflict)
-			return true
-		}
 		if err != nil && err != pgx.ErrNoRows {
 			fail("SUBSCRIPTION_READ_FAILED", "Existing subscription could not be checked", http.StatusServiceUnavailable)
+			return true
+		}
+		// A concurrent identical request may have committed while this request
+		// waited on the subscription row. Check again before rejecting an active
+		// period as a new purchase.
+		if replay() {
+			return true
+		}
+		if err == nil && existingStatus == "active" && periodEnd.After(time.Now().UTC()) {
+			fail("SUBSCRIPTION_ALREADY_ACTIVE", "You already have an active subscription to this creator", http.StatusConflict)
 			return true
 		}
 		if err == nil && existingStatus == "active" {
@@ -212,7 +256,9 @@ func (s *service) nativeMonetizationCapability(w http.ResponseWriter, r *http.Re
 				return true
 			}
 		}
-		transferID, duplicate, transferErr := walletTransferTx(ctx, tx, userID, creatorID, price, "subscription", "Creator subscription: "+planTitle, key)
+
+		note := "Creator subscription: " + planTitle
+		transferID, duplicate, transferErr := walletTransferTx(ctx, tx, userID, creatorID, price, "subscription", note, key)
 		if transferErr != nil {
 			if transferErr == pgx.ErrNoRows {
 				fail("INSUFFICIENT_WALLET_BALANCE", "Your available wallet balance is too low for this subscription", http.StatusConflict)
