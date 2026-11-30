@@ -16,6 +16,7 @@ const maxResponseBytes = 64 << 10
 // ErrResponseCommitted means an HLS response has started and must not be replaced with a JSON error body.
 var ErrResponseCommitted = errors.New("video response already committed")
 const maxVideoSegmentBytes = 256 << 20
+const maxVideoPosterBytes = 32 << 20
 
 type Client struct {
 	baseURL *url.URL
@@ -144,6 +145,23 @@ func (c *Client) proxy(w http.ResponseWriter, r *http.Request, path, userToken, 
 		return fmt.Errorf("Data Centre video request failed: %w", err)
 	}
 	defer resp.Body.Close()
+	if strings.HasSuffix(path, "/poster") && resp.StatusCode == http.StatusOK {
+		if resp.ContentLength > maxVideoPosterBytes { return errors.New("Data Centre video poster exceeds the 32 MiB limit") }
+		for _, header := range []string{"Content-Type", "Content-Length", "ETag", "Last-Modified"} {
+			if value := resp.Header.Get(header); value != "" { w.Header().Set(header, value) }
+		}
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if value := resp.Header.Get("Cache-Control"); value != "" { w.Header().Set("Cache-Control", value) } else { w.Header().Set("Cache-Control", "public, max-age=0, s-maxage=300") }
+		w.WriteHeader(resp.StatusCode)
+		written, copyErr := io.Copy(w, io.LimitReader(resp.Body, maxVideoPosterBytes))
+		if copyErr != nil { return fmt.Errorf("%w: poster stream failed: %v", ErrResponseCommitted, copyErr) }
+		if resp.ContentLength >= 0 && written != resp.ContentLength { return fmt.Errorf("%w: poster body ended before Content-Length", ErrResponseCommitted) }
+		if resp.ContentLength < 0 && written == maxVideoPosterBytes {
+			var probe [1]byte
+			if n, probeErr := io.ReadFull(resp.Body, probe[:]); n > 0 { return fmt.Errorf("%w: poster exceeds 32 MiB limit", ErrResponseCommitted) } else if probeErr != nil && !errors.Is(probeErr, io.EOF) { return fmt.Errorf("%w: poster stream limit check failed: %v", ErrResponseCommitted, probeErr) }
+		}
+		return nil
+	}
 	if resp.StatusCode == http.StatusTemporaryRedirect && strings.HasSuffix(path, "/poster") && cdnBaseURL != "" {
 		if !validPosterCDNRedirect(resp.Header.Get("Location"), cdnBaseURL) {
 			return errors.New("Data Centre poster redirect is not an approved CDN object URL")
