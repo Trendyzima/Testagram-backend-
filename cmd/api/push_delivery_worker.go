@@ -115,28 +115,48 @@ func newPushDeliveryWorker(db *pgxpool.Pool) (*pushDeliveryWorker, error) {
 	if err != nil {
 		return nil, errors.New("FCM service-account private key is invalid")
 	}
-	apnsKey, err := parsePushECDSAPrivateKey(env("TESTAGRAM_APNS_PRIVATE_KEY", ""))
+	apns, err := loadAPNSProviderConfig(
+		env("TESTAGRAM_APNS_TEAM_ID", ""),
+		env("TESTAGRAM_APNS_KEY_ID", ""),
+		env("TESTAGRAM_APNS_TOPIC", ""),
+		env("TESTAGRAM_APNS_PRIVATE_KEY", ""),
+		strings.EqualFold(env("TESTAGRAM_APNS_USE_SANDBOX", "false"), "true"),
+	)
 	if err != nil {
-		return nil, errors.New("TESTAGRAM_APNS_PRIVATE_KEY must be a valid P-256 EC private key")
-	}
-	apns := apnsProviderConfig{
-		TeamID:     strings.TrimSpace(env("TESTAGRAM_APNS_TEAM_ID", "")),
-		KeyID:      strings.TrimSpace(env("TESTAGRAM_APNS_KEY_ID", "")),
-		Topic:      strings.TrimSpace(env("TESTAGRAM_APNS_TOPIC", "")),
-		PrivateKey: apnsKey,
-		Host:       "https://api.push.apple.com",
-	}
-	if strings.EqualFold(env("TESTAGRAM_APNS_USE_SANDBOX", "false"), "true") {
-		apns.Host = "https://api.sandbox.push.apple.com"
-	}
-	if apns.TeamID == "" || apns.KeyID == "" || apns.Topic == "" || apns.PrivateKey.Curve.Params().Name != "P-256" {
-		return nil, errors.New("APNs team ID, key ID, topic and P-256 signing key are required")
+		return nil, err
 	}
 	client := &http.Client{
 		Timeout:       12 * time.Second,
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	return &pushDeliveryWorker{db: db, aead: aead, http: client, fcm: account, fcmKey: fcmKey, apns: apns}, nil
+}
+
+// loadAPNSProviderConfig keeps direct APNs optional when both mobile
+// platforms use FCM. Firebase forwards iOS messages to APNs using the APNs
+// key configured in the Firebase project; the Backend only needs its FCM
+// service account for that path. Direct APNs credentials are required only
+// when an iOS device registers provider=apns.
+func loadAPNSProviderConfig(teamID, keyID, topic, privateKey string, sandbox bool) (apnsProviderConfig, error) {
+	teamID = strings.TrimSpace(teamID)
+	keyID = strings.TrimSpace(keyID)
+	topic = strings.TrimSpace(topic)
+	privateKey = strings.TrimSpace(privateKey)
+	if teamID == "" && keyID == "" && topic == "" && privateKey == "" {
+		return apnsProviderConfig{}, nil
+	}
+	if teamID == "" || keyID == "" || topic == "" || privateKey == "" {
+		return apnsProviderConfig{}, errors.New("direct APNs requires team ID, key ID, topic and P-256 signing key together")
+	}
+	key, err := parsePushECDSAPrivateKey(privateKey)
+	if err != nil || key.Curve.Params().Name != "P-256" {
+		return apnsProviderConfig{}, errors.New("TESTAGRAM_APNS_PRIVATE_KEY must be a valid P-256 EC private key")
+	}
+	host := "https://api.push.apple.com"
+	if sandbox {
+		host = "https://api.sandbox.push.apple.com"
+	}
+	return apnsProviderConfig{TeamID: teamID, KeyID: keyID, Topic: topic, PrivateKey: key, Host: host}, nil
 }
 
 func parsePushRSAPrivateKey(raw string) (*rsa.PrivateKey, error) {
@@ -353,6 +373,9 @@ func (w *pushDeliveryWorker) sendFCM(ctx context.Context, platform, deviceToken,
 }
 
 func (w *pushDeliveryWorker) sendAPNS(ctx context.Context, deviceToken, eventID, eventType string) pushOutcome {
+	if w.apns.PrivateKey == nil {
+		return pushOutcome{ErrorCode: "apns_provider_not_configured", Retryable: true}
+	}
 	bearer, err := w.apnsBearer()
 	if err != nil {
 		return pushOutcome{ErrorCode: "apns_auth_unavailable", Retryable: true}
