@@ -48,6 +48,26 @@ func TestNativeAuthSessionRotationReplayAndRevocation(t *testing.T) {
 	}
 	defer db.Close()
 
+	// This test owns the minimal push-device schema it exercises. Keep it
+	// self-contained across the dedicated session job and the broader Backend
+	// PostgreSQL integration matrix, whose migration subsets differ.
+	_, err = db.Exec(ctx, `CREATE TABLE IF NOT EXISTS testagram_local.push_devices (
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		user_id UUID NOT NULL REFERENCES testagram_local.accounts(user_id) ON DELETE CASCADE,
+		platform TEXT NOT NULL CHECK(platform IN ('android','ios')),
+		provider TEXT NOT NULL CHECK(provider IN ('fcm','apns')),
+		token_hash BYTEA NOT NULL UNIQUE,
+		token_ciphertext BYTEA NOT NULL,
+		token_nonce BYTEA NOT NULL,
+		enabled BOOLEAN NOT NULL DEFAULT TRUE,
+		last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+		created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+		updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+	)`)
+	if err != nil {
+		t.Fatalf("create push-device integration schema: %v", err)
+	}
+
 	t.Setenv("TESTAGRAM_AUTH_JWT_SECRET", strings.Repeat("native-auth-integration-secret-", 2))
 	t.Setenv("TESTAGRAM_AUTH_PROVIDER", "native")
 	t.Setenv("TESTAGRAM_PUSH_TOKEN_ENCRYPTION_KEY", strings.Repeat("ab", 32))
