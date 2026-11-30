@@ -4,13 +4,13 @@
 set -Eeuo pipefail
 umask 077
 
-script_dir="$(cd -- "$(dirname -- "\${BASH_SOURCE[0]}")" && pwd)"
-compose_file="\${COMPOSE_FILE:-$script_dir/docker-compose.yml}"
-env_file="\${ENV_FILE:-$script_dir/.env}"
-backup_dir="\${BACKUP_DIR:-$script_dir/backups}"
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+compose_file="${COMPOSE_FILE:-$script_dir/docker-compose.yml}"
+env_file="${ENV_FILE:-$script_dir/.env}"
+backup_dir="${BACKUP_DIR:-$script_dir/backups}"
 migration="20261130_notification_push_attempts.sql"
 
-[[ "\${CONFIRM_NOTIFICATION_PUSH_MIGRATION:-}" == "APPLY-NOTIFICATION-PUSH-MIGRATION" ]] || {
+[[ "${CONFIRM_NOTIFICATION_PUSH_MIGRATION:-}" == "APPLY-NOTIFICATION-PUSH-MIGRATION" ]] || {
   echo "Set CONFIRM_NOTIFICATION_PUSH_MIGRATION=APPLY-NOTIFICATION-PUSH-MIGRATION after reviewing the additive migration." >&2
   exit 1
 }
