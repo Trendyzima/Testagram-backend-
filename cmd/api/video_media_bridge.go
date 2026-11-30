@@ -175,7 +175,7 @@ func (s *service) videoMediaAssetPublish(w http.ResponseWriter, r *http.Request)
 		OwnerID string `json:"owner_id"`
 		Keys []string `json:"keys"`
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxVideoMediaBridgeBody)
+	r.Body = http.MaxBytesReader(w, r.Body, maxVideoMediaPublishBody)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&in); err != nil || decoder.Decode(&struct{}{}) != io.EOF {
