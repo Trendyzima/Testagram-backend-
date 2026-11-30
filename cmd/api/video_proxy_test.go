@@ -59,6 +59,7 @@ func TestVideoProxyRejectsMalformedVideoIDs(t *testing.T) {
 		{http.MethodGet, "/api/video/uploads/not-a-uuid"},
 		{http.MethodDelete, "/api/video/uploads/not-a-uuid"},
 		{http.MethodPost, "/api/video/uploads/not-a-uuid/publish"},
+		{http.MethodGet, "/api/video/channels/not-a-uuid"},
 		{http.MethodPost, "/api/video/channels/not-a-uuid/subscribe"},
 		{http.MethodDelete, "/api/video/channels/not-a-uuid/subscribe"},
 	}
@@ -118,6 +119,7 @@ func TestVideoPublicPlaybackRoutesDoNotRequireUserBearer(t *testing.T) {
 	handler := (&service{}).routes()
 	for _, tc := range []struct{ method, path string }{
 		{http.MethodGet, "/api/video/feed"},
+		{http.MethodGet, "/api/video/channels/00000000-0000-4000-8000-000000000001"},
 		{http.MethodPost, "/api/video/uploads/00000000-0000-4000-8000-000000000001/view"},
 		{http.MethodGet, "/api/video/uploads/00000000-0000-4000-8000-000000000001/manifest"},
 	} {
