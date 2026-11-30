@@ -251,6 +251,10 @@ func (s *service) revokeNativeSession(ctx context.Context, claims authClaims, al
 			return err
 		}
 		defer func() { _ = tx.Rollback(context.Background()) }()
+		// Serialize logout-all against device registration for this account.
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", claims.Subject); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, "UPDATE testagram_auth.identities SET token_version=token_version+1,updated_at=now() WHERE user_id=$1::uuid", claims.Subject); err != nil {
 			return err
 		}
