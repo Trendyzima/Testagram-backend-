@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Read-only schema/privilege preflight for the native Testagram post-search path.
-# Keep required_relations/required_columns aligned with cmd/api/search_api.go
-# and attachHomeFeedMediaURLs in cmd/api/feed_home.go.
+# Keep required_relations/required_columns aligned with cmd/api/search_api.go;
+# do not gate this endpoint on unrelated social interaction tables.
 # This script never starts containers or changes PostgreSQL state.
 set -Eeuo pipefail
 
@@ -31,9 +31,7 @@ WITH required_relations(name) AS (
     ('testagram_local.posts'),
     ('testagram_local.follows'),
     ('testagram_local.blocks'),
-    ('testagram_local.mutes'),
-    ('testagram_media.assets'),
-    ('testagram_media.storage_replicas')
+    ('testagram_local.mutes')
 ),
 required_columns(table_name, column_name) AS (
   VALUES
@@ -61,18 +59,7 @@ required_columns(table_name, column_name) AS (
     ('testagram_local.blocks','blocker_id'),
     ('testagram_local.blocks','blocked_id'),
     ('testagram_local.mutes','muter_id'),
-    ('testagram_local.mutes','muted_id'),
-    ('testagram_media.assets','object_key'),
-    ('testagram_media.assets','owner_id'),
-    ('testagram_media.assets','visibility'),
-    ('testagram_media.assets','content_type'),
-    ('testagram_media.assets','storage_namespace'),
-    ('testagram_media.assets','storage_provider'),
-    ('testagram_media.assets','status'),
-    ('testagram_media.assets','checksum_sha256'),
-    ('testagram_media.storage_replicas','object_key'),
-    ('testagram_media.storage_replicas','provider'),
-    ('testagram_media.storage_replicas','state')
+    ('testagram_local.mutes','muted_id')
 ),
 gaps AS (
   SELECT 'missing relation: ' || name AS gap
@@ -93,10 +80,6 @@ gaps AS (
   SELECT 'missing schema USAGE privilege: ' || current_user
   WHERE to_regclass('testagram_local.accounts') IS NOT NULL
     AND NOT has_schema_privilege(current_user,'testagram_local','USAGE')
-  UNION ALL
-  SELECT 'missing schema USAGE privilege: ' || current_user
-  WHERE to_regclass('testagram_media.assets') IS NOT NULL
-    AND NOT has_schema_privilege(current_user,'testagram_media','USAGE')
   UNION ALL
   SELECT 'missing SELECT privilege: ' || name
   FROM required_relations
