@@ -108,7 +108,14 @@ def verify_resolver(
         for record in answers(results[("tg2026._domainkey.testagram.site", "TXT")], "TXT")
         if normalize_txt(record).lower().startswith("v=dkim1")
     ]
-    if len(dkim_records) != 1 or f"p={expected_dkim_public_key}" not in dkim_records[0]:
+    dkim_public_keys = [
+        value.strip()
+        for record in dkim_records
+        for part in record.split(";")
+        for key, separator, value in [part.strip().partition("=")]
+        if separator and key.strip().lower() == "p"
+    ]
+    if len(dkim_records) != 1 or len(dkim_public_keys) != 1 or dkim_public_keys[0] != expected_dkim_public_key:
         raise RuntimeError("Testagram tg2026 DKIM public key is not visible through the public resolver")
 
     dmarc_records = [
