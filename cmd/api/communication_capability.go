@@ -107,11 +107,7 @@ func (s *service) nativeCommunicationCapability(w http.ResponseWriter, r *http.R
 	}
 	switch name {
 	case "testagram.media.token":
-		// A signalling websocket and public STUN server are not a production
-		// media transport. Do not mint a media ticket until a real, authenticated
-		// SFU/TURN and media-encryption adapter is configured and accepted.
-		fail("CALL_MEDIA_NOT_READY", "Live call media is unavailable until Testagram's authenticated media transport, TURN and media-encryption lifecycle are implemented", http.StatusServiceUnavailable)
-		return true
+		return s.issueCallMediaToken(w, r, requestID, userID, body)
 	case "testagram.realtime.ticket":
 		conversationID := str("conversation_id")
 		if !socialUUIDPattern.MatchString(conversationID) {
@@ -464,57 +460,12 @@ func (s *service) nativeCommunicationCapability(w http.ResponseWriter, r *http.R
 		_ = json.Unmarshal(metadata, &meta)
 		writeJSON(w, http.StatusOK, map[string]any{"id": id, "call_id": id, "conversation_id": cid, "created_by": creator, "provider": "testagram-p2p", "room_name": room, "kind": kind, "status": state, "e2ee_enabled": unverifiedCommunicationEncryptionState().Enabled, "e2ee_epoch": unverifiedCommunicationEncryptionState().Epoch, "metadata": meta, "created_at": created})
 		return true
-	case "testagram.calls.create", "testagram.calls.join":
-		// Creating a database room is not a call. Keep the public capability
-		// disabled until a real media provider, scoped participant credentials,
-		// TURN, and encrypted media negotiation are implemented end to end.
-		fail("CALL_TRANSPORT_NOT_READY", "Live calls are unavailable until authenticated media transport and encrypted media negotiation are ready", http.StatusServiceUnavailable)
-		return true
+	case "testagram.calls.create":
+		return s.createCallSession(w, r, requestID, userID, body)
+	case "testagram.calls.join":
+		return s.joinCallSession(w, r, requestID, userID, body)
 	case "testagram.calls.end":
-		id := str("call_id")
-		if !socialUUIDPattern.MatchString(id) {
-			fail("INVALID_CALL", "A valid call ID is required", http.StatusBadRequest)
-			return true
-		}
-		tx, e := s.db.Begin(ctx)
-		if e != nil {
-			fail("CALL_END_FAILED", "Could not begin call termination", http.StatusServiceUnavailable)
-			return true
-		}
-		defer func() { _ = tx.Rollback(context.Background()) }()
-		var conversationID string
-		err := tx.QueryRow(ctx, "SELECT conversation_id::text FROM testagram_local.call_sessions WHERE id=$1 FOR UPDATE", id).Scan(&conversationID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			fail("CALL_NOT_FOUND", "Call was not found or access is denied", http.StatusNotFound)
-			return true
-		}
-		if err != nil {
-			fail("CALL_END_FAILED", "Could not lock call session", http.StatusServiceUnavailable)
-			return true
-		}
-		authorized, authErr := communicationCallEndAuthorized(ctx, tx, id, userID)
-		if authErr != nil {
-			fail("CALL_END_FAILED", "Could not verify active call participation", http.StatusServiceUnavailable)
-			return true
-		}
-		if !authorized {
-			fail("CALL_NOT_FOUND", "Call was not found or access is denied", http.StatusNotFound)
-			return true
-		}
-		if _, err = tx.Exec(ctx, "UPDATE testagram_local.call_sessions SET status='ended',ended_at=COALESCE(ended_at,now()) WHERE id=$1 AND status IN ('ringing','active')", id); err != nil {
-			fail("CALL_END_FAILED", "Could not end call session", http.StatusServiceUnavailable)
-			return true
-		}
-		if _, err = tx.Exec(ctx, "UPDATE testagram_local.call_participants SET left_at=COALESCE(left_at,now()) WHERE call_id=$1 AND user_id=$2 AND left_at IS NULL", id, userID); err != nil {
-			fail("CALL_END_FAILED", "Could not close call participation", http.StatusServiceUnavailable)
-			return true
-		}
-		if err = tx.Commit(ctx); err != nil {
-			fail("CALL_END_FAILED", "Could not commit call termination", http.StatusServiceUnavailable)
-			return true
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"call_id": id, "ended": true})
-		return true
+		return s.endCallSession(w, r, requestID, userID, body)
 	}
 	return true
 }
