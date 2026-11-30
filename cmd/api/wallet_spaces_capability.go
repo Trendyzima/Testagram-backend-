@@ -29,6 +29,15 @@ func validWalletUsername(value string) bool {
 	return true
 }
 
+func formatKESMinorUnits(value *big.Int) string {
+	if value == nil || value.Sign() < 0 {
+		return "0.00"
+	}
+	whole := new(big.Int).Quo(new(big.Int).Set(value), big.NewInt(100))
+	fraction := new(big.Int).Mod(new(big.Int).Set(value), big.NewInt(100))
+	return fmt.Sprintf("%s.%02d", whole.String(), fraction.Int64())
+}
+
 func parseKESMinorUnits(raw string) (*big.Int, bool) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" || len(raw) > 32 || strings.ContainsAny(raw, "+-eE, \t\r\n") {
