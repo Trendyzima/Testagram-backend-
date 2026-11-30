@@ -440,7 +440,8 @@ func (s *service) nativeMonetizationCapability(w http.ResponseWriter, r *http.Re
 		accountID := str("payout_account_id")
 		key := str("idempotency_key")
 		amount, valid := moneyAmount(in["amount"])
-		if !socialUUIDPattern.MatchString(accountID) || !valid || amount == "0" || !validWalletTransferStatusKey(key) {
+		amountMinorInput, amountMinorValid := parseKESMinorUnits(amount)
+		if !socialUUIDPattern.MatchString(accountID) || !valid || !amountMinorValid || amountMinorInput.Sign() <= 0 || !validWalletTransferStatusKey(key) {
 			fail("INVALID_PAYOUT_REQUEST", "A verified payout_account_id, positive amount and idempotency_key are required", http.StatusBadRequest)
 			return true
 		}
@@ -472,12 +473,16 @@ func (s *service) nativeMonetizationCapability(w http.ResponseWriter, r *http.Re
 		}
 		var verification string
 		err = tx.QueryRow(ctx, "SELECT verification_status FROM testagram_local.creator_payout_accounts WHERE id=$1 AND creator_id=$2", accountID, userID).Scan(&verification)
-		if err == pgx.ErrNoRows || verification != "verified" {
+		if err == pgx.ErrNoRows {
 			fail("PAYOUT_ACCOUNT_NOT_VERIFIED", "M-Pesa payout account must be verified before funds can be reserved", http.StatusConflict)
 			return true
 		}
 		if err != nil {
 			fail("PAYOUT_ACCOUNT_UNAVAILABLE", "Payout account could not be checked", http.StatusServiceUnavailable)
+			return true
+		}
+		if verification != "verified" {
+			fail("PAYOUT_ACCOUNT_NOT_VERIFIED", "M-Pesa payout account must be verified before funds can be reserved", http.StatusConflict)
 			return true
 		}
 		if _, err = tx.Exec(ctx, "INSERT INTO testagram_local.wallets(user_id,currency) VALUES($1,'KES') ON CONFLICT(user_id) DO NOTHING", userID); err != nil {
@@ -595,8 +600,8 @@ func (s *service) nativeMonetizationCapability(w http.ResponseWriter, r *http.Re
 			return true
 		}
 		defer tx.Rollback(ctx)
-		var totalBudget, reservedBudget, campaignStatus string
-		err = tx.QueryRow(ctx, "SELECT total_budget::text,reserved_budget::text,status FROM testagram_local.ad_campaigns WHERE id=$1 AND advertiser_id=$2 FOR UPDATE", campaignID, userID).Scan(&totalBudget, &reservedBudget, &campaignStatus)
+		var totalBudget, campaignStatus string
+		err = tx.QueryRow(ctx, "SELECT total_budget::text,status FROM testagram_local.ad_campaigns WHERE id=$1 AND advertiser_id=$2 FOR UPDATE", campaignID, userID).Scan(&totalBudget, &campaignStatus)
 		if err == pgx.ErrNoRows {
 			fail("AD_CAMPAIGN_NOT_FOUND", "Campaign was not found", http.StatusNotFound)
 			return true
