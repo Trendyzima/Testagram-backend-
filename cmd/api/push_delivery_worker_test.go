@@ -9,6 +9,8 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
+	"crypto/x509"
 	"math/big"
 	"strings"
 	"testing"
@@ -142,5 +144,42 @@ func TestAPNSOnlyRevokesConfirmedUnregisteredTokens(t *testing.T) {
 	}
 	if apnsInvalidToken(403, "InvalidProviderToken") {
 		t.Fatal("provider authentication failures must not revoke device tokens")
+	}
+}
+
+func TestLoadAPNSProviderConfigIsOptionalForFCMOnlyDeployments(t *testing.T) {
+	config, err := loadAPNSProviderConfig("", "", "", "", false)
+	if err != nil {
+		t.Fatalf("empty direct APNs config must be allowed for FCM-backed iOS: %v", err)
+	}
+	if config.PrivateKey != nil {
+		t.Fatal("empty direct APNs config must not create a signing key")
+	}
+	if _, err := loadAPNSProviderConfig("TEAM", "KEY", "com.testagram.app", "", false); err == nil {
+		t.Fatal("partial direct APNs configuration must fail closed")
+	}
+
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pemKey := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
+	production, err := loadAPNSProviderConfig("TEAM", "KEY", "com.testagram.app", pemKey, false)
+	if err != nil {
+		t.Fatalf("complete direct APNs config rejected: %v", err)
+	}
+	if production.Host != "https://api.push.apple.com" || production.PrivateKey == nil {
+		t.Fatalf("unexpected production APNs config: %#v", production)
+	}
+	sandbox, err := loadAPNSProviderConfig("TEAM", "KEY", "com.testagram.app", pemKey, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sandbox.Host != "https://api.sandbox.push.apple.com" {
+		t.Fatalf("sandbox APNs host = %q", sandbox.Host)
 	}
 }
