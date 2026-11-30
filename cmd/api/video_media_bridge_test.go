@@ -53,3 +53,17 @@ func TestVideoMediaBridgeAllowsPrivateNamespaceOnlyForPrivateAssets(t *testing.T
 		t.Fatal("private asset was accepted in public namespace")
 	}
 }
+
+
+func TestValidVideoMediaAssetKeysRequireUniqueOwnerScopedKeys(t *testing.T) {
+	owner := "2c6e2d3a-61c1-4e8f-8d41-92f1a0d13b62"
+	keys := []string{
+		"users/" + owner + "/" + strings.Repeat("a", 32),
+		"users/" + owner + "/" + strings.Repeat("b", 32),
+	}
+	if !validVideoMediaAssetKeys(owner, keys) { t.Fatal("valid owner-scoped asset set rejected") }
+	if validVideoMediaAssetKeys(owner, []string{keys[0], keys[0]}) { t.Fatal("duplicate asset keys accepted") }
+	if validVideoMediaAssetKeys(owner, []string{"users/another-owner/" + strings.Repeat("a", 32)}) { t.Fatal("cross-owner asset key accepted") }
+	if validVideoMediaAssetKeys(owner, []string{"users/" + owner + "/bad"}) { t.Fatal("malformed asset key accepted") }
+	if validVideoMediaAssetKeys(owner, make([]string, 25001)) { t.Fatal("oversized asset key batch accepted") }
+}
