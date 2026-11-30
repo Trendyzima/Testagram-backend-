@@ -88,6 +88,5 @@ Never mass-reset dead letters without identifying the underlying provider failur
 - Verify the three provider objects independently using SHA-256 read-back, not ETags.
 - Test deletion/quarantine propagation and retry after one provider is unavailable.
 - Extend reconciliation with provider-listing sweeps for untracked orphan objects and verify recovery after credentials or provider endpoints change.
-- Add the media delivery readiness gate so private/public delivery cannot claim replica availability before all required placements are verified.
 - Perform an independent offsite backup and full restore drill; measure and record RPO/RTO.
 - Only then consider enabling the worker in production. The CI schema test is not a production provider-origin test.
