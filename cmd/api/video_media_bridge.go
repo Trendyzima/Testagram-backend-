@@ -100,30 +100,64 @@ func (s *service) videoMediaAssetRegister(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, map[string]any{"ok":true,"key":in.Key,"status":"ready"})
 }
 
+func validVideoMediaAssetKeys(owner string, keys []string) bool {
+	if len(owner) < 8 || len(owner) > 128 || len(keys) == 0 || len(keys) > 256 { return false }
+	seen := make(map[string]struct{}, len(keys))
+	for _, key := range keys {
+		parts := strings.Split(strings.TrimSpace(key), "/")
+		if len(parts) != 3 || parts[0] != "users" || parts[1] != owner || len(parts[2]) != 32 { return false }
+		if _, err := hex.DecodeString(parts[2]); err != nil { return false }
+		if _, exists := seen[key]; exists { return false }
+		seen[key] = struct{}{}
+	}
+	return true
+}
+
 func (s *service) videoMediaAssetRevoke(w http.ResponseWriter, r *http.Request) {
 	if !s.authorizeVideoMediaBridge(r) { http.Error(w, "unauthorized", http.StatusUnauthorized); return }
 	if r.Method != http.MethodPost || s.db == nil { http.Error(w, "video media ledger unavailable", http.StatusServiceUnavailable); return }
-	var in struct { OwnerID string `json:"owner_id"`; Key string `json:"key"` }
+	var in struct {
+		OwnerID string `json:"owner_id"`
+		Key string `json:"key,omitempty"`
+		Keys []string `json:"keys,omitempty"`
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxVideoMediaBridgeBody)
 	decoder := json.NewDecoder(r.Body); decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&in); err != nil || decoder.Decode(&struct{}{}) != io.EOF {
 		http.Error(w, "invalid video media revocation", http.StatusBadRequest); return
 	}
-	in.OwnerID = strings.TrimSpace(in.OwnerID); in.Key = strings.TrimSpace(in.Key)
-	parts := strings.Split(in.Key, "/")
-	if len(parts) != 3 || parts[0] != "users" || parts[1] != in.OwnerID || len(parts[2]) != 32 {
+	in.OwnerID = strings.TrimSpace(in.OwnerID)
+	keys := in.Keys
+	if len(keys) == 0 && strings.TrimSpace(in.Key) != "" { keys = []string{strings.TrimSpace(in.Key)} }
+	if !validVideoMediaAssetKeys(in.OwnerID, keys) {
 		http.Error(w, "invalid video media revocation", http.StatusBadRequest); return
 	}
-	if _, err := hex.DecodeString(parts[2]); err != nil { http.Error(w, "invalid video media revocation", http.StatusBadRequest); return }
-	_, err := s.db.Exec(r.Context(), `UPDATE testagram_media.assets SET status='deleted',updated_at=now()
-		WHERE object_key=$1 AND owner_id=$2 AND storage_provider='data-centre'`, in.Key, in.OwnerID)
-	if err != nil { http.Error(w, "video media ledger revoke failed", http.StatusServiceUnavailable); return }
-	if s.cdnPurger != nil {
-		if err := s.cdnPurger.Purge(r.Context(), in.Key); err != nil { http.Error(w, "video media CDN purge failed", http.StatusServiceUnavailable); return }
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok":true,"key":in.Key,"status":"deleted"})
-}
 
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	tx, err := s.db.Begin(ctx)
+	if err != nil { http.Error(w, "video media ledger unavailable", http.StatusServiceUnavailable); return }
+	defer tx.Rollback(ctx)
+	var owned int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM testagram_media.assets
+		WHERE object_key = ANY($1) AND owner_id=$2 AND storage_provider='data-centre'`, keys, in.OwnerID).Scan(&owned); err != nil || owned != len(keys) {
+		http.Error(w, "video media asset not found", http.StatusConflict); return
+	}
+	if _, err := tx.Exec(ctx, `UPDATE testagram_media.assets SET status='deleted',updated_at=now()
+		WHERE object_key = ANY($1) AND owner_id=$2 AND storage_provider='data-centre'`, keys, in.OwnerID); err != nil {
+		http.Error(w, "video media ledger revoke failed", http.StatusServiceUnavailable); return
+	}
+	if err := tx.Commit(ctx); err != nil { http.Error(w, "video media ledger revoke failed", http.StatusServiceUnavailable); return }
+	// Purge only after the canonical ledger transaction has revoked access.
+	if s.cdnPurger != nil {
+		for _, key := range keys {
+			if err := s.cdnPurger.Purge(ctx, key); err != nil {
+				http.Error(w, "video media CDN purge failed", http.StatusServiceUnavailable); return
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok":true,"status":"deleted","assets":len(keys)})
+}
 
 func (s *service) videoMediaAssetReady(w http.ResponseWriter, r *http.Request) {
 	if !s.authorizeVideoMediaBridge(r) { http.Error(w, "unauthorized", http.StatusUnauthorized); return }
