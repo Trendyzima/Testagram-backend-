@@ -979,11 +979,11 @@ if [[ "${DATA_CENTRE_MEDIA_ENABLED:-false}" == "true" ]]; then
       exit 1
     fi
   done
-  # Backblaze B2 application-key IDs are substantially longer than the
-  # 12-character truncated value seen in production diagnostics. Reject
-  # obviously malformed IDs before writing provider credentials to the VPS.
+  # Backblaze B2 distinguishes the 12-character accountId from the
+  # 25-character applicationKeyId used as the S3 access key ID. Reject an
+  # account ID or truncated value before writing provider credentials to VPS.
   # Do not print the identifier or secret into Actions logs.
-  [[ "$B2_S3_ACCESS_KEY_ID" =~ ^[A-Za-z0-9]{20,64}$ ]] || {
+  [[ "$B2_S3_ACCESS_KEY_ID" =~ ^[A-Za-z0-9]{25}$ ]] || {
     echo "::error::B2_S3_ACCESS_KEY_ID is malformed or truncated; configure the complete Backblaze B2 application key ID (value redacted)."
     exit 1
   }
