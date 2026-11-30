@@ -314,8 +314,10 @@ jobs:
           # First exercise the provider's documented exec contract with a harmless,
           # tiny command. This distinguishes API transport/schema failures from
           # anything specific to the longer diagnostic script.
-          jq -n -c '{argv:["printf","instabox-exec-contract-ok"],timeoutSeconds:15}' > "$smoke_payload"
-          jq -e 'type == "object" and (.argv | type == "array" and length >= 1) and .timeoutSeconds == 15' "$smoke_payload" >/dev/null
+          # InstaBox returned "cmd is required" for the argv-only probe.
+          # Use its documented cmd field for both the contract probe and diagnostic.
+          jq -n -c '{cmd:"printf \"instabox-exec-contract-ok\"",timeoutSeconds:15}' > "$smoke_payload"
+          jq -e 'type == "object" and (.cmd | type == "string" and length > 0) and .timeoutSeconds == 15 and (has("argv") | not)' "$smoke_payload" >/dev/null
           if ! python3 scripts/instabox-exec.py "$INSTABOX_MACHINE_ID" 30 < "$smoke_payload" > "$smoke_response"; then
             echo "::error::InstaBox minimal exec contract probe failed; full SMTP diagnostic was not submitted."
             jq -c 'if type == "object" then {error_code:(.error.code // .error_code // .code // null),message:(.error.message // .message // null),request_id:(.error.requestId // .request_id // .requestId // null)} else {message:(tostring[0:1000])} end' "$smoke_response" 2>/dev/null || head -c 1000 "$smoke_response"
@@ -332,15 +334,15 @@ jobs:
           # The shared Python transport sends these exact UTF-8 JSON bytes with
           # an explicit Content-Length and the endpoint's documented Bearer auth.
           jq -n -c --arg cmd "$cmd" --argjson timeoutSeconds 120 \
-            '{argv:["bash","-lc",$cmd],timeoutSeconds:$timeoutSeconds}' > "$payload_file"
-          jq -e 'type == "object" and (.argv | type == "array" and length == 3 and .argv[0] == "bash" and .argv[1] == "-lc" and (.argv[2] | type == "string" and length > 0)) and .timeoutSeconds == 120' \
+            '{cmd:$cmd,timeoutSeconds:$timeoutSeconds}' > "$payload_file"
+          jq -e 'type == "object" and (.cmd | type == "string" and length > 0) and .timeoutSeconds == 120 and (has("argv") | not)' \
             "$payload_file" >/dev/null
           payload_bytes="$(wc -c < "$payload_file" | tr -d ' ')"
           if (( payload_bytes > 65536 )); then
             echo "::error::InstaBox diagnostic exec payload exceeds the 64 KiB request safety limit."
             exit 1
           fi
-          echo "Validated InstaBox exec JSON payload (bytes=$payload_bytes, keys=argv,timeoutSeconds)."
+          echo "Validated InstaBox exec JSON payload (bytes=$payload_bytes, keys=cmd,timeoutSeconds)."
 
           if ! python3 scripts/instabox-exec.py "$INSTABOX_MACHINE_ID" 150 < "$payload_file" > "$exec_response"; then
             echo "::error::InstaBox read-only exec request failed."
