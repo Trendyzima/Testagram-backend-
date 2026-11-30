@@ -80,6 +80,15 @@ func (s *service) videoChannels(w http.ResponseWriter, r *http.Request) {
 	s.videoProxyRequest(w, r, "/v1/channels", limit)
 }
 
+func (s *service) videoSubscriptions(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET, OPTIONS")
+		writeJSON(w, http.StatusMethodNotAllowed, errorBody("METHOD_NOT_ALLOWED", "Use GET to list your channel subscriptions", requestID(r)))
+		return
+	}
+	s.videoProxyRequest(w, r, "/v1/subscriptions", 0)
+}
+
 func (s *service) videoChannelSubscribe(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost && r.Method != http.MethodDelete {
 		w.Header().Set("Allow", "POST, DELETE, OPTIONS")
