@@ -68,6 +68,8 @@ func (s *service) nativeMonetizationCapability(w http.ResponseWriter, r *http.Re
 		"testagram.creator.subscription.subscribe",
 		"testagram.creator.subscription.cancel",
 		"testagram.creator.subscription.list",
+		"testagram.creator.subscription.has_access",
+		"testagram.creator.subscription.subscribers.list",
 		"testagram.creator.revenue.summary",
 		"testagram.creator.payout.account.set",
 		"testagram.creator.payout.request",
@@ -278,7 +280,72 @@ func (s *service) nativeMonetizationCapability(w http.ResponseWriter, r *http.Re
 		writeJSON(w, http.StatusOK, map[string]any{"subscription_id": subscriptionID, "status": "cancelled", "access_revoked": true})
 		return true
 
+	case "testagram.creator.subscription.has_access":
+		creatorID := str("creator_id")
+		if !socialUUIDPattern.MatchString(creatorID) {
+			fail("INVALID_CREATOR_ID", "A valid creator_id is required", http.StatusBadRequest)
+			return true
+		}
+		var subscriptionID string
+		var periodEnd time.Time
+		err := s.db.QueryRow(ctx, `SELECT id::text,current_period_end FROM testagram_local.creator_subscriptions
+			WHERE subscriber_id=$1 AND creator_id=$2 AND status='active' AND current_period_end>now()`, userID, creatorID).Scan(&subscriptionID, &periodEnd)
+		if err == pgx.ErrNoRows {
+			writeJSON(w, http.StatusOK, map[string]any{"creator_id": creatorID, "has_access": false})
+			return true
+		}
+		if err != nil {
+			fail("SUBSCRIPTION_ACCESS_UNAVAILABLE", "Subscription access could not be checked", http.StatusServiceUnavailable)
+			return true
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"creator_id": creatorID, "has_access": true, "subscription_id": subscriptionID, "current_period_end": periodEnd})
+		return true
+
+	case "testagram.creator.subscription.subscribers.list":
+		_, err := s.db.Exec(ctx, `UPDATE testagram_local.creator_subscriptions
+			SET status='expired',updated_at=now()
+			WHERE creator_id=$1 AND status='active' AND current_period_end<=now()`, userID)
+		if err != nil {
+			fail("SUBSCRIBER_LIST_FAILED", "Creator subscribers could not be loaded", http.StatusServiceUnavailable)
+			return true
+		}
+		rows, err := s.db.Query(ctx, `SELECT s.id::text,s.subscriber_id::text,a.username,s.amount::text,s.status,
+			s.current_period_end,s.created_at
+			FROM testagram_local.creator_subscriptions s
+			JOIN testagram_local.accounts a ON a.user_id=s.subscriber_id
+			WHERE s.creator_id=$1 ORDER BY s.created_at DESC LIMIT 100`, userID)
+		if err != nil {
+			fail("SUBSCRIBER_LIST_FAILED", "Creator subscribers could not be loaded", http.StatusServiceUnavailable)
+			return true
+		}
+		items := make([]map[string]any, 0)
+		for rows.Next() {
+			var id, subscriberID, username, amount, state string
+			var periodEnd, created time.Time
+			if err := rows.Scan(&id, &subscriberID, &username, &amount, &state, &periodEnd, &created); err != nil {
+				rows.Close()
+				fail("SUBSCRIBER_LIST_FAILED", "Creator subscribers could not be loaded", http.StatusServiceUnavailable)
+				return true
+			}
+			items = append(items, map[string]any{"subscription_id": id, "subscriber_id": subscriberID, "subscriber_username": username, "amount": amount, "currency": "KES", "status": state, "current_period_end": periodEnd, "created_at": created})
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			fail("SUBSCRIBER_LIST_FAILED", "Creator subscribers could not be loaded", http.StatusServiceUnavailable)
+			return true
+		}
+		rows.Close()
+		writeJSON(w, http.StatusOK, map[string]any{"items": items})
+		return true
+
 	case "testagram.creator.subscription.list":
+		_, err := s.db.Exec(ctx, `UPDATE testagram_local.creator_subscriptions
+			SET status='expired',updated_at=now()
+			WHERE subscriber_id=$1 AND status='active' AND current_period_end<=now()`, userID)
+		if err != nil {
+			fail("SUBSCRIPTION_LIST_FAILED", "Subscriptions could not be reconciled", http.StatusServiceUnavailable)
+			return true
+		}
 		rows, err := s.db.Query(ctx, `SELECT s.id::text,s.creator_id::text,a.username,s.amount::text,s.status,
 			s.current_period_start,s.current_period_end,s.created_at
 			FROM testagram_local.creator_subscriptions s
