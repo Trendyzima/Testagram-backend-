@@ -38,6 +38,7 @@ ALTER TABLE testagram_local.wallet_transactions ADD COLUMN IF NOT EXISTS metadat
 ALTER TABLE testagram_local.wallet_transactions DROP CONSTRAINT IF EXISTS wallet_transactions_kind_check;
 ALTER TABLE testagram_local.wallet_transactions ADD CONSTRAINT wallet_transactions_kind_check
   CHECK (kind IN ('transfer_out','transfer_in','tip_out','tip_in','superchat_out','superchat_in','deposit','withdrawal'));
+ALTER TABLE testagram_local.wallet_transactions DROP CONSTRAINT IF EXISTS wallet_transactions_transfer_or_topup_check;
 ALTER TABLE testagram_local.wallet_transactions ADD CONSTRAINT wallet_transactions_transfer_or_topup_check
   CHECK ((transfer_id IS NOT NULL AND topup_id IS NULL) OR (transfer_id IS NULL AND topup_id IS NOT NULL));
 CREATE UNIQUE INDEX IF NOT EXISTS testagram_local_wallet_transactions_topup_uidx ON testagram_local.wallet_transactions(user_id,topup_id) WHERE topup_id IS NOT NULL;
