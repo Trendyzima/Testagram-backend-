@@ -52,7 +52,9 @@ func callTransportConfiguration(subject string, now time.Time) (string, []map[st
 	stunURLs := make([]string, 0)
 	for _, raw := range strings.Split(strings.TrimSpace(os.Getenv("STUN_URLS")), ",") {
 		value := strings.TrimSpace(raw)
-		if value == "" { continue }
+		if value == "" {
+			continue
+		}
 		separator := strings.IndexByte(value, ':')
 		if separator < 0 || strings.ToLower(value[:separator]) != "stun" {
 			return "", nil, errors.New("STUN_URLS contains an invalid STUN endpoint")
@@ -79,7 +81,9 @@ func (s *service) callMediaResponse(userID, callID string) (map[string]any, erro
 		return nil, err
 	}
 	ticket, err := realtime.IssueScoped(secret, userID, callID, "media:signal", time.Now(), 2*time.Minute)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	return map[string]any{
 		"call_id":          callID,
 		"ticket":           ticket,
