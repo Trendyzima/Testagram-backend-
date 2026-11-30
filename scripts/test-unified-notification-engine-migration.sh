@@ -240,6 +240,7 @@ FROM testagram_local.notification_deliveries d
 JOIN testagram_local.notification_events e ON e.id=d.event_id
 JOIN testagram_local.push_devices pd ON pd.user_id=d.recipient_id
 WHERE e.event_key='ci:follow:one' AND d.channel='push'
+  AND pd.token_hash=digest('notification-test-device-token','sha256')
 ON CONFLICT(delivery_id,device_id) DO NOTHING;
 
 INSERT INTO testagram_local.push_devices
