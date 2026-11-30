@@ -36,14 +36,16 @@ func TestValidVideoMediaBridgeRequest(t *testing.T) {
 	}
 }
 
-func TestVideoMediaBridgeAllowsPrivateNamespaceOnlyForPrivateAssets(t *testing.T) {
+func TestVideoMediaBridgeRequiresPrivateVisibilityAcrossStorageNamespaces(t *testing.T) {
 	owner := "2c6e2d3a-61c1-4e8f-8d41-92f1a0d13b62"
 	in := videoMediaBridgeRequest{
 		OwnerID: owner, Key: "users/" + owner + "/" + strings.Repeat("c", 32),
 		Namespace: "media-private", Visibility: "private", ContentType: "video/mp2t",
 		SizeBytes: 16, SHA256: strings.Repeat("d", 64),
 	}
-	if !validVideoMediaBridgeRequest(in) { t.Fatal("valid private HLS asset registration rejected") }
+	if !validVideoMediaBridgeRequest(in) { t.Fatal("valid private-namespace asset rejected") }
 	in.Namespace = "media-public"
-	if validVideoMediaBridgeRequest(in) { t.Fatal("private asset was accepted in public namespace") }
+	if !validVideoMediaBridgeRequest(in) { t.Fatal("private asset in shared media namespace rejected") }
+	in.Visibility = "public"
+	if validVideoMediaBridgeRequest(in) { t.Fatal("public visibility accepted in shared media namespace") }
 }
