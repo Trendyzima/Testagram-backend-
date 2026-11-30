@@ -38,8 +38,10 @@ class TestInstaBoxB2ApplicationKeyWiring(unittest.TestCase):
         self.assertIn('write_env_value B2_S3_IDENTITY_EVIDENCE_PRIVATE_BUCKET ""', self.deployer)
 
     def test_truncated_or_malformed_b2_key_id_is_rejected_before_provider_deployment(self):
-        self.assertIn('[[ "$B2_S3_ACCESS_KEY_ID" =~ ^[A-Za-z0-9]{20,64}$ ]] || {', self.deployer)
+        self.assertIn('[[ "$B2_S3_ACCESS_KEY_ID" =~ ^[A-Za-z0-9]{25}$ ]] || {', self.deployer)
         self.assertIn('B2_S3_ACCESS_KEY_ID is malformed or truncated', self.deployer)
+        self.assertIn('25-character applicationKeyId', self.deployer)
+        self.assertIn('12-character accountId', self.deployer)
         self.assertIn('B2_S3_SECRET_ACCESS_KEY is missing or too short', self.deployer)
         self.assertNotIn('echo "$B2_S3_ACCESS_KEY_ID"', self.deployer)
         self.assertNotIn('echo "$B2_S3_SECRET_ACCESS_KEY"', self.deployer)
