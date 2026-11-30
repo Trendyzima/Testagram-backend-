@@ -29,36 +29,74 @@ func TestSafePushDataContainsOnlyOpaqueFetchPointers(t *testing.T) {
 func TestPushCompactJWTSignsRS256AndES256(t *testing.T) {
 	t.Run("RS256", func(t *testing.T) {
 		key, err := rsa.GenerateKey(rand.Reader, 2048)
-		if err != nil { t.Fatal(err) }
-		token, err := pushCompactJWT(map[string]any{"alg":"RS256"},map[string]any{"iss":"testagram"},key)
-		if err != nil { t.Fatal(err) }
-		parts := strings.Split(token,".")
-		if len(parts)!=3 { t.Fatalf("JWT has %d segments",len(parts)) }
-		digest:=sha256.Sum256([]byte(parts[0]+"."+parts[1]))
-		signature,err:=base64.RawURLEncoding.DecodeString(parts[2]); if err!=nil { t.Fatal(err) }
-		if err:=rsa.VerifyPKCS1v15(&key.PublicKey,crypto.SHA256,digest[:],signature); err!=nil { t.Fatalf("RS256 signature invalid: %v",err) }
+		if err != nil {
+			t.Fatal(err)
+		}
+		token, err := pushCompactJWT(map[string]any{"alg": "RS256"}, map[string]any{"iss": "testagram"}, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		parts := strings.Split(token, ".")
+		if len(parts) != 3 {
+			t.Fatalf("JWT has %d segments", len(parts))
+		}
+		digest := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
+		signature, err := base64.RawURLEncoding.DecodeString(parts[2])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := rsa.VerifyPKCS1v15(&key.PublicKey, crypto.SHA256, digest[:], signature); err != nil {
+			t.Fatalf("RS256 signature invalid: %v", err)
+		}
 	})
 	t.Run("ES256", func(t *testing.T) {
-		key,err:=ecdsa.GenerateKey(elliptic.P256(),rand.Reader); if err!=nil { t.Fatal(err) }
-		token,err:=pushCompactJWT(map[string]any{"alg":"ES256"},map[string]any{"iss":"TESTAGRAM"},key)
-		if err!=nil { t.Fatal(err) }
-		parts:=strings.Split(token,".")
-		if len(parts)!=3 { t.Fatalf("JWT has %d segments",len(parts)) }
-		signature,err:=base64.RawURLEncoding.DecodeString(parts[2]); if err!=nil { t.Fatal(err) }
-		if len(signature)!=64 { t.Fatalf("ES256 signature length = %d, want 64",len(signature)) }
-		digest:=sha256.Sum256([]byte(parts[0]+"."+parts[1]))
-		r:=new(big.Int).SetBytes(signature[:32]); s:=new(big.Int).SetBytes(signature[32:])
-		if !ecdsa.Verify(&key.PublicKey,digest[:],r,s) { t.Fatal("ES256 signature invalid") }
+		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		token, err := pushCompactJWT(map[string]any{"alg": "ES256"}, map[string]any{"iss": "TESTAGRAM"}, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		parts := strings.Split(token, ".")
+		if len(parts) != 3 {
+			t.Fatalf("JWT has %d segments", len(parts))
+		}
+		signature, err := base64.RawURLEncoding.DecodeString(parts[2])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(signature) != 64 {
+			t.Fatalf("ES256 signature length = %d, want 64", len(signature))
+		}
+		digest := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
+		r := new(big.Int).SetBytes(signature[:32])
+		s := new(big.Int).SetBytes(signature[32:])
+		if !ecdsa.Verify(&key.PublicKey, digest[:], r, s) {
+			t.Fatal("ES256 signature invalid")
+		}
 	})
 }
 
 func TestPushProviderJWTClaimsAreJSON(t *testing.T) {
-	key,err:=rsa.GenerateKey(rand.Reader,2048); if err!=nil { t.Fatal(err) }
-	token,err:=pushCompactJWT(map[string]any{"alg":"RS256"},map[string]any{"iss":"testagram","scope":"push"},key)
-	if err!=nil { t.Fatal(err) }
-	parts:=strings.Split(token,".")
-	claims,err:=base64.RawURLEncoding.DecodeString(parts[1]); if err!=nil { t.Fatal(err) }
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := pushCompactJWT(map[string]any{"alg": "RS256"}, map[string]any{"iss": "testagram", "scope": "push"}, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := strings.Split(token, ".")
+	claims, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		t.Fatal(err)
+	}
 	var decoded map[string]any
-	if err:=json.Unmarshal(claims,&decoded); err!=nil { t.Fatal(err) }
-	if decoded["iss"]!="testagram" || decoded["scope"]!="push" { t.Fatalf("unexpected claims: %#v",decoded) }
+	if err := json.Unmarshal(claims, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded["iss"] != "testagram" || decoded["scope"] != "push" {
+		t.Fatalf("unexpected claims: %#v", decoded)
+	}
 }
