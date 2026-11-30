@@ -150,7 +150,7 @@ func TestNativeAuthSessionRotationReplayAndRevocation(t *testing.T) {
 		return request(http.MethodPost, "/api/auth/refresh", map[string]string{"refresh_token": token}, "")
 	}
 	profile := func(access string) *httptest.ResponseRecorder {
-		return request(http.MethodGet, "/api/me/profile", nil, access)
+		return request(http.MethodGet, "/api/me/push-devices", nil, access)
 	}
 
 	// Rotation invalidates the old access token. Reusing the old refresh token
