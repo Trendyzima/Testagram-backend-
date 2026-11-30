@@ -144,7 +144,7 @@ func (s *service) videoMediaAssetRevoke(w http.ResponseWriter, r *http.Request) 
 	}
 	var in struct {
 		OwnerID string `json:"owner_id"`
-		Key     string `json:"key"`
+		Keys []string `json:"keys"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxVideoMediaBridgeBody)
 	decoder := json.NewDecoder(r.Body)
@@ -154,29 +154,38 @@ func (s *service) videoMediaAssetRevoke(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	in.OwnerID = strings.TrimSpace(in.OwnerID)
-	in.Key = strings.TrimSpace(in.Key)
-	parts := strings.Split(in.Key, "/")
-	if len(parts) != 3 || parts[0] != "users" || parts[1] != in.OwnerID || len(parts[2]) != 32 {
+	if !validVideoMediaAssetKeys(in.OwnerID, in.Keys) {
 		http.Error(w, "invalid video media revocation", http.StatusBadRequest)
 		return
 	}
-	if _, err := hex.DecodeString(parts[2]); err != nil {
-		http.Error(w, "invalid video media revocation", http.StatusBadRequest)
-		return
-	}
-	result, err := s.db.Exec(r.Context(), `UPDATE testagram_media.assets SET status='deleted',updated_at=now()
-		WHERE object_key=$1 AND owner_id=$2 AND storage_provider='data-centre'`, in.Key, in.OwnerID)
+	rows, err := s.db.Query(r.Context(), `UPDATE testagram_media.assets SET status='deleted',updated_at=now()
+		WHERE owner_id=$1 AND object_key=ANY($2) AND storage_provider='data-centre'
+		RETURNING object_key`, in.OwnerID, in.Keys)
 	if err != nil {
 		http.Error(w, "video media ledger revoke failed", http.StatusServiceUnavailable)
 		return
 	}
-	if result.RowsAffected() > 0 && s.cdnPurger != nil {
-		if err := s.cdnPurger.Purge(r.Context(), in.Key); err != nil {
-			http.Error(w, "video media CDN purge failed", http.StatusServiceUnavailable)
-			return
+	purgeKeys := make([]string, 0, len(in.Keys))
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil { rows.Close(); http.Error(w,"video media ledger revoke failed",http.StatusServiceUnavailable); return }
+		purgeKeys = append(purgeKeys,key)
+	}
+	rowsErr := rows.Err()
+	rows.Close()
+	if rowsErr != nil {
+		http.Error(w, "video media ledger revoke failed", http.StatusServiceUnavailable)
+		return
+	}
+	if s.cdnPurger != nil {
+		for _, key := range purgeKeys {
+			if err := s.cdnPurger.Purge(r.Context(), key); err != nil {
+				http.Error(w, "video media CDN purge failed", http.StatusServiceUnavailable)
+				return
+			}
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "key": in.Key, "status": "deleted"})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": "deleted", "assets": len(in.Keys)})
 }
 
 func validVideoMediaAssetKeys(owner string, keys []string) bool {
