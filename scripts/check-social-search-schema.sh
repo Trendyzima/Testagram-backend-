@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Read-only schema/privilege preflight for the native Testagram post-search path.
+# Keep required_relations/required_columns aligned with cmd/api/search_api.go;
+# do not gate this endpoint on unrelated social interaction tables.
 # This script never starts containers or changes PostgreSQL state.
 set -Eeuo pipefail
 
@@ -29,12 +31,7 @@ WITH required_relations(name) AS (
     ('testagram_local.posts'),
     ('testagram_local.follows'),
     ('testagram_local.blocks'),
-    ('testagram_local.mutes'),
-    ('testagram_local.post_reactions'),
-    ('testagram_local.replies'),
-    ('testagram_local.reposts'),
-    ('testagram_local.bookmarks'),
-    ('testagram_local.notifications')
+    ('testagram_local.mutes')
 ),
 required_columns(table_name, column_name) AS (
   VALUES
