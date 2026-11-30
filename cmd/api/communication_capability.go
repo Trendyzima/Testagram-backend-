@@ -106,12 +106,12 @@ func (s *service) nativeCommunicationCapability(w http.ResponseWriter, r *http.R
 		writeJSON(w, httpStatus, errorBody(code, message, requestID))
 	}
 	switch name {
-		case "testagram.media.token":
-			// A signalling websocket and public STUN server are not a production
-			// media transport. Do not mint a media ticket until a real, authenticated
-			// SFU/TURN and media-encryption adapter is configured and accepted.
-			fail("CALL_MEDIA_NOT_READY", "Live call media is unavailable until Testagram's authenticated media transport, TURN and media-encryption lifecycle are implemented", http.StatusServiceUnavailable)
-			return true
+	case "testagram.media.token":
+		// A signalling websocket and public STUN server are not a production
+		// media transport. Do not mint a media ticket until a real, authenticated
+		// SFU/TURN and media-encryption adapter is configured and accepted.
+		fail("CALL_MEDIA_NOT_READY", "Live call media is unavailable until Testagram's authenticated media transport, TURN and media-encryption lifecycle are implemented", http.StatusServiceUnavailable)
+		return true
 	case "testagram.realtime.ticket":
 		conversationID := str("conversation_id")
 		if !socialUUIDPattern.MatchString(conversationID) {
@@ -464,12 +464,12 @@ func (s *service) nativeCommunicationCapability(w http.ResponseWriter, r *http.R
 		_ = json.Unmarshal(metadata, &meta)
 		writeJSON(w, http.StatusOK, map[string]any{"id": id, "call_id": id, "conversation_id": cid, "created_by": creator, "provider": "testagram-p2p", "room_name": room, "kind": kind, "status": state, "e2ee_enabled": unverifiedCommunicationEncryptionState().Enabled, "e2ee_epoch": unverifiedCommunicationEncryptionState().Epoch, "metadata": meta, "created_at": created})
 		return true
-		case "testagram.calls.create", "testagram.calls.join":
-			// Creating a database room is not a call. Keep the public capability
-			// disabled until a real media provider, scoped participant credentials,
-			// TURN, and encrypted media negotiation are implemented end to end.
-			fail("CALL_TRANSPORT_NOT_READY", "Live calls are unavailable until authenticated media transport and encrypted media negotiation are ready", http.StatusServiceUnavailable)
-			return true
+	case "testagram.calls.create", "testagram.calls.join":
+		// Creating a database room is not a call. Keep the public capability
+		// disabled until a real media provider, scoped participant credentials,
+		// TURN, and encrypted media negotiation are implemented end to end.
+		fail("CALL_TRANSPORT_NOT_READY", "Live calls are unavailable until authenticated media transport and encrypted media negotiation are ready", http.StatusServiceUnavailable)
+		return true
 	case "testagram.calls.end":
 		id := str("call_id")
 		if !socialUUIDPattern.MatchString(id) {
