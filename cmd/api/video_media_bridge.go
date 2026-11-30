@@ -14,6 +14,7 @@ import (
 
 const maxVideoMediaBridgeBody = 16 << 10
 const maxVideoCDNAssetBytes int64 = 1 << 30
+const maxVideoMediaPublishBody = 1 << 20
 
 type videoMediaBridgeRequest struct {
 	OwnerID string `json:"owner_id"`
@@ -101,7 +102,7 @@ func (s *service) videoMediaAssetRegister(w http.ResponseWriter, r *http.Request
 }
 
 func validVideoMediaAssetKeys(owner string, keys []string) bool {
-	if len(owner) < 8 || len(owner) > 128 || len(keys) == 0 || len(keys) > 256 { return false }
+	if len(owner) < 8 || len(owner) > 128 || len(keys) == 0 || len(keys) > 10000 { return false }
 	seen := make(map[string]struct{}, len(keys))
 	for _, key := range keys {
 		parts := strings.Split(strings.TrimSpace(key), "/")
@@ -129,7 +130,7 @@ func (s *service) videoMediaAssetRevoke(w http.ResponseWriter, r *http.Request) 
 	in.OwnerID = strings.TrimSpace(in.OwnerID)
 	keys := in.Keys
 	if len(keys) == 0 && strings.TrimSpace(in.Key) != "" { keys = []string{strings.TrimSpace(in.Key)} }
-	if !validVideoMediaAssetKeys(in.OwnerID, keys) {
+	if len(keys) > 256 || !validVideoMediaAssetKeys(in.OwnerID, keys) {
 		http.Error(w, "invalid video media revocation", http.StatusBadRequest); return
 	}
 
