@@ -86,6 +86,7 @@ services:
       - ../../migrations/20261120_social_platform_product_foundation.sql:/docker-entrypoint-initdb.d/063_testagram_social_platform_product_foundation.sql:ro
       - ../../migrations/064_knowledge_topic_seed_catalog.sql:/docker-entrypoint-initdb.d/064_knowledge_topic_seed_catalog.sql:ro
       - ../../migrations/20261128_testagram_rich_profiles.sql:/docker-entrypoint-initdb.d/065_testagram_rich_profiles.sql:ro
+      - ../../migrations/20261130_notification_push_attempts.sql:/docker-entrypoint-initdb.d/066_notification_push_attempts.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-testagram} -d ${POSTGRES_DB:-testagram}"]
       interval: 5s
