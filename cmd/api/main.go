@@ -738,6 +738,7 @@ func (s *service) routes() http.Handler {
 func (s *service) internalRoutes() http.Handler {
 	mux := http.NewServeMux()
 	if s.videoMediaInternalToken != "" {
+		mux.HandleFunc("GET /internal/video/media-assets/readyz", s.videoMediaAssetReady)
 		mux.HandleFunc("POST /internal/video/media-assets", s.videoMediaAssetRegister)
 		mux.HandleFunc("POST /internal/video/media-assets/revoke", s.videoMediaAssetRevoke)
 		mux.HandleFunc("POST /internal/video/media-assets/visibility", s.videoMediaAssetVisibility)
