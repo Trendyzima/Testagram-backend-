@@ -74,6 +74,15 @@ class NativeMailPublicDNSTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "MX"):
             MODULE.verify_resolver("https://resolver.invalid", self.ip, self.public_key, self.lookup)
 
+    def test_rejects_lookalike_and_extra_bounce_mx_hosts(self):
+        self.records[("bounces.testagram.site", "MX")] = [
+            {"type": 15, "data": "10 route1.mx.cloudflare.net."},
+            {"type": 15, "data": "20 route2.mx.cloudflare.net.attacker.example."},
+            {"type": 15, "data": "30 route3.mx.cloudflare.net."},
+        ]
+        with self.assertRaisesRegex(RuntimeError, "exactly the three canonical"):
+            MODULE.verify_resolver("https://resolver.invalid", self.ip, self.public_key, self.lookup)
+
     def test_public_gate_retries_propagation_failures(self):
         first_failure_pending = True
         lock = threading.Lock()
