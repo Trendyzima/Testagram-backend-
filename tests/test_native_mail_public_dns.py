@@ -60,12 +60,14 @@ class NativeMailPublicDNSTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "SPF"):
             MODULE.verify_resolver("https://resolver.invalid", self.ip, self.public_key, self.lookup)
 
-    def test_rejects_dkim_key_mismatch(self):
-        self.records[("tg2026._domainkey.testagram.site", "TXT")] = [
-            {"type": 16, "data": '"v=DKIM1; k=rsa; p=wrong"'},
-        ]
-        with self.assertRaisesRegex(RuntimeError, "DKIM"):
-            MODULE.verify_resolver("https://resolver.invalid", self.ip, self.public_key, self.lookup)
+    def test_rejects_dkim_key_mismatch_and_valid_key_with_suffix(self):
+        for published_key in ("wrong", self.public_key + "attacker"):
+            with self.subTest(published_key=published_key[:16]):
+                self.records[("tg2026._domainkey.testagram.site", "TXT")] = [
+                    {"type": 16, "data": f'"v=DKIM1; k=rsa; p={published_key}"'},
+                ]
+                with self.assertRaisesRegex(RuntimeError, "DKIM"):
+                    MODULE.verify_resolver("https://resolver.invalid", self.ip, self.public_key, self.lookup)
 
     def test_rejects_missing_cloudflare_bounce_mx(self):
         self.records[("bounces.testagram.site", "MX")] = [
