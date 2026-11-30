@@ -176,9 +176,16 @@ func TestNativeAuthSessionRotationReplayAndRevocation(t *testing.T) {
 		t.Fatalf("single-session logout revoked another session: status=%d body=%s", rec.Code, rec.Body.String())
 	}
 
-	// Logout-all increments token_version and revokes every active session.
+	// Logout-all increments token_version, revokes every active session and
+	// disables all registered push devices in the same database transaction.
 	allSessionOne := login()
 	allSessionTwo := login()
+	tokenHash := []byte("native-session-push-device-" + suffix)
+	if _, err := db.Exec(ctx, `INSERT INTO testagram_local.push_devices
+		(user_id,platform,provider,token_hash,token_ciphertext,token_nonce)
+		VALUES($1::uuid,'android','fcm',$2,$3,$4)`, userID, tokenHash, []byte("encrypted-token"), []byte("nonce")); err != nil {
+		t.Fatalf("insert test push device: %v", err)
+	}
 	logoutAll := request(http.MethodPost, "/api/auth/logout-all", map[string]string{}, allSessionOne.AccessToken)
 	if logoutAll.Code != http.StatusOK {
 		t.Fatalf("logout-all status=%d body=%s", logoutAll.Code, logoutAll.Body.String())
@@ -194,6 +201,14 @@ func TestNativeAuthSessionRotationReplayAndRevocation(t *testing.T) {
 	}
 	if rec := profile(allSessionTwo.AccessToken); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("logout-all left another access token active: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var pushEnabled bool
+	var ciphertext, nonce []byte
+	if err := db.QueryRow(ctx, "SELECT enabled,token_ciphertext,token_nonce FROM testagram_local.push_devices WHERE token_hash=$1", tokenHash).Scan(&pushEnabled, &ciphertext, &nonce); err != nil {
+		t.Fatalf("read push device after logout-all: %v", err)
+	}
+	if pushEnabled || len(ciphertext) != 0 || len(nonce) != 0 {
+		t.Fatalf("logout-all did not revoke and erase the push token: enabled=%v ciphertext=%d nonce=%d", pushEnabled, len(ciphertext), len(nonce))
 	}
 
 	// Password reset consumes a one-time token, increments token_version,
