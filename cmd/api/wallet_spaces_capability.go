@@ -118,17 +118,18 @@ func walletTransferTx(ctx context.Context, tx pgx.Tx, sender, recipient, amount,
 	if err != nil {
 		return "", false, err
 	}
-	rows, err := tx.Query(ctx, `SELECT w.user_id::text,w.balance::text,w.currency,w.status
+	rows, err := tx.Query(ctx, `SELECT w.user_id::text,w.balance::text,w.reserved_balance::text,w.currency,w.status
 		FROM testagram_local.wallets w WHERE w.user_id=$1 OR w.user_id=$2 ORDER BY w.user_id FOR UPDATE`, sender, recipient)
 	if err != nil {
 		return "", false, err
 	}
 	balances := map[string]*big.Int{}
+	reservedBalances := map[string]*big.Int{}
 	currencies := map[string]string{}
 	statuses := map[string]string{}
 	for rows.Next() {
-		var id, balance, currency, status string
-		if err = rows.Scan(&id, &balance, &currency, &status); err != nil {
+		var id, balance, reservedBalance, currency, status string
+		if err = rows.Scan(&id, &balance, &reservedBalance, &currency, &status); err != nil {
 			rows.Close()
 			return "", false, err
 		}
@@ -137,7 +138,13 @@ func walletTransferTx(ctx context.Context, tx pgx.Tx, sender, recipient, amount,
 			rows.Close()
 			return "", false, fmt.Errorf("wallet balance is not a valid KES decimal")
 		}
+		reserved, validReserved := parseKESMinorUnits(reservedBalance)
+		if !validReserved || reserved.Cmp(value) > 0 {
+			rows.Close()
+			return "", false, fmt.Errorf("wallet reserved balance is not a valid KES decimal")
+		}
 		balances[id] = value
+		reservedBalances[id] = reserved
 		currencies[id] = strings.TrimSpace(currency)
 		statuses[id] = status
 	}
@@ -170,7 +177,8 @@ func walletTransferTx(ctx context.Context, tx pgx.Tx, sender, recipient, amount,
 	if !validAmount || amountMinor.Sign() <= 0 {
 		return "", false, fmt.Errorf("transfer amount is not a valid KES decimal")
 	}
-	if balances[sender].Cmp(amountMinor) < 0 {
+	availableBalance := new(big.Int).Sub(balances[sender], reservedBalances[sender])
+	if availableBalance.Cmp(amountMinor) < 0 {
 		return "", false, pgx.ErrNoRows
 	}
 	var transferID string
@@ -194,10 +202,20 @@ func walletTransferTx(ctx context.Context, tx pgx.Tx, sender, recipient, amount,
 		outKind, inKind = "tip_out", "tip_in"
 	} else if kind == "superchat" {
 		outKind, inKind = "superchat_out", "superchat_in"
+	} else if kind == "subscription" {
+		outKind, inKind = "subscription_out", "subscription_in"
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO testagram_local.wallet_transactions(user_id,transfer_id,kind,amount,currency)
 		VALUES($1,$2,$3,$4,$7),($5,$2,$6,$4,$7)`, sender, transferID, outKind, amount, recipient, inKind, senderCurrency); err != nil {
 		return "", false, err
+	}
+	if kind == "tip" || kind == "superchat" || kind == "subscription" {
+		if _, err = tx.Exec(ctx, `INSERT INTO testagram_local.creator_revenue_ledger(
+			creator_id,source_type,source_id,gross_amount,platform_fee_amount,net_amount,currency,status
+		) VALUES($1,$2,$3::uuid,$4,0,$4,$5,'available') ON CONFLICT(source_type,source_id) DO NOTHING`,
+			recipient, kind, transferID, amount, senderCurrency); err != nil {
+			return "", false, err
+		}
 	}
 	eventPayload := map[string]any{"transfer_id": transferID, "amount": amount, "currency": senderCurrency, "kind": kind}
 	eventOutKind, eventInKind := "wallet.transfer.sent", "wallet.transfer.received"
@@ -205,6 +223,8 @@ func walletTransferTx(ctx context.Context, tx pgx.Tx, sender, recipient, amount,
 		eventOutKind, eventInKind = "wallet.tip.sent", "wallet.tip.received"
 	} else if kind == "superchat" {
 		eventOutKind, eventInKind = "wallet.superchat.sent", "wallet.superchat.received"
+	} else if kind == "subscription" {
+		eventOutKind, eventInKind = "wallet.subscription.sent", "wallet.subscription.received"
 	}
 	if err = publishNotificationEvent(ctx, tx, notificationEvent{
 		RecipientID: sender, ActorID: recipient, Type: eventOutKind,
