@@ -80,6 +80,20 @@ func (s *service) videoChannels(w http.ResponseWriter, r *http.Request) {
 	s.videoProxyRequest(w, r, "/v1/channels", limit)
 }
 
+func (s *service) videoChannelSubscribe(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST, OPTIONS")
+		writeJSON(w, http.StatusMethodNotAllowed, errorBody("METHOD_NOT_ALLOWED", "Use POST to subscribe to a creator channel", requestID(r)))
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("channel_id"))
+	if !socialUUIDPattern.MatchString(id) {
+		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_CHANNEL_ID", "A valid channel ID is required", requestID(r)))
+		return
+	}
+	s.videoProxyRequest(w, r, "/v1/channels/"+id+"/subscribe", 0)
+}
+
 func (s *service) videoOwnedList(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", "GET, OPTIONS")
