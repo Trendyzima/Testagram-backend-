@@ -12,6 +12,22 @@ import (
 func nativeSessionTestSetup(t *testing.T) (*pgxpool.Pool, *service, string, string, int64) {
 	t.Helper()
 	db := nativeRecoveryTestDatabase(t)
+	_, err := db.Exec(context.Background(), `CREATE TABLE IF NOT EXISTS testagram_local.push_devices (
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		user_id UUID NOT NULL REFERENCES testagram_local.accounts(user_id) ON DELETE CASCADE,
+		platform TEXT NOT NULL CHECK(platform IN ('android','ios')),
+		provider TEXT NOT NULL CHECK(provider IN ('fcm','apns')),
+		token_hash BYTEA NOT NULL UNIQUE,
+		token_ciphertext BYTEA NOT NULL,
+		token_nonce BYTEA NOT NULL,
+		enabled BOOLEAN NOT NULL DEFAULT TRUE,
+		last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+		created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+		updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+	)`)
+	if err != nil {
+		t.Fatalf("create push-device test schema: %v", err)
+	}
 	userID, email, version := nativeRecoveryTestIdentity(t, db)
 	t.Setenv("TESTAGRAM_AUTH_JWT_SECRET", "native-session-integration-secret-0123456789abcdef")
 	return db, &service{db: db}, userID, email, version

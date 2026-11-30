@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -47,8 +48,29 @@ func TestNativeAuthSessionRotationReplayAndRevocation(t *testing.T) {
 	}
 	defer db.Close()
 
+	// This test owns the minimal push-device schema it exercises. Keep it
+	// self-contained across the dedicated session job and the broader Backend
+	// PostgreSQL integration matrix, whose migration subsets differ.
+	_, err = db.Exec(ctx, `CREATE TABLE IF NOT EXISTS testagram_local.push_devices (
+		id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		user_id UUID NOT NULL REFERENCES testagram_local.accounts(user_id) ON DELETE CASCADE,
+		platform TEXT NOT NULL CHECK(platform IN ('android','ios')),
+		provider TEXT NOT NULL CHECK(provider IN ('fcm','apns')),
+		token_hash BYTEA NOT NULL UNIQUE,
+		token_ciphertext BYTEA NOT NULL,
+		token_nonce BYTEA NOT NULL,
+		enabled BOOLEAN NOT NULL DEFAULT TRUE,
+		last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+		created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+		updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+	)`)
+	if err != nil {
+		t.Fatalf("create push-device integration schema: %v", err)
+	}
+
 	t.Setenv("TESTAGRAM_AUTH_JWT_SECRET", strings.Repeat("native-auth-integration-secret-", 2))
 	t.Setenv("TESTAGRAM_AUTH_PROVIDER", "native")
+	t.Setenv("TESTAGRAM_PUSH_TOKEN_ENCRYPTION_KEY", strings.Repeat("ab", 32))
 
 	suffix := fmt.Sprintf("%d", time.Now().UTC().UnixNano())
 	email := "native-session-" + suffix + "@example.test"
@@ -128,7 +150,7 @@ func TestNativeAuthSessionRotationReplayAndRevocation(t *testing.T) {
 		return request(http.MethodPost, "/api/auth/refresh", map[string]string{"refresh_token": token}, "")
 	}
 	profile := func(access string) *httptest.ResponseRecorder {
-		return request(http.MethodGet, "/api/me/profile", nil, access)
+		return request(http.MethodGet, "/api/me/push-devices", nil, access)
 	}
 
 	// Rotation invalidates the old access token. Reusing the old refresh token
@@ -176,12 +198,27 @@ func TestNativeAuthSessionRotationReplayAndRevocation(t *testing.T) {
 		t.Fatalf("single-session logout revoked another session: status=%d body=%s", rec.Code, rec.Body.String())
 	}
 
-	// Logout-all increments token_version and revokes every active session.
+	// Logout-all increments token_version, revokes every active session and
+	// disables all registered push devices in the same database transaction.
 	allSessionOne := login()
 	allSessionTwo := login()
+	pushToken := strings.Repeat("fcm-device-token-", 4)
+	tokenHash := sha256.Sum256([]byte("fcm:" + pushToken))
+	registerDevice := request(http.MethodPost, "/api/me/push-devices", map[string]string{
+		"platform": "android", "provider": "fcm", "token": pushToken,
+	}, allSessionOne.AccessToken)
+	if registerDevice.Code != http.StatusOK {
+		t.Fatalf("initial push-device registration status=%d body=%s", registerDevice.Code, registerDevice.Body.String())
+	}
 	logoutAll := request(http.MethodPost, "/api/auth/logout-all", map[string]string{}, allSessionOne.AccessToken)
 	if logoutAll.Code != http.StatusOK {
 		t.Fatalf("logout-all status=%d body=%s", logoutAll.Code, logoutAll.Body.String())
+	}
+	staleRegistration := request(http.MethodPost, "/api/me/push-devices", map[string]string{
+		"platform": "android", "provider": "fcm", "token": strings.Repeat("fcm-device-token-", 4),
+	}, allSessionOne.AccessToken)
+	if staleRegistration.Code != http.StatusUnauthorized {
+		t.Fatalf("revoked access token re-registered a push device: status=%d body=%s", staleRegistration.Code, staleRegistration.Body.String())
 	}
 	for label, token := range map[string]string{
 		"logout-all caller":          allSessionOne.RefreshToken,
@@ -194,6 +231,70 @@ func TestNativeAuthSessionRotationReplayAndRevocation(t *testing.T) {
 	}
 	if rec := profile(allSessionTwo.AccessToken); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("logout-all left another access token active: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var pushEnabled bool
+	var ciphertext, nonce []byte
+	if err := db.QueryRow(ctx, "SELECT enabled,token_ciphertext,token_nonce FROM testagram_local.push_devices WHERE token_hash=$1", tokenHash[:]).Scan(&pushEnabled, &ciphertext, &nonce); err != nil {
+		t.Fatalf("read push device after logout-all: %v", err)
+	}
+	if pushEnabled || len(ciphertext) != 0 || len(nonce) != 0 {
+		t.Fatalf("logout-all did not revoke and erase the push token: enabled=%v ciphertext=%d nonce=%d", pushEnabled, len(ciphertext), len(nonce))
+	}
+
+	// The same installation may sign in to another account only after its old
+	// registration has been explicitly revoked and its encrypted token erased.
+	newUserID, err := func() (string, error) {
+		var value string
+		err := db.QueryRow(ctx, "SELECT gen_random_uuid()::text").Scan(&value)
+		return value, err
+	}()
+	if err != nil {
+		t.Fatal(err)
+	}
+	newEmail := "native-session-second-" + suffix + "@example.test"
+	newUsername := "ns2_" + suffix[len(suffix)-16:]
+	secondAccountPassword := "NativeSession-Second-Account-2026!"
+	secondAccountPasswordHash, err := authPasswordHash(secondAccountPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `
+		INSERT INTO testagram_auth.identities(user_id,email,username,password_hash,email_verified_at)
+		VALUES($1::uuid,$2,$3,$4,now())
+	`, newUserID, newEmail, newUsername, secondAccountPasswordHash); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `
+		INSERT INTO testagram_local.accounts(user_id,username,display_name)
+		VALUES($1::uuid,$2,'Second Native Session Account')
+	`, newUserID, newUsername); err != nil {
+		t.Fatal(err)
+	}
+	secondLogin := request(http.MethodPost, "/api/auth/login", map[string]string{
+		"email": newEmail, "password": secondAccountPassword,
+	}, "")
+	if secondLogin.Code != http.StatusOK {
+		t.Fatalf("second account login status=%d body=%s", secondLogin.Code, secondLogin.Body.String())
+	}
+	var secondEnvelope struct {
+		OK   bool                `json:"ok"`
+		Data nativeSessionTokens `json:"data"`
+	}
+	if err := json.Unmarshal(secondLogin.Body.Bytes(), &secondEnvelope); err != nil {
+		t.Fatal(err)
+	}
+	reassigned := request(http.MethodPost, "/api/me/push-devices", map[string]string{
+		"platform": "android", "provider": "fcm", "token": pushToken,
+	}, secondEnvelope.Data.AccessToken)
+	if reassigned.Code != http.StatusOK {
+		t.Fatalf("new account could not claim explicitly revoked device token: status=%d body=%s", reassigned.Code, reassigned.Body.String())
+	}
+	var deviceOwner string
+	if err := db.QueryRow(ctx, "SELECT user_id::text,enabled,token_ciphertext,token_nonce FROM testagram_local.push_devices WHERE token_hash=$1", tokenHash[:]).Scan(&deviceOwner, &pushEnabled, &ciphertext, &nonce); err != nil {
+		t.Fatalf("read reassigned push device: %v", err)
+	}
+	if deviceOwner != newUserID || !pushEnabled || len(ciphertext) == 0 || len(nonce) == 0 {
+		t.Fatalf("revoked device token was not safely reassigned: owner=%s expected=%s enabled=%v ciphertext=%d nonce=%d", deviceOwner, newUserID, pushEnabled, len(ciphertext), len(nonce))
 	}
 
 	// Password reset consumes a one-time token, increments token_version,

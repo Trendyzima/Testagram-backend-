@@ -1,0 +1,104 @@
+name: Native session and push revocation integration
+
+on:
+  pull_request:
+    paths:
+      - cmd/api/native_sessions.go
+      - cmd/api/push_devices.go
+      - cmd/api/native_auth_sessions_integration_test.go
+      - migrations/20261019_testagram_independent_auth.sql
+      - migrations/20261110_staff_roles.sql
+      - migrations/20261115_testagram_native_auth_cutover_foundation.sql
+      - migrations/20261124_testagram_email_verification_otp.sql
+      - migrations/20261122_testagram_mail_outbox.sql
+      - migrations/20261125_testagram_mail_delivery_events.sql
+      - .github/workflows/native-session-push-revocation-integration.yml
+  push:
+    branches: [main]
+    paths:
+      - cmd/api/native_sessions.go
+      - cmd/api/push_devices.go
+      - cmd/api/native_auth_sessions_integration_test.go
+      - migrations/20261019_testagram_independent_auth.sql
+      - migrations/20261110_staff_roles.sql
+      - migrations/20261115_testagram_native_auth_cutover_foundation.sql
+      - migrations/20261124_testagram_email_verification_otp.sql
+      - migrations/20261122_testagram_mail_outbox.sql
+      - migrations/20261125_testagram_mail_delivery_events.sql
+      - .github/workflows/native-session-push-revocation-integration.yml
+
+permissions:
+  contents: read
+
+jobs:
+  session-push-revocation:
+    name: Native session and push-device revocation
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgres://postgres:ci-only-password@localhost:5432/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.11"
+          cache: true
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Wait for PostgreSQL
+        run: |
+          for attempt in $(seq 1 30); do
+            if PGPASSWORD=ci-only-password pg_isready -h localhost -U postgres >/dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
+      - name: Apply minimal native-auth and push-device integration schema
+        run: |
+          set -euo pipefail
+          export PGPASSWORD=ci-only-password
+          psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/20261019_testagram_independent_auth.sql
+          psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/20261110_staff_roles.sql
+          psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE SCHEMA IF NOT EXISTS testagram_local;
+          CREATE TABLE testagram_local.accounts (
+            user_id UUID PRIMARY KEY,
+            username TEXT NOT NULL UNIQUE,
+            display_name TEXT NOT NULL DEFAULT '',
+            account_status TEXT NOT NULL DEFAULT 'active'
+          );
+          CREATE TABLE testagram_local.push_devices (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            user_id UUID NOT NULL REFERENCES testagram_local.accounts(user_id) ON DELETE CASCADE,
+            platform TEXT NOT NULL CHECK(platform IN ('android','ios')),
+            provider TEXT NOT NULL CHECK(provider IN ('fcm','apns')),
+            token_hash BYTEA NOT NULL UNIQUE,
+            token_ciphertext BYTEA NOT NULL,
+            token_nonce BYTEA NOT NULL,
+            enabled BOOLEAN NOT NULL DEFAULT TRUE,
+            last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+          );
+          SQL
+          psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/20261115_testagram_native_auth_cutover_foundation.sql
+          psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/20261124_testagram_email_verification_otp.sql
+          psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/20261122_testagram_mail_outbox.sql
+          psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/20261125_testagram_mail_delivery_events.sql
+      - name: Run native session, logout-all and push-device integration
+        env:
+          TESTAGRAM_PUSH_TOKEN_ENCRYPTION_KEY: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        run: go test -race -count=1 ./cmd/api -run TestNativeAuthSessionRotationReplayAndRevocation -v
