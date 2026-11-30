@@ -979,6 +979,18 @@ if [[ "${DATA_CENTRE_MEDIA_ENABLED:-false}" == "true" ]]; then
       exit 1
     fi
   done
+  # Backblaze B2 distinguishes the 12-character accountId from the
+  # 25-character applicationKeyId used as the S3 access key ID. Reject an
+  # account ID or truncated value before writing provider credentials to VPS.
+  # Do not print the identifier or secret into Actions logs.
+  [[ "$B2_S3_ACCESS_KEY_ID" =~ ^[A-Za-z0-9]{25}$ ]] || {
+    echo "::error::B2_S3_ACCESS_KEY_ID is malformed or truncated; configure the complete Backblaze B2 application key ID (value redacted)."
+    exit 1
+  }
+  [[ -n "$B2_S3_SECRET_ACCESS_KEY" && ${#B2_S3_SECRET_ACCESS_KEY} -ge 20 ]] || {
+    echo "::error::B2_S3_SECRET_ACCESS_KEY is missing or too short (value redacted)."
+    exit 1
+  }
   [[ "$CLOUDFLARE_R2_METADATA_BUCKET" != "$CLOUDFLARE_R2_BUCKET" ]] || { echo "::error::R2 media and metadata buckets must be distinct."; exit 1; }
   [[ "$B2_S3_ENDPOINT" == https://* && "$CLOUDFLARE_R2_ENDPOINT" == https://* ]] || {
     echo "::error::B2 and R2 media endpoints must both use HTTPS."
