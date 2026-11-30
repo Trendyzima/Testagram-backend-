@@ -115,8 +115,8 @@ func configureMediaReplicator(primary *virtualstorage.S3Provider) (*virtualstora
 		"media-metadata-private": strings.TrimSpace(os.Getenv("CLOUDFLARE_R2_METADATA_BUCKET")),
 	}
 	b2Buckets := map[string]string{
-		"media-private": replicaBucket("B2_S3", "private", "B2_S3_BUCKET"),
-		"media-public": replicaBucket("B2_S3", "public", "B2_S3_BUCKET"),
+		"media-private":          replicaBucket("B2_S3", "private", "B2_S3_BUCKET"),
+		"media-public":           replicaBucket("B2_S3", "public", "B2_S3_BUCKET"),
 		"media-metadata-private": strings.TrimSpace(os.Getenv("B2_S3_METADATA_BUCKET")),
 	}
 	for provider, buckets := range map[string]map[string]string{
