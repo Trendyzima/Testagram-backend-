@@ -228,10 +228,16 @@ func enqueueMailWithPreference(ctx context.Context, executor mailQueueExecutor, 
 func testagramMailBaseURL() string {
 	baseURL := strings.TrimRight(env("AUTH_PUBLIC_BASE_URL", "https://testagram.site"), "/")
 	parsed, err := url.Parse(baseURL)
-	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil {
+	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil ||
+		parsed.Port() != "" || parsed.RawQuery != "" || parsed.Fragment != "" ||
+		(parsed.Path != "" && parsed.Path != "/") {
 		return "https://testagram.site"
 	}
-	return baseURL
+	host := strings.ToLower(parsed.Hostname())
+	if host != "testagram.site" && host != "www.testagram.site" {
+		return "https://testagram.site"
+	}
+	return "https://" + host
 }
 
 func brandedTestagramMailHTML(subject, content string) string {
