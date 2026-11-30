@@ -317,8 +317,8 @@ func (s *service) nativeWalletSpaceCapability(w http.ResponseWriter, r *http.Req
 			fail("WALLET_READ_FAILED", "Could not load wallet", http.StatusServiceUnavailable)
 			return true
 		}
-		var balance, walletCurrency, state string
-		err = s.db.QueryRow(ctx, "SELECT balance::text,currency,status FROM testagram_local.wallets WHERE user_id=$1", userID).Scan(&balance, &walletCurrency, &state)
+		var balance, reservedBalance, walletCurrency, state string
+		err = s.db.QueryRow(ctx, "SELECT balance::text,reserved_balance::text,currency,status FROM testagram_local.wallets WHERE user_id=$1", userID).Scan(&balance, &reservedBalance, &walletCurrency, &state)
 		if err != nil {
 			fail("WALLET_READ_FAILED", "Could not load wallet", http.StatusServiceUnavailable)
 			return true
@@ -327,7 +327,14 @@ func (s *service) nativeWalletSpaceCapability(w http.ResponseWriter, r *http.Req
 			fail("WALLET_CURRENCY_UNSUPPORTED", "This wallet needs a supported KES migration before it can be used", http.StatusConflict)
 			return true
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"id": userID, "user_id": userID, "balance": balance, "currency": "KES", "status": state})
+		availableBalance, balanceOK := parseKESMinorUnits(balance)
+		reservedMinor, reservedOK := parseKESMinorUnits(reservedBalance)
+		if !balanceOK || !reservedOK || reservedMinor.Cmp(availableBalance) > 0 {
+			fail("WALLET_BALANCE_INVALID", "Wallet balance could not be reconciled", http.StatusServiceUnavailable)
+			return true
+		}
+		availableBalance.Sub(availableBalance, reservedMinor)
+		writeJSON(w, http.StatusOK, map[string]any{"id": userID, "user_id": userID, "balance": balance, "reserved_balance": reservedBalance, "available_balance": formatKESMinorUnits(availableBalance), "currency": "KES", "status": state})
 		return true
 	case "testagram.wallet.transactions.list":
 		limit := 50
