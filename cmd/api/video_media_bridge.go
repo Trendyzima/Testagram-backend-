@@ -118,6 +118,9 @@ func (s *service) videoMediaAssetRevoke(w http.ResponseWriter, r *http.Request) 
 	_, err := s.db.Exec(r.Context(), `UPDATE testagram_media.assets SET status='deleted',updated_at=now()
 		WHERE object_key=$1 AND owner_id=$2 AND storage_provider='data-centre'`, in.Key, in.OwnerID)
 	if err != nil { http.Error(w, "video media ledger revoke failed", http.StatusServiceUnavailable); return }
+	if s.cdnPurger != nil {
+		if err := s.cdnPurger.Purge(r.Context(), in.Key); err != nil { http.Error(w, "video media CDN purge failed", http.StatusServiceUnavailable); return }
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok":true,"key":in.Key,"status":"deleted"})
 }
 
