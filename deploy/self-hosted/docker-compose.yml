@@ -179,9 +179,11 @@ services:
       - -c
       - /etc/coturn/turnserver.conf
     volumes:
-      - ${TURN_CONFIG_FILE:?Set TURN_CONFIG_FILE in .env}:/etc/coturn/turnserver.conf:ro
-      - ${TURN_TLS_CERT_FILE:?Set TURN_TLS_CERT_FILE in .env}:/etc/coturn/tls/fullchain.pem:ro
-      - ${TURN_TLS_KEY_FILE:?Set TURN_TLS_KEY_FILE in .env}:/etc/coturn/tls/privkey.pem:ro
+      # Defaults keep ordinary compose validation/startup independent of the
+      # optional WebRTC profile. Starting that profile without real files fails closed.
+      - ${TURN_CONFIG_FILE:-/dev/null}:/etc/coturn/turnserver.conf:ro
+      - ${TURN_TLS_CERT_FILE:-/dev/null}:/etc/coturn/tls/fullchain.pem:ro
+      - ${TURN_TLS_KEY_FILE:-/dev/null}:/etc/coturn/tls/privkey.pem:ro
     restart: unless-stopped
 
   api:
