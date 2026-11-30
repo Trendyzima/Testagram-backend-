@@ -242,8 +242,15 @@ JOIN testagram_local.push_devices pd ON pd.user_id=d.recipient_id
 WHERE e.event_key='ci:follow:one' AND d.channel='push'
 ON CONFLICT(delivery_id,device_id) DO NOTHING;
 
+INSERT INTO testagram_local.push_devices
+  (user_id,platform,provider,token_hash,token_ciphertext,token_nonce)
+VALUES
+  ('123e4567-e89b-42d3-a456-426614174202','android','fcm',
+   digest('notification-test-device-token-2','sha256'),
+   decode('03','hex'),decode('04','hex'));
+
 DO $push_attempts$
-DECLARE attempt_count INTEGER; attempt_id UUID; delivery_id UUID; device_id UUID;
+DECLARE attempt_count INTEGER; attempt_id UUID; delivery_id UUID; device_id UUID; invalid_device_id UUID;
 BEGIN
   SELECT count(*) INTO attempt_count
   FROM testagram_local.notification_push_attempts a
@@ -274,9 +281,11 @@ BEGIN
   IF NOT has_table_privilege('testagram_app','testagram_local.notification_push_attempts','UPDATE') THEN
     RAISE EXCEPTION 'application role is missing push attempt update grant';
   END IF;
+  SELECT id INTO invalid_device_id FROM testagram_local.push_devices
+  WHERE token_hash=digest('notification-test-device-token-2','sha256');
   BEGIN
     INSERT INTO testagram_local.notification_push_attempts(delivery_id,device_id,status)
-    VALUES(delivery_id,device_id,'not-a-state');
+    VALUES(delivery_id,invalid_device_id,'not-a-state');
     RAISE EXCEPTION 'push attempt status constraint accepted an invalid state';
   EXCEPTION WHEN check_violation THEN
     NULL;
