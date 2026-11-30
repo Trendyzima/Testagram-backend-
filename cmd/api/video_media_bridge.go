@@ -192,7 +192,9 @@ func validVideoMediaAssetKeys(owner string, keys []string) bool {
 		if _, err := hex.DecodeString(parts[2]); err != nil {
 			return false
 		}
-		if _, ok := seen[key]; ok { return false }
+		if _, ok := seen[key]; ok {
+			return false
+		}
 		seen[key] = struct{}{}
 	}
 	return true
@@ -208,9 +210,9 @@ func (s *service) videoMediaAssetVisibility(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	var in struct {
-		OwnerID string `json:"owner_id"`
-		Keys []string `json:"keys"`
-		Visibility string `json:"visibility"`
+		OwnerID    string   `json:"owner_id"`
+		Keys       []string `json:"keys"`
+		Visibility string   `json:"visibility"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxVideoMediaBridgeBody)
 	decoder := json.NewDecoder(r.Body)
