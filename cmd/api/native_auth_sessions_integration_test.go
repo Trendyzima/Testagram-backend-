@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -181,11 +182,13 @@ func TestNativeAuthSessionRotationReplayAndRevocation(t *testing.T) {
 	// disables all registered push devices in the same database transaction.
 	allSessionOne := login()
 	allSessionTwo := login()
-	tokenHash := []byte("native-session-push-device-" + suffix)
-	if _, err := db.Exec(ctx, `INSERT INTO testagram_local.push_devices
-		(user_id,platform,provider,token_hash,token_ciphertext,token_nonce)
-		VALUES($1::uuid,'android','fcm',$2,$3,$4)`, userID, tokenHash, []byte("encrypted-token"), []byte("nonce")); err != nil {
-		t.Fatalf("insert test push device: %v", err)
+	pushToken := strings.Repeat("fcm-device-token-", 4)
+	tokenHash := sha256.Sum256([]byte("fcm:" + pushToken))
+	registerDevice := request(http.MethodPost, "/api/me/push-devices", map[string]string{
+		"platform": "android", "provider": "fcm", "token": pushToken,
+	}, allSessionOne.AccessToken)
+	if registerDevice.Code != http.StatusOK {
+		t.Fatalf("initial push-device registration status=%d body=%s", registerDevice.Code, registerDevice.Body.String())
 	}
 	logoutAll := request(http.MethodPost, "/api/auth/logout-all", map[string]string{}, allSessionOne.AccessToken)
 	if logoutAll.Code != http.StatusOK {
@@ -216,6 +219,62 @@ func TestNativeAuthSessionRotationReplayAndRevocation(t *testing.T) {
 	}
 	if pushEnabled || len(ciphertext) != 0 || len(nonce) != 0 {
 		t.Fatalf("logout-all did not revoke and erase the push token: enabled=%v ciphertext=%d nonce=%d", pushEnabled, len(ciphertext), len(nonce))
+	}
+
+	// The same installation may sign in to another account only after its old
+	// registration has been explicitly revoked and its encrypted token erased.
+	newUserID, err := func() (string, error) {
+		var value string
+		err := db.QueryRow(ctx, "SELECT gen_random_uuid()::text").Scan(&value)
+		return value, err
+	}()
+	if err != nil {
+		t.Fatal(err)
+	}
+	newEmail := "native-session-second-" + suffix + "@example.test"
+	newUsername := "ns2_" + suffix[len(suffix)-16:]
+	newPassword := "NativeSession-Second-Account-2026!"
+	newPasswordHash, err := authPasswordHash(newPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `
+		INSERT INTO testagram_auth.identities(user_id,email,username,password_hash,email_verified_at)
+		VALUES($1::uuid,$2,$3,$4,now())
+	`, newUserID, newEmail, newUsername, newPasswordHash); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `
+		INSERT INTO testagram_local.accounts(user_id,username,display_name)
+		VALUES($1::uuid,$2,'Second Native Session Account')
+	`, newUserID, newUsername); err != nil {
+		t.Fatal(err)
+	}
+	secondLogin := request(http.MethodPost, "/api/auth/login", map[string]string{
+		"email": newEmail, "password": newPassword,
+	}, "")
+	if secondLogin.Code != http.StatusOK {
+		t.Fatalf("second account login status=%d body=%s", secondLogin.Code, secondLogin.Body.String())
+	}
+	var secondEnvelope struct {
+		OK   bool                `json:"ok"`
+		Data nativeSessionTokens `json:"data"`
+	}
+	if err := json.Unmarshal(secondLogin.Body.Bytes(), &secondEnvelope); err != nil {
+		t.Fatal(err)
+	}
+	reassigned := request(http.MethodPost, "/api/me/push-devices", map[string]string{
+		"platform": "android", "provider": "fcm", "token": pushToken,
+	}, secondEnvelope.Data.AccessToken)
+	if reassigned.Code != http.StatusOK {
+		t.Fatalf("new account could not claim explicitly revoked device token: status=%d body=%s", reassigned.Code, reassigned.Body.String())
+	}
+	var deviceOwner string
+	if err := db.QueryRow(ctx, "SELECT user_id::text,enabled,token_ciphertext,token_nonce FROM testagram_local.push_devices WHERE token_hash=$1", tokenHash[:]).Scan(&deviceOwner, &pushEnabled, &ciphertext, &nonce); err != nil {
+		t.Fatalf("read reassigned push device: %v", err)
+	}
+	if deviceOwner != newUserID || !pushEnabled || len(ciphertext) == 0 || len(nonce) == 0 {
+		t.Fatalf("revoked device token was not safely reassigned: owner=%s expected=%s enabled=%v ciphertext=%d nonce=%d", deviceOwner, newUserID, pushEnabled, len(ciphertext), len(nonce))
 	}
 
 	// Password reset consumes a one-time token, increments token_version,
