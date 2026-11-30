@@ -86,8 +86,18 @@ services:
       - ../../migrations/20261120_social_platform_product_foundation.sql:/docker-entrypoint-initdb.d/063_testagram_social_platform_product_foundation.sql:ro
       - ../../migrations/064_knowledge_topic_seed_catalog.sql:/docker-entrypoint-initdb.d/064_knowledge_topic_seed_catalog.sql:ro
       - ../../migrations/20261128_testagram_rich_profiles.sql:/docker-entrypoint-initdb.d/065_testagram_rich_profiles.sql:ro
-      - ../../migrations/20261130_notification_push_attempts.sql:/docker-entrypoint-initdb.d/066_notification_push_attempts.sql:ro
-      - ../../migrations/20261130_media_replica_readiness_recovery.sql:/docker-entrypoint-initdb.d/067_media_replica_readiness_recovery.sql:ro
+      # Messaging, notifications, media recovery and wallet migrations were
+      # present in source but missing from the fresh-volume init chain.
+      - ../../migrations/20261108_testagram_polls.sql:/docker-entrypoint-initdb.d/066_testagram_polls.sql:ro
+      - ../../migrations/20261108_communication_core.sql:/docker-entrypoint-initdb.d/067_communication_core.sql:ro
+      - ../../migrations/20261122_communication_media_encryption_truth.sql:/docker-entrypoint-initdb.d/068_communication_media_encryption_truth.sql:ro
+      - ../../migrations/20261125_unverified_communication_e2ee_fail_closed.sql:/docker-entrypoint-initdb.d/069_unverified_communication_e2ee_fail_closed.sql:ro
+      - ../../migrations/20261126_unified_notification_engine.sql:/docker-entrypoint-initdb.d/070_unified_notification_engine.sql:ro
+      - ../../migrations/20261130_notification_push_attempts.sql:/docker-entrypoint-initdb.d/071_notification_push_attempts.sql:ro
+      - ../../migrations/20261114_tv_channel_catalog.sql:/docker-entrypoint-initdb.d/072_tv_channel_catalog.sql:ro
+      - ../../migrations/20261130_media_replica_readiness_recovery.sql:/docker-entrypoint-initdb.d/073_media_replica_readiness_recovery.sql:ro
+      - ../../migrations/20261108_wallet_audio_spaces.sql:/docker-entrypoint-initdb.d/074_wallet_audio_spaces.sql:ro
+      - ../../migrations/20261108_wallet_mpesa_topups.sql:/docker-entrypoint-initdb.d/075_wallet_mpesa_topups.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-testagram} -d ${POSTGRES_DB:-testagram}"]
       interval: 5s

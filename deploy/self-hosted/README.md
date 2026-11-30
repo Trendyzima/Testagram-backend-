@@ -107,6 +107,8 @@ the backup/confirmation guard.
 
 The native wallet is KES-only at launch. It supports internal wallet transfers and Safaricom STK Push deposits. A top-up is credited only after the public callback is checked against Safaricom's STK query API and the Backend commits the wallet ledger entry.
 
+Fresh PostgreSQL volumes now mount the wallet/Audio Spaces schema before the M-Pesa top-up extension. Existing volumes do not replay init mounts: run `bash deploy/self-hosted/apply-runtime-migrations.sh` from the repository root, verify the off-container backup, and enter the explicit confirmation string when ready. The script applies the missing polls, messaging, E2EE fail-closed, notification, push-attempt, TV catalogue, media-recovery and wallet migrations in dependency order, then verifies their tables, triggers, defaults and ledger constraints.
+
 For sandbox testing, set the following in the .env file:
 
 - MPESA_ENV=sandbox
