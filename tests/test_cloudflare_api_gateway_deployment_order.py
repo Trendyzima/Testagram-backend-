@@ -48,10 +48,16 @@ class CloudflareApiGatewayDeploymentOrderTests(unittest.TestCase):
         self.assertIn("workers_dev = false", WRANGLER)
         self.assertNotIn("routes =", WRANGLER)
         deploy = WORKFLOW.index("wrangler@4 deploy --config infra/cloudflare-api-gateway/wrangler.toml")
+        binding_readback = WORKFLOW.index("workers/scripts/testagram-api-edge/settings")
+        binding_assertion = WORKFLOW.index("Deployed API Worker is missing the canonical testagram-cdn service binding")
         secret = WORKFLOW.index("wrangler@4 secret put EDGE_PROXY_SHARED_TOKEN")
         attach = WORKFLOW.index("API edge secret installed before route attachment")
-        self.assertLess(deploy, secret)
+        self.assertLess(deploy, binding_readback)
+        self.assertLess(binding_readback, binding_assertion)
+        self.assertLess(binding_assertion, secret)
         self.assertLess(secret, attach)
+        self.assertIn('CANONICAL_RECOVERY_EDGE', WORKFLOW)
+        self.assertIn('testagram-cdn', WORKFLOW)
 
     def test_native_smtp_has_no_unhandled_cloudflare_email_sending_queue(self):
         worker_source = (ROOT / "infra" / "cloudflare-api-gateway" / "src" / "index.mjs").read_text(encoding="utf-8")
