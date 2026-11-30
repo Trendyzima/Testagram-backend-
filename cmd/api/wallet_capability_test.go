@@ -39,8 +39,8 @@ func TestMoneyAmount(t *testing.T) {
 func TestParseKESMinorUnitsUsesExactIntegerArithmetic(t *testing.T) {
 	tests := []struct {
 		input string
-		want string
-		ok bool
+		want  string
+		ok    bool
 	}{
 		{input: "0.01", want: "1", ok: true},
 		{input: "1", want: "100", ok: true},
