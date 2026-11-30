@@ -81,9 +81,9 @@ func (s *service) videoChannels(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *service) videoChannelSubscribe(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", "POST, OPTIONS")
-		writeJSON(w, http.StatusMethodNotAllowed, errorBody("METHOD_NOT_ALLOWED", "Use POST to subscribe to a creator channel", requestID(r)))
+	if r.Method != http.MethodPost && r.Method != http.MethodDelete {
+		w.Header().Set("Allow", "POST, DELETE, OPTIONS")
+		writeJSON(w, http.StatusMethodNotAllowed, errorBody("METHOD_NOT_ALLOWED", "Use POST to subscribe or DELETE to unsubscribe from a creator channel", requestID(r)))
 		return
 	}
 	id := strings.TrimSpace(r.PathValue("channel_id"))
