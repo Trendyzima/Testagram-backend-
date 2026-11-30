@@ -84,8 +84,13 @@ def verify_resolver(
 
     mx_records = answers(results[("bounces.testagram.site", "MX")], "MX")
     mx_hosts = [record.split()[-1].rstrip(".").lower() for record in mx_records if record.split()]
-    if len(mx_hosts) < 3 or any("mx.cloudflare.net" not in host for host in mx_hosts):
-        raise RuntimeError("bounces.testagram.site does not publish all Cloudflare Email Routing MX hosts")
+    expected_mx_hosts = {
+        "route1.mx.cloudflare.net",
+        "route2.mx.cloudflare.net",
+        "route3.mx.cloudflare.net",
+    }
+    if len(mx_hosts) != len(expected_mx_hosts) or set(mx_hosts) != expected_mx_hosts:
+        raise RuntimeError("bounces.testagram.site does not publish exactly the three canonical Cloudflare Email Routing MX hosts")
 
     spf_records = [
         normalize_txt(record)
