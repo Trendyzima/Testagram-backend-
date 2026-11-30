@@ -42,5 +42,9 @@ docker compose --env-file "$env_file" -f "$compose_file" exec -T postgres \
   sh -ec 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SELECT to_regclass('\''testagram_media.media_replication_outbox'\'') IS NOT NULL AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='\''media_replication_enqueue_after_asset_write'\'' AND NOT tgisinternal) AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='\''media_replication_enqueue_pending_asset'\'' AND NOT tgisinternal) AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='\''media_replication_publication_guard'\'' AND NOT tgisinternal)"' \
   | grep -qx t
 
-echo "Media replication ledger, transactional outbox and three-provider publication gate applied and verified."
+docker compose --env-file "$env_file" -f "$compose_file" exec -T postgres \
+  sh -ec 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SELECT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='\''media_replica_degradation_demotes_asset'\'' AND NOT tgisinternal)"' \
+  | grep -qx t
+
+echo "Media replication ledger, transactional outbox, publication guard and replica-degradation recovery trigger applied and verified."
 echo "Replication remains disabled until independent R2/B2 credentials and object-origin regression tests are configured."
