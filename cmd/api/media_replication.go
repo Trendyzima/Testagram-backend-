@@ -46,13 +46,15 @@ func newMediaReplicaProvider(prefix, defaultRegion string) (*virtualstorage.S3Pr
 		return nil, fmt.Errorf("%s endpoint, access key and secret key are required", prefix)
 	}
 	region, err := mediaReplicaRegion(prefix, defaultRegion)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	provider, err := virtualstorage.NewS3Provider(virtualstorage.S3Config{
-		Endpoint: endpoint,
-		Region: region,
+		Endpoint:  endpoint,
+		Region:    region,
 		AccessKey: accessKey,
 		SecretKey: secretKey,
-		Client: &http.Client{Timeout: 8 * time.Second},
+		Client:    &http.Client{Timeout: 8 * time.Second},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("%s provider: %w", prefix, err)
@@ -81,7 +83,9 @@ func validateMediaBucketIsolation(provider string, buckets map[string]string) er
 
 func validateMediaMetadataBucketIsolation(provider string, buckets map[string]string) error {
 	metadata := strings.TrimSpace(buckets["media-metadata-private"])
-	if metadata == "" { return fmt.Errorf("%s private metadata bucket must be configured", provider) }
+	if metadata == "" {
+		return fmt.Errorf("%s private metadata bucket must be configured", provider)
+	}
 	if metadata == strings.TrimSpace(buckets["media-private"]) || metadata == strings.TrimSpace(buckets["media-public"]) || (strings.TrimSpace(buckets["identity-evidence-private"]) != "" && metadata == strings.TrimSpace(buckets["identity-evidence-private"])) {
 		return fmt.Errorf("%s metadata bucket must be distinct from private/public media buckets", provider)
 	}
@@ -101,29 +105,31 @@ func configureMediaReplicator(primary *virtualstorage.S3Provider) (*virtualstora
 		return nil, err
 	}
 	primaryBuckets := map[string]string{
-		"media-private": env("MEDIA_PRIVATE_BUCKET", env("R2_PRIVATE_BUCKET", env("MINIO_BUCKET", "testagram-private-media"))),
-		"media-public": env("MEDIA_PUBLIC_BUCKET", env("R2_PUBLIC_BUCKET", env("PUBLIC_MEDIA_BUCKET", "testagram-public-media"))),
+		"media-private":          env("MEDIA_PRIVATE_BUCKET", env("R2_PRIVATE_BUCKET", env("MINIO_BUCKET", "testagram-private-media"))),
+		"media-public":           env("MEDIA_PUBLIC_BUCKET", env("R2_PUBLIC_BUCKET", env("PUBLIC_MEDIA_BUCKET", "testagram-public-media"))),
 		"media-metadata-private": env("MINIO_METADATA_BUCKET", "testagram-media-metadata"),
 	}
 	r2Buckets := map[string]string{
-		"media-private": replicaBucket("CLOUDFLARE_R2", "private", "CLOUDFLARE_R2_BUCKET"),
-		"media-public": replicaBucket("CLOUDFLARE_R2", "public", "CLOUDFLARE_R2_BUCKET"),
+		"media-private":          replicaBucket("CLOUDFLARE_R2", "private", "CLOUDFLARE_R2_BUCKET"),
+		"media-public":           replicaBucket("CLOUDFLARE_R2", "public", "CLOUDFLARE_R2_BUCKET"),
 		"media-metadata-private": strings.TrimSpace(os.Getenv("CLOUDFLARE_R2_METADATA_BUCKET")),
 	}
 	b2Buckets := map[string]string{
-		"media-private": replicaBucket("B2_S3", "private", "B2_S3_BUCKET"),
-		"media-public": replicaBucket("B2_S3", "public", "B2_S3_BUCKET"),
+		"media-private":          replicaBucket("B2_S3", "private", "B2_S3_BUCKET"),
+		"media-public":           replicaBucket("B2_S3", "public", "B2_S3_BUCKET"),
 		"media-metadata-private": strings.TrimSpace(os.Getenv("B2_S3_METADATA_BUCKET")),
 	}
 	for provider, buckets := range map[string]map[string]string{
-		"instabox-vps": primaryBuckets,
+		"instabox-vps":  primaryBuckets,
 		"cloudflare-r2": r2Buckets,
-		"backblaze-b2": b2Buckets,
+		"backblaze-b2":  b2Buckets,
 	} {
 		if err := validateMediaBucketIsolation(provider, buckets); err != nil {
 			return nil, err
 		}
-		if err := validateMediaMetadataBucketIsolation(provider, buckets); err != nil { return nil, err }
+		if err := validateMediaMetadataBucketIsolation(provider, buckets); err != nil {
+			return nil, err
+		}
 	}
 	return virtualstorage.NewReplicator("instabox-vps", primary, primaryBuckets, []virtualstorage.ReplicaTarget{
 		{Name: "cloudflare-r2", Provider: r2, Buckets: r2Buckets},
@@ -184,9 +190,9 @@ func validateMediaReplicaResults(job mediaReplicationJob, results []virtualstora
 		return fmt.Errorf("verified media placements=%d, want exactly 3", len(results))
 	}
 	required := map[string]bool{
-		"instabox-vps": false,
+		"instabox-vps":  false,
 		"cloudflare-r2": false,
-		"backblaze-b2": false,
+		"backblaze-b2":  false,
 	}
 	for _, result := range results {
 		provider := strings.ToLower(strings.TrimSpace(result.Provider))
@@ -308,7 +314,33 @@ func completeMediaReplicationJob(ctx context.Context, db *pgxpool.Pool, job medi
 // Reconciliation repairs missing or drifted copies and requeues pending assets
 // whose prior replication job reached dead-letter state.
 func enqueueMediaReplicaReconciliation(ctx context.Context, db *pgxpool.Pool) error {
+	// A ready flag is not a permanent entitlement: if any provider copy has
+	// gone missing, drifted or aged out, demote before scheduling repair.
 	_, err := db.Exec(ctx, `
+		UPDATE testagram_media.assets a
+		SET status='replication_pending', updated_at=now()
+		WHERE a.status='ready'
+		  AND a.storage_namespace IN ('media-private','media-public')
+		  AND a.storage_provider IS DISTINCT FROM 'data-centre'
+		  AND a.checksum_sha256 ~ '^[0-9a-f]{64}$'
+		  AND EXISTS (
+		    SELECT 1
+		    FROM (VALUES ('instabox-vps'), ('cloudflare-r2'), ('backblaze-b2')) AS required(provider)
+		    LEFT JOIN testagram_media.storage_replicas r
+		      ON r.object_key=a.object_key AND r.provider=required.provider
+		    WHERE r.object_key IS NULL
+		       OR r.state IS DISTINCT FROM 'verified'
+		       OR r.verified_at IS NULL
+		       OR r.verified_at < now() - interval '24 hours'
+		       OR r.object_size_bytes IS DISTINCT FROM a.size_bytes
+		       OR r.checksum_sha256 IS DISTINCT FROM lower(a.checksum_sha256)
+		  )
+	`)
+	if err != nil {
+		return fmt.Errorf("demote stale media before reconciliation: %w", err)
+	}
+
+	_, err = db.Exec(ctx, `
 		INSERT INTO testagram_media.media_replication_outbox
 		  (object_key, operation, owner_id, storage_namespace, content_type,
 		   size_bytes, checksum_sha256, status)
@@ -327,6 +359,8 @@ func enqueueMediaReplicaReconciliation(ctx context.Context, db *pgxpool.Pool) er
 		        ON r.object_key = a.object_key AND r.provider = required.provider
 		      WHERE r.object_key IS NULL OR r.state <> 'verified' OR r.verified_at IS NULL
 		         OR r.verified_at < now() - interval '24 hours'
+		         OR r.object_size_bytes IS DISTINCT FROM a.size_bytes
+		         OR r.checksum_sha256 IS DISTINCT FROM lower(a.checksum_sha256)
 		    )
 		  )
 		ON CONFLICT (object_key) DO UPDATE SET

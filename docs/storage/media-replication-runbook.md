@@ -33,7 +33,7 @@ To enable the worker, configure:
 
 The API refuses to start with the worker enabled if the primary provider or either replica provider is incomplete. Do not reuse credentials between providers. Use separate private and public buckets at each provider.
 
-**Important limitation:** this worker is asynchronous. It guarantees durable enqueue and eventual retry, but it does not yet hold media publication or CDN delivery until all three placements are verified. Do not describe the system as three-copy-available or failover-ready until the delivery/readiness gate and cross-provider origin tests are complete.
+**Readiness contract:** the database publication guard requires three fresh, independently read-back and SHA-256-verified placements before a virtual-storage asset can become `ready`. A replica degradation trigger demotes already-ready assets, and the 15-minute reconciler demotes missing, mismatched or older-than-24-hour copies before scheduling repair. The asset becomes publishable again only after all three copies are verified. This is a fail-closed publication contract, not proof that public R2/B2 endpoints or disaster recovery have passed live acceptance.
 
 ## Applying migrations to an existing database
 
@@ -43,7 +43,7 @@ A new PostgreSQL volume receives the migrations through the self-hosted Compose 
 bash deploy/self-hosted/apply-media-replication-migrations.sh
 ```
 
-The script creates an off-container custom-format backup, verifies its checksum and archive listing, requires the explicit confirmation string, then applies and verifies the replica ledger and transactional outbox. Retain the backup until a restore drill has succeeded.
+The script creates an off-container custom-format backup, verifies its checksum and archive listing, requires the explicit confirmation string, then applies and verifies the replica ledger, transactional outbox, three-provider publication guard and replica-degradation recovery trigger. Retain the backup until a restore drill has succeeded.
 
 ## Operational checks
 
@@ -88,6 +88,5 @@ Never mass-reset dead letters without identifying the underlying provider failur
 - Verify the three provider objects independently using SHA-256 read-back, not ETags.
 - Test deletion/quarantine propagation and retry after one provider is unavailable.
 - Extend reconciliation with provider-listing sweeps for untracked orphan objects and verify recovery after credentials or provider endpoints change.
-- Add the media delivery readiness gate so private/public delivery cannot claim replica availability before all required placements are verified.
 - Perform an independent offsite backup and full restore drill; measure and record RPO/RTO.
 - Only then consider enabling the worker in production. The CI schema test is not a production provider-origin test.
