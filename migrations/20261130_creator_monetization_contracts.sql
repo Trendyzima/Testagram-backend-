@@ -122,6 +122,7 @@ CREATE TABLE IF NOT EXISTS testagram_local.ad_campaigns (
   bid_type TEXT NOT NULL CHECK (bid_type IN ('cpm','cpc')),
   bid_amount NUMERIC(20,2) NOT NULL CHECK (bid_amount > 0 AND bid_amount <= 1000000),
   total_budget NUMERIC(20,2) NOT NULL CHECK (total_budget > 0 AND total_budget <= 1000000),
+  reserved_budget NUMERIC(20,2) NOT NULL DEFAULT 0 CHECK (reserved_budget >= 0 AND reserved_budget <= total_budget),
   daily_budget NUMERIC(20,2) NOT NULL CHECK (daily_budget > 0 AND daily_budget <= total_budget),
   currency CHAR(3) NOT NULL DEFAULT 'KES' CHECK (currency='KES'),
   status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','pending_review','approved','active','paused','completed','rejected','cancelled')),
