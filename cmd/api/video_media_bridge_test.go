@@ -9,16 +9,19 @@ func TestValidVideoMediaBridgeRequest(t *testing.T) {
 	owner := "2c6e2d3a-61c1-4e8f-8d41-92f1a0d13b62"
 	base := videoMediaBridgeRequest{
 		OwnerID: owner, Key: "users/" + owner + "/" + strings.Repeat("a", 32),
-		Namespace: "media-public", Visibility: "public", ContentType: "application/vnd.apple.mpegurl",
+		Namespace: "media-public", Visibility: "private", ContentType: "application/vnd.apple.mpegurl",
 		SizeBytes: 1024, SHA256: strings.Repeat("b", 64),
 	}
-	if !validVideoMediaBridgeRequest(base) { t.Fatal("valid public HLS asset registration rejected") }
+	if !validVideoMediaBridgeRequest(base) { t.Fatal("valid private HLS asset registration rejected") }
+	publicRendition := base
+	publicRendition.Visibility = "public"
+	if validVideoMediaBridgeRequest(publicRendition) { t.Fatal("worker registration must never create public CDN assets") }
 	privateRendition := base
 	privateRendition.Visibility = "private"
 	if !validVideoMediaBridgeRequest(privateRendition) { t.Fatal("private rendition in shared storage namespace was rejected") }
 	for name, mutate := range map[string]func(*videoMediaBridgeRequest){
 		"owner mismatch": func(v *videoMediaBridgeRequest) { v.Key = "users/another-user/" + strings.Repeat("a", 32) },
-		"namespace visibility mismatch": func(v *videoMediaBridgeRequest) { v.Visibility = "private" },
+		"public worker registration": func(v *videoMediaBridgeRequest) { v.Visibility = "public" },
 		"unsupported content type": func(v *videoMediaBridgeRequest) { v.ContentType = "application/octet-stream" },
 		"unknown visibility": func(v *videoMediaBridgeRequest) { v.Visibility = "hidden" },
 		"oversized CDN asset": func(v *videoMediaBridgeRequest) { v.SizeBytes = maxVideoCDNAssetBytes + 1 },
