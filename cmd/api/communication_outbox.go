@@ -144,7 +144,7 @@ func (s *service) completeCommunicationOutbox(ctx context.Context, workerID stri
 }
 
 func (s *service) failCommunicationOutbox(ctx context.Context, workerID string, id int64, attempts int) {
-	_, err := s.db.Exec(ctx,`UPDATE testagram_local.communication_outbox
+	_, err := s.db.Exec(ctx, `UPDATE testagram_local.communication_outbox
 		SET status=CASE WHEN attempts>=10 THEN 'dead' ELSE 'failed' END,
 			next_attempt_at=now()+make_interval(secs=>LEAST(300,power(2,LEAST(attempts,8))::integer)),
 			claimed_by=NULL,lease_until=NULL,last_error='realtime publish failed'
