@@ -49,6 +49,7 @@ func TestNativeAuthSessionRotationReplayAndRevocation(t *testing.T) {
 
 	t.Setenv("TESTAGRAM_AUTH_JWT_SECRET", strings.Repeat("native-auth-integration-secret-", 2))
 	t.Setenv("TESTAGRAM_AUTH_PROVIDER", "native")
+	t.Setenv("TESTAGRAM_PUSH_TOKEN_ENCRYPTION_KEY", strings.Repeat("ab", 32))
 
 	suffix := fmt.Sprintf("%d", time.Now().UTC().UnixNano())
 	email := "native-session-" + suffix + "@example.test"
@@ -189,6 +190,12 @@ func TestNativeAuthSessionRotationReplayAndRevocation(t *testing.T) {
 	logoutAll := request(http.MethodPost, "/api/auth/logout-all", map[string]string{}, allSessionOne.AccessToken)
 	if logoutAll.Code != http.StatusOK {
 		t.Fatalf("logout-all status=%d body=%s", logoutAll.Code, logoutAll.Body.String())
+	}
+	staleRegistration := request(http.MethodPost, "/api/me/push-devices", map[string]string{
+		"platform": "android", "provider": "fcm", "token": strings.Repeat("fcm-device-token-", 4),
+	}, allSessionOne.AccessToken)
+	if staleRegistration.Code != http.StatusUnauthorized {
+		t.Fatalf("revoked access token re-registered a push device: status=%d body=%s", staleRegistration.Code, staleRegistration.Body.String())
 	}
 	for label, token := range map[string]string{
 		"logout-all caller":          allSessionOne.RefreshToken,
