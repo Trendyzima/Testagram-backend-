@@ -42,8 +42,12 @@ func TestSocialSearchSchemaReadinessPostgresIntegration(t *testing.T) {
 		t.Fatalf("temporarily remove a required media checksum column: %v", err)
 	}
 	ready, err = socialSearchSchemaReady(ctx, tx)
-	if err != nil { t.Fatalf("check readiness with a missing media column: %v", err) }
-	if ready { t.Fatal("readiness must fail when a required media metadata column is missing") }
+	if err != nil {
+		t.Fatalf("check readiness with a missing media column: %v", err)
+	}
+	if ready {
+		t.Fatal("readiness must fail when a required media metadata column is missing")
+	}
 	if _, err := tx.Exec(ctx, `ALTER TABLE testagram_media.assets RENAME COLUMN checksum_readiness_probe TO checksum_sha256`); err != nil {
 		t.Fatalf("restore required media checksum column: %v", err)
 	}
@@ -80,8 +84,12 @@ func TestSocialSearchSchemaReadinessPostgresIntegration(t *testing.T) {
 		t.Fatalf("temporarily remove a required media replica relation: %v", err)
 	}
 	ready, err = socialSearchSchemaReady(ctx, tx)
-	if err != nil { t.Fatalf("check readiness with a missing media replica relation: %v", err) }
-	if ready { t.Fatal("readiness must fail when the media replica relation is missing") }
+	if err != nil {
+		t.Fatalf("check readiness with a missing media replica relation: %v", err)
+	}
+	if ready {
+		t.Fatal("readiness must fail when the media replica relation is missing")
+	}
 	if _, err := tx.Exec(ctx, `ALTER TABLE testagram_media.storage_replicas_readiness_probe RENAME TO storage_replicas`); err != nil {
 		t.Fatalf("restore required media replica relation: %v", err)
 	}
