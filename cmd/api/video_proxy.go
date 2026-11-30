@@ -249,6 +249,17 @@ func (s *service) videoManifest(w http.ResponseWriter, r *http.Request) {
 	s.videoPublicProxyRequest(w, r, "/v1/videos/"+id+"/manifest")
 }
 
+func (s *service) videoPoster(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD, OPTIONS")
+		writeJSON(w, http.StatusMethodNotAllowed, errorBody("METHOD_NOT_ALLOWED", "Use GET or HEAD for a video poster", requestID(r)))
+		return
+	}
+	id, ok := videoProxyID(r, w)
+	if !ok { return }
+	s.videoPublicProxyRequest(w, r, "/v1/videos/"+id+"/poster")
+}
+
 func (s *service) videoHLS(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", "GET, OPTIONS")
