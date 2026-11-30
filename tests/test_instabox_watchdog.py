@@ -347,6 +347,29 @@ class WatchdogTests(unittest.TestCase):
         self.assertEqual([call[0] for call in api.calls], ["GET"])
         notify.assert_called_once()
 
+    def test_idle_suspended_machine_is_not_force_resumed_without_separate_approval(self):
+        api = FakeAPI({
+            "id": "machine-123", "name": "testagramdb", "state": "suspended",
+            "desiredState": "running", "operationId": None
+        })
+        with (
+            patch.object(watchdog, "API", return_value=api),
+            patch.object(watchdog, "load_state", return_value={}),
+            patch.object(watchdog, "save_state"),
+            patch.object(watchdog, "wait_for_service"),
+            patch.object(watchdog, "notify") as notify,
+            patch.object(watchdog, "API_KEY", "test-key"),
+            patch.object(watchdog, "AUTO_RECOVERY_RAW", "true"),
+            patch.object(watchdog, "RESUME_SUSPENDED_RAW", "false"),
+            patch.object(watchdog, "DRY_RUN", False),
+            patch.object(watchdog, "MACHINE_ID", "machine-123"),
+            patch.object(watchdog, "HEALTH_URL", "https://example.test/healthz"),
+        ):
+            self.assertEqual(watchdog.main(), 0)
+        actions = [call[1].rsplit("/", 1)[-1] for call in api.calls if call[0] == "POST"]
+        self.assertEqual(actions, [])
+        notify.assert_not_called()
+
     def test_intentionally_suspended_machine_is_never_resumed(self):
         api = FakeAPI({
             "id": "machine-123", "name": "testagramdb", "state": "suspended",
@@ -394,6 +417,8 @@ class WatchdogTests(unittest.TestCase):
         workflow = Path(".github/workflows/instabox-vps-watchdog.yml").read_text()
         self.assertIn("secrets.INSTABOX_WATCHDOG_API_KEY || secrets.INSTABOX_API_KEY", workflow)
         self.assertIn("WATCHDOG_AUTO_RECOVERY_ENABLED", workflow)
+        self.assertIn("WATCHDOG_RESUME_SUSPENDED_ENABLED", workflow)
+        self.assertIn("vars.WATCHDOG_RESUME_SUSPENDED_ENABLED || 'false'", workflow)
         self.assertIn("export INSTABOX_WATCHDOG_API_KEY_HEADER=Authorization", workflow)
         self.assertNotIn("INSTABOX_READONLY_API_KEY", workflow)
         self.assertIn("secrets.INSTABOX_MACHINE_ID", workflow)
