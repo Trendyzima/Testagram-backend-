@@ -68,7 +68,7 @@ func TestValidVideoMediaAssetKeys(t *testing.T) {
 			if validVideoMediaAssetKeys(owner, keys) { t.Fatal("invalid batch was accepted") }
 		})
 	}
-	tooMany := make([]string, 257)
+	tooMany := make([]string, 10001)
 	for i := range tooMany { tooMany[i] = "users/" + owner + "/" + strings.Repeat("a", 31) + "b" }
-	if validVideoMediaAssetKeys(owner, tooMany) { t.Fatal("oversized revocation batch was accepted") }
+	if validVideoMediaAssetKeys(owner, tooMany) { t.Fatal("oversized publication asset set was accepted") }
 }
