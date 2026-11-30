@@ -691,6 +691,8 @@ func (s *service) routes() http.Handler {
 	mux.HandleFunc("OPTIONS /api/video/channels", s.mediaPreflight)
 	mux.HandleFunc("GET /api/video/channels", s.videoChannels)
 	mux.HandleFunc("POST /api/video/channels", s.videoChannels)
+	mux.HandleFunc("OPTIONS /api/video/channels/{channel_id}/subscribe", s.mediaPreflight)
+	mux.HandleFunc("POST /api/video/channels/{channel_id}/subscribe", s.videoChannelSubscribe)
 	mux.HandleFunc("OPTIONS /api/video/uploads", s.mediaPreflight)
 	mux.HandleFunc("GET /api/video/uploads", s.videoOwnedList)
 	mux.HandleFunc("POST /api/video/uploads", s.videoUpload)
