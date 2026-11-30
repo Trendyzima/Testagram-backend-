@@ -122,7 +122,7 @@ func (s *service) createCallSession(w http.ResponseWriter, r *http.Request, requ
 	conversationID = strings.TrimSpace(conversationID)
 	kind, _ := body.Input["kind"].(string)
 	kind = strings.TrimSpace(kind)
-	if !socialUUIDPattern.MatchString(conversationID) || (kind != "voice" && kind != "video" && kind != "screen") {
+	if !socialUUIDPattern.MatchString(conversationID) || (kind != "voice" && kind != "video") {
 		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_CALL", "A valid conversation and call kind are required", requestID))
 		return true
 	}
