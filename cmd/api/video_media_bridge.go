@@ -159,6 +159,71 @@ func (s *service) videoMediaAssetRevoke(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, map[string]any{"ok":true,"status":"deleted","assets":len(keys)})
 }
 
+
+func (s *service) videoMediaAssetPublish(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost || s.db == nil {
+		http.Error(w, "video media publication unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	owner, status, authErr := s.authenticatedMediaUser(r)
+	if authErr != nil {
+		writeNativeAuthFailure(w, status, authErr, requestID(r))
+		return
+	}
+	var in struct {
+		OwnerID string `json:"owner_id"`
+		Keys []string `json:"keys"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxVideoMediaBridgeBody)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&in); err != nil || decoder.Decode(&struct{}{}) != io.EOF {
+		http.Error(w, "invalid video media publication", http.StatusBadRequest)
+		return
+	}
+	in.OwnerID = strings.TrimSpace(in.OwnerID)
+	if in.OwnerID != owner || !validVideoMediaAssetKeys(owner, in.Keys) {
+		http.Error(w, "video media publication is not authorized", http.StatusForbidden)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		http.Error(w, "video media publication unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	defer tx.Rollback(ctx)
+	var eligible int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM testagram_media.assets
+		WHERE object_key = ANY($1) AND owner_id=$2 AND storage_provider='data-centre'
+		AND status='ready' AND visibility IN ('private','public')`, in.Keys, owner).Scan(&eligible); err != nil || eligible != len(in.Keys) {
+		http.Error(w, "one or more video media assets are not publishable", http.StatusConflict)
+		return
+	}
+	if _, err := tx.Exec(ctx, `UPDATE testagram_media.assets SET visibility='public',updated_at=now()
+		WHERE object_key = ANY($1) AND owner_id=$2 AND storage_provider='data-centre'
+		AND status='ready' AND visibility='private'`, in.Keys, owner); err != nil {
+		http.Error(w, "video media publication failed", http.StatusServiceUnavailable)
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		http.Error(w, "video media publication failed", http.StatusServiceUnavailable)
+		return
+	}
+	// Clear any stale private cache state only after canonical authorization
+	// has committed. Public delivery remains governed by the Go CDN origin.
+	if s.cdnPurger != nil {
+		for _, key := range in.Keys {
+			if err := s.cdnPurger.Purge(ctx, key); err != nil {
+				http.Error(w, "video media cache invalidation failed", http.StatusServiceUnavailable)
+				return
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok":true,"status":"public","assets":len(in.Keys)})
+}
+
 func (s *service) videoMediaAssetReady(w http.ResponseWriter, r *http.Request) {
 	if !s.authorizeVideoMediaBridge(r) { http.Error(w, "unauthorized", http.StatusUnauthorized); return }
 	if r.Method != http.MethodGet || s.db == nil || s.dataCentreMedia == nil {
