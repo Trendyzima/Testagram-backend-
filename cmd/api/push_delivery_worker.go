@@ -274,7 +274,7 @@ func (w *pushDeliveryWorker) send(ctx context.Context, provider, platform, token
 func fcmMessage(platform, deviceToken, eventID, eventType string) map[string]any {
 	message := map[string]any{
 		"token": deviceToken,
-		"data": safePushData(eventID, eventType),
+		"data":  safePushData(eventID, eventType),
 		"notification": map[string]string{
 			"title": "Testagram",
 			"body":  "You have new activity",
