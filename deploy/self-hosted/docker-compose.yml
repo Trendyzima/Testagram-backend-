@@ -88,6 +88,7 @@ services:
       - ../../migrations/20261128_testagram_rich_profiles.sql:/docker-entrypoint-initdb.d/065_testagram_rich_profiles.sql:ro
       - ../../migrations/20261130_notification_push_attempts.sql:/docker-entrypoint-initdb.d/066_notification_push_attempts.sql:ro
       - ../../migrations/20261130_media_replica_readiness_recovery.sql:/docker-entrypoint-initdb.d/067_media_replica_readiness_recovery.sql:ro
+      - ../../migrations/20261130_creator_monetization_contracts.sql:/docker-entrypoint-initdb.d/068_creator_monetization_contracts.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-testagram} -d ${POSTGRES_DB:-testagram}"]
       interval: 5s
@@ -204,6 +205,7 @@ services:
       TESTAGRAM_EDGE_RECOVERY_READINESS_TOKEN: ${TESTAGRAM_EDGE_RECOVERY_READINESS_TOKEN:-}
       DATABASE_URL: postgres://${POSTGRES_USER:-testagram}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-testagram}?sslmode=disable
       TESTAGRAM_PUSH_DELIVERY_ENABLED: ${TESTAGRAM_PUSH_DELIVERY_ENABLED:-false}
+      TESTAGRAM_PAYOUT_ENCRYPTION_KEY: ${TESTAGRAM_PAYOUT_ENCRYPTION_KEY:-}
       # Realtime signaling is an authorization-only transport; Backend remains the call-state authority.
       REALTIME_PUBLIC_URL: ${REALTIME_PUBLIC_URL:-}
       REALTIME_TICKET_SECRET: ${REALTIME_TICKET_SECRET:-}
