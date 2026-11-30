@@ -61,9 +61,19 @@ func TestValidVideoMediaAssetKeysRequireUniqueOwnerScopedKeys(t *testing.T) {
 		"users/" + owner + "/" + strings.Repeat("a", 32),
 		"users/" + owner + "/" + strings.Repeat("b", 32),
 	}
-	if !validVideoMediaAssetKeys(owner, keys) { t.Fatal("valid owner-scoped asset set rejected") }
-	if validVideoMediaAssetKeys(owner, []string{keys[0], keys[0]}) { t.Fatal("duplicate asset keys accepted") }
-	if validVideoMediaAssetKeys(owner, []string{"users/another-owner/" + strings.Repeat("a", 32)}) { t.Fatal("cross-owner asset key accepted") }
-	if validVideoMediaAssetKeys(owner, []string{"users/" + owner + "/bad"}) { t.Fatal("malformed asset key accepted") }
-	if validVideoMediaAssetKeys(owner, make([]string, 25001)) { t.Fatal("oversized asset key batch accepted") }
+	if !validVideoMediaAssetKeys(owner, keys) {
+		t.Fatal("valid owner-scoped asset set rejected")
+	}
+	if validVideoMediaAssetKeys(owner, []string{keys[0], keys[0]}) {
+		t.Fatal("duplicate asset keys accepted")
+	}
+	if validVideoMediaAssetKeys(owner, []string{"users/another-owner/" + strings.Repeat("a", 32)}) {
+		t.Fatal("cross-owner asset key accepted")
+	}
+	if validVideoMediaAssetKeys(owner, []string{"users/" + owner + "/bad"}) {
+		t.Fatal("malformed asset key accepted")
+	}
+	if validVideoMediaAssetKeys(owner, make([]string, 25001)) {
+		t.Fatal("oversized asset key batch accepted")
+	}
 }
