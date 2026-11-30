@@ -74,6 +74,14 @@ CREATE TABLE IF NOT EXISTS testagram_local.creator_revenue_ledger (
 CREATE INDEX IF NOT EXISTS creator_revenue_ledger_creator_idx
   ON testagram_local.creator_revenue_ledger(creator_id,created_at DESC);
 
+-- Backfill already-settled creator tips and Super Chats into the new revenue ledger.
+INSERT INTO testagram_local.creator_revenue_ledger
+  (creator_id,source_type,source_id,gross_amount,platform_fee_amount,net_amount,currency,status)
+SELECT recipient_id,kind,id,amount,0,amount,currency,'available'
+FROM testagram_local.wallet_transfers
+WHERE kind IN ('tip','superchat')
+ON CONFLICT(source_type,source_id) DO NOTHING;
+
 CREATE TABLE IF NOT EXISTS testagram_local.creator_payout_accounts (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   creator_id UUID NOT NULL REFERENCES testagram_local.accounts(user_id) ON DELETE CASCADE,
@@ -145,9 +153,13 @@ DO $grants$
 BEGIN
   IF EXISTS(SELECT 1 FROM pg_roles WHERE rolname='testagram_app') THEN
     GRANT SELECT,INSERT,UPDATE ON testagram_local.creator_subscription_plans,
-      testagram_local.creator_subscriptions,testagram_local.creator_payout_accounts,
-      testagram_local.creator_payout_requests,testagram_local.ad_campaigns TO testagram_app;
-    GRANT SELECT,INSERT ON testagram_local.creator_revenue_ledger TO testagram_app;
+      testagram_local.creator_subscriptions,testagram_local.ad_campaigns TO testagram_app;
+    GRANT SELECT,INSERT ON testagram_local.creator_revenue_ledger,
+      testagram_local.creator_payout_requests,testagram_local.creator_payout_accounts TO testagram_app;
+    GRANT UPDATE (phone_ciphertext,phone_nonce,phone_last4,is_default,updated_at)
+      ON testagram_local.creator_payout_accounts TO testagram_app;
+    GRANT UPDATE (status,reserved_budget,updated_at)
+      ON testagram_local.ad_campaigns TO testagram_app;
   END IF;
   IF EXISTS(SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN
     GRANT SELECT,INSERT,UPDATE ON testagram_local.creator_subscription_plans,
