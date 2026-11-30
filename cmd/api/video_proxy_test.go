@@ -20,6 +20,7 @@ func TestVideoProxyRoutesRequireNativeSession(t *testing.T) {
 	}{
 		{http.MethodGet, "/api/video/channels", ""},
 		{http.MethodPost, "/api/video/channels", "{\"handle\":\"creator\",\"name\":\"Creator\"}"},
+		{http.MethodGet, "/api/video/subscriptions", ""},
 		{http.MethodPost, "/api/video/channels/00000000-0000-4000-8000-000000000001/subscribe", ""},
 		{http.MethodDelete, "/api/video/channels/00000000-0000-4000-8000-000000000001/subscribe", ""},
 		{http.MethodGet, "/api/video/uploads", ""},
