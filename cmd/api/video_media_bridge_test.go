@@ -49,3 +49,26 @@ func TestVideoMediaBridgeRequiresPrivateVisibilityAcrossStorageNamespaces(t *tes
 	in.Visibility = "public"
 	if validVideoMediaBridgeRequest(in) { t.Fatal("public visibility accepted in shared media namespace") }
 }
+
+func TestValidVideoMediaAssetKeys(t *testing.T) {
+	owner := "2c6e2d3a-61c1-4e8f-8d41-92f1a0d13b62"
+	first := "users/" + owner + "/" + strings.Repeat("a", 32)
+	second := "users/" + owner + "/" + strings.Repeat("b", 32)
+	if !validVideoMediaAssetKeys(owner, []string{first, second}) {
+		t.Fatal("valid owner-scoped batch was rejected")
+	}
+	for name, keys := range map[string][]string{
+		"empty": {},
+		"duplicate": {first, first},
+		"foreign owner": {first, "users/another-owner/" + strings.Repeat("c", 32)},
+		"path traversal": {"users/" + owner + "/../" + strings.Repeat("d", 32)},
+		"bad digest": {"users/" + owner + "/not-hex"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if validVideoMediaAssetKeys(owner, keys) { t.Fatal("invalid batch was accepted") }
+		})
+	}
+	tooMany := make([]string, 257)
+	for i := range tooMany { tooMany[i] = "users/" + owner + "/" + strings.Repeat("a", 31) + "b" }
+	if validVideoMediaAssetKeys(owner, tooMany) { t.Fatal("oversized revocation batch was accepted") }
+}
