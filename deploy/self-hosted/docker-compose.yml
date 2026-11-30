@@ -88,6 +88,10 @@ services:
       - ../../migrations/20261128_testagram_rich_profiles.sql:/docker-entrypoint-initdb.d/065_testagram_rich_profiles.sql:ro
       - ../../migrations/20261130_notification_push_attempts.sql:/docker-entrypoint-initdb.d/066_notification_push_attempts.sql:ro
       - ../../migrations/20261130_media_replica_readiness_recovery.sql:/docker-entrypoint-initdb.d/067_media_replica_readiness_recovery.sql:ro
+      # Wallet and M-Pesa migrations were present in source but absent from the
+      # fresh-volume init chain. Keep their dependency order explicit.
+      - ../../migrations/20261108_wallet_audio_spaces.sql:/docker-entrypoint-initdb.d/068_wallet_audio_spaces.sql:ro
+      - ../../migrations/20261108_wallet_mpesa_topups.sql:/docker-entrypoint-initdb.d/069_wallet_mpesa_topups.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-testagram} -d ${POSTGRES_DB:-testagram}"]
       interval: 5s
