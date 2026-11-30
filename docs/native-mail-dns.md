@@ -52,6 +52,11 @@ identity and Testagram DKIM key are available. It:
   if no DMARC record exists.
 - Never creates, replaces or changes MX records. Cloudflare Email Routing
   owns the inbound MX records on the bounce subdomain.
+- After Cloudflare API read-after-write, queries both Cloudflare and Google
+  public recursive DNS resolvers and waits for the sender A, bounce MX, merged
+  SPF, Testagram DKIM selector and DMARC policy to be visible before the
+  deployment can continue toward outbox activation. A successful API write
+  alone is not treated as public DNS propagation.
 
 The reconciler receives the existing `CLOUDFLARE_API_TOKEN` from the
 approved GitHub Actions inventory. It does not require a separate DNS secret.
@@ -147,6 +152,9 @@ path.
 - [ ] PTR is `mail.testagram.site`; A record resolves to the same IPv4.
 - [ ] SPF has exactly one record and authorizes InstaBox plus Cloudflare
       Email Routing.
+- [ ] Independent Cloudflare and Google recursive resolvers return the expected
+      mail A, Cloudflare bounce MX, single SPF record, Testagram DKIM public key
+      and one DMARC policy.
 - [ ] Testagram `tg2026` DKIM record resolves and verifies on a real message.
 - [ ] Existing DMARC policy is preserved; Gmail, Yahoo and Outlook show SPF, DKIM
       and DMARC pass in recipient Authentication-Results.
