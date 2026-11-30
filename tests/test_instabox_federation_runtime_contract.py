@@ -29,7 +29,8 @@ class TestInstaBoxFederationRuntimeContract(unittest.TestCase):
         self.assertNotIn('postgresql://testagram:$POSTGRES_PASSWORD@postgres:5432/testagram_media', self.script)
 
     def test_federation_identity_uses_the_canonical_apex(self):
-        self.assertIn('write_dc_env_value FEDERATION_PUBLIC_BASE_URL "https://testagram.site"', self.script)
+        self.assertIn('FEDERATION_PUBLIC_BASE_URL=https://testagram.site', self.script)
+        self.assertNotIn("FEDERATION_OUTBOX_POLLER_ENABLED", self.script)
         self.assertIn('write_dc_env_value FEDERATION_INSTANCE_DOMAIN "testagram.site"', self.script)
         self.assertNotIn('FEDERATION_PUBLIC_BASE_URL=https://federation.testagram.site', self.script)
 
@@ -37,16 +38,15 @@ class TestInstaBoxFederationRuntimeContract(unittest.TestCase):
         self.assertIn('write_dc_env_value ALGORITHM_INTERNAL_TOKEN "$ALGORITHM_INTERNAL_TOKEN"', self.script)
         for flag in (
             "FEDERATION_DELIVERY_WORKER_ENABLED",
-            "FEDERATION_OUTBOX_POLLER_ENABLED",
             "FEDERATION_INBOX_WORKER_ENABLED",
             "FEDERATION_INBOX_ACCEPT_ENABLED",
         ):
             self.assertIn(f"write_dc_env_value {flag} false", self.script)
         self.assertIn("/internal/v1/worker-status", self.script)
         self.assertIn(".workers.delivery_worker == false", self.script)
-        self.assertIn(".workers.outbox_poller == false", self.script)
         self.assertIn(".workers.inbox_worker == false", self.script)
         self.assertIn(".workers.inbox_accept == false", self.script)
+        self.assertNotIn(".workers.outbox_poller", self.script)
 
     def test_public_activitypub_routes_stay_closed_until_g3(self):
         caddy = (ROOT / "deploy/self-hosted/Caddyfile").read_text()
