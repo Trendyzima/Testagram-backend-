@@ -176,7 +176,8 @@ services:
     # The static TURN secret is read from a root-owned config file. It is not
     # placed in container args or environment where docker inspect can expose it.
     command:
-      - --config-file=/etc/coturn/turnserver.conf
+      - -c
+      - /etc/coturn/turnserver.conf
     volumes:
       - ${TURN_CONFIG_FILE:?Set TURN_CONFIG_FILE in .env}:/etc/coturn/turnserver.conf:ro
       - ${TURN_TLS_CERT_FILE:?Set TURN_TLS_CERT_FILE in .env}:/etc/coturn/tls/fullchain.pem:ro
