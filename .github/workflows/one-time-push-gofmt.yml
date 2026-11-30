@@ -1,0 +1,32 @@
+name: One-time PR Go formatting
+on:
+  push:
+    branches:
+      - feat/native-fcm-apns-push-dispatcher-20261130
+permissions:
+  # Temporary branch-only formatter; removed after this run.
+  contents: write
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/native-fcm-apns-push-dispatcher-20261130
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Format and test push dispatcher
+        run: |
+          gofmt -w cmd/api/push_delivery_worker.go cmd/api/push_delivery_worker_test.go
+          go test ./cmd/api
+      - name: Commit formatter output
+        run: |
+          if [[ -n "$(git status --porcelain)" ]]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add cmd/api/push_delivery_worker.go cmd/api/push_delivery_worker_test.go
+            git commit -m "style(push): apply gofmt to native dispatcher"
+            git push
+          fi

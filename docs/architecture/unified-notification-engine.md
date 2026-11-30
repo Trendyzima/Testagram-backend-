@@ -21,7 +21,13 @@ The REST inbox remains the recovery path if SSE is interrupted. A stream frame i
 
 ## Channel dispatch status
 
-The event ledger and in-app inbox projection are implemented in the review candidate. Push delivery still requires a worker that claims `push` delivery rows, authenticated Android/iOS token registration, server-side FCM/APNs provider configuration, retries/dead-letter handling and real-device acceptance. Email dispatch integration remains a separate workstream. Do not mark a delivery sent merely because it was enqueued or because an SSE frame was written.
+The event ledger and in-app inbox projection are implemented. Authenticated Android/iOS token registration encrypts provider tokens at rest and never returns them to clients.
+
+A native Backend worker now exists for FCM HTTP v1 and APNs token authentication. It uses a separate per-device attempt ledger, bounded leases, retry backoff, provider acknowledgements, invalid-token revocation and an explicit `uncertain` state when a network timeout or worker crash makes provider acceptance unknowable. Uncertain attempts are not automatically resent, preventing duplicate notifications at the cost of requiring operational reconciliation.
+
+Push payloads contain only an opaque event ID, event type and a fixed inbox route. Message text, wallet amounts, email addresses and event payload bodies are not sent to FCM/APNs. Flutter must fetch the authenticated notification from Backend.
+
+The dispatcher is disabled by default. Enabling it requires the additive push-attempt migration, the token-encryption key, a valid FCM service-account document, APNs P-256 credentials/topic, and successful Android/iOS device acceptance. The migration has a backup-first, explicit operator script for existing databases. Email dispatch integration remains separate. Do not mark a delivery sent merely because it was enqueued or because an SSE frame was written.
 
 ## Operational acceptance
 

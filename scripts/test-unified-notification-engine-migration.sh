@@ -223,4 +223,76 @@ END
 $constraints$;
 SQL
 
-echo "Unified notification migration, replay safety, grants, preferences and delivery constraints passed."
+
+# The provider dispatcher has a separate per-device attempt ledger. Apply twice
+# to verify the migration is idempotent, then exercise uniqueness and lifecycle.
+psql_ci < migrations/20261130_notification_push_attempts.sql
+psql_ci < migrations/20261130_notification_push_attempts.sql
+psql_ci <<'SQL'
+INSERT INTO testagram_local.notification_deliveries(event_id,recipient_id,channel,status)
+SELECT id,recipient_id,'push','pending'
+FROM testagram_local.notification_events WHERE event_key='ci:follow:one'
+ON CONFLICT(event_id,channel) DO NOTHING;
+
+INSERT INTO testagram_local.notification_push_attempts(delivery_id,device_id,status)
+SELECT d.id,pd.id,'pending'
+FROM testagram_local.notification_deliveries d
+JOIN testagram_local.notification_events e ON e.id=d.event_id
+JOIN testagram_local.push_devices pd ON pd.user_id=d.recipient_id
+WHERE e.event_key='ci:follow:one' AND d.channel='push'
+  AND pd.token_hash=digest('notification-test-device-token','sha256')
+ON CONFLICT(delivery_id,device_id) DO NOTHING;
+
+INSERT INTO testagram_local.push_devices
+  (user_id,platform,provider,token_hash,token_ciphertext,token_nonce)
+VALUES
+  ('123e4567-e89b-42d3-a456-426614174202','android','fcm',
+   digest('notification-test-device-token-2','sha256'),
+   decode('03','hex'),decode('04','hex'));
+
+DO $push_attempts$
+DECLARE attempt_count INTEGER; attempt_id UUID; delivery_id UUID; device_id UUID; invalid_device_id UUID;
+BEGIN
+  SELECT count(*) INTO attempt_count
+  FROM testagram_local.notification_push_attempts a
+  JOIN testagram_local.notification_deliveries d ON d.id=a.delivery_id
+  JOIN testagram_local.notification_events e ON e.id=d.event_id
+  WHERE e.event_key='ci:follow:one' AND d.channel='push';
+  IF attempt_count<>1 THEN
+    RAISE EXCEPTION 'per-device attempt uniqueness failed: % rows',attempt_count;
+  END IF;
+  SELECT a.id,d.id,a.device_id INTO attempt_id,delivery_id,device_id
+  FROM testagram_local.notification_push_attempts a
+  JOIN testagram_local.notification_deliveries d ON d.id=a.delivery_id
+  JOIN testagram_local.notification_events e ON e.id=d.event_id
+  WHERE e.event_key='ci:follow:one' AND d.channel='push';
+  UPDATE testagram_local.notification_push_attempts
+  SET status='processing',attempts=1,lease_token='ci-lease',lease_expires_at=now()+interval '1 minute'
+  WHERE id=attempt_id;
+  UPDATE testagram_local.notification_push_attempts
+  SET status='sent',provider_message_id='projects/ci/messages/1',
+      lease_token=NULL,lease_expires_at=NULL,updated_at=now()
+  WHERE id=attempt_id AND status='processing' AND lease_token='ci-lease';
+  IF NOT EXISTS (
+    SELECT 1 FROM testagram_local.notification_push_attempts
+    WHERE id=attempt_id AND status='sent' AND provider_message_id='projects/ci/messages/1'
+  ) THEN
+    RAISE EXCEPTION 'push attempt state transition failed';
+  END IF;
+  IF NOT has_table_privilege('testagram_app','testagram_local.notification_push_attempts','UPDATE') THEN
+    RAISE EXCEPTION 'application role is missing push attempt update grant';
+  END IF;
+  SELECT id INTO invalid_device_id FROM testagram_local.push_devices
+  WHERE token_hash=digest('notification-test-device-token-2','sha256');
+  BEGIN
+    INSERT INTO testagram_local.notification_push_attempts(delivery_id,device_id,status)
+    VALUES(delivery_id,invalid_device_id,'not-a-state');
+    RAISE EXCEPTION 'push attempt status constraint accepted an invalid state';
+  EXCEPTION WHEN check_violation THEN
+    NULL;
+  END;
+END
+$push_attempts$;
+SQL
+
+echo "Unified notification and per-device push-attempt migrations, replay safety, grants, preferences and delivery constraints passed."

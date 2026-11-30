@@ -1541,6 +1541,17 @@ func main() {
 
 	signalCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	if strings.EqualFold(env("TESTAGRAM_PUSH_DELIVERY_ENABLED", "false"), "true") {
+		pushWorker, pushErr := newPushDeliveryWorker(db)
+		if pushErr != nil {
+			log.Fatalf("configure native FCM/APNs push dispatcher: %v", pushErr)
+		}
+		go pushWorker.Run(signalCtx)
+		log.Printf("native FCM/APNs push dispatcher enabled with durable per-device attempts")
+	} else {
+		log.Printf("native push dispatcher remains disabled by TESTAGRAM_PUSH_DELIVERY_ENABLED policy gate")
+	}
 	go svc.runMediaJanitor(signalCtx)
 	if mediaReplicator != nil {
 		go runMediaReplicationWorker(signalCtx, db, mediaReplicator)
