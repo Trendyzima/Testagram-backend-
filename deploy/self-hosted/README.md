@@ -170,6 +170,23 @@ Data Centre ledger reconciliation and real B2/R2 provider acceptance pass.
 
 For the exact B2/R2 secret names, bucket separation requirements, deployment-path differences and manual credential smoke test, see [Media provider credential setup](MEDIA-PROVIDER-SETUP.md). Provider credentials are Backend-owned; do not copy them into the Data Centre repository.
 
+
+## One-to-one WebRTC calls
+
+The Backend now creates one-to-one call sessions only when the realtime Worker and TURN relay settings are present. Backend remains the authority for native-session authentication, conversation membership, call participants and call lifecycle. The Cloudflare Durable Object Worker is an ephemeral signaling relay only; it does not store call state or media.
+
+Before enabling calls:
+
+1. Deploy the Data Centre `realtime` Worker and its declared `realtime.testagram.site/*` route. Configure Worker secrets `REALTIME_TICKET_SECRET` and `REALTIME_PUBLISH_SECRET`; they must exactly match the Backend values and must be distinct from each other. Configure exact browser origins in `REALTIME_ALLOWED_ORIGINS`. Native clients authenticate with the same short-lived Backend-signed ticket and may omit the browser Origin header.
+2. Provision a public DNS A/AAAA record for `turn.testagram.site`, a valid TLS certificate, and a routable public IPv4 address. Set `TURN_EXTERNAL_IP`, `TURN_TLS_CERT_FILE`, `TURN_TLS_KEY_FILE`, `TURN_SHARED_SECRET` and `TURN_URLS`. The TURN shared secret is shared only with coturn and Backend; never put it in Flutter or Worker configuration.
+3. Open the firewall for TCP/UDP 3478, TCP 5349, and UDP relay ports 49160–49200. Do not route these UDP relay ports through the InstaBox HTTP port agent. TURN uses host networking because Docker NAT and an HTTP reverse proxy are not valid substitutes for the relay address/port allocation.
+4. Start the relay with `docker compose --profile webrtc up -d turn`, then deploy/restart Backend with the matching realtime and TURN environment. Backend refuses to create a call if secure realtime, TURN URLs or the shared secret are missing.
+5. Test two real devices on different networks, including one restrictive/NATed network. Confirm the selected ICE candidate pair uses TURN when direct peer connectivity is unavailable, that disconnect/end closes both participants, and that invalid/expired/cross-call tickets are rejected.
+
+The TURN image is pinned to an immutable multi-platform image digest. The TURN relay is optional and profile-gated so a routine API deployment cannot silently open a public UDP relay. It is not yet production acceptance evidence merely because this compose service and its health configuration exist.
+
+WebRTC media uses DTLS-SRTP transport encryption. It is **not** Testagram end-to-end encryption. API and client metadata must continue to report `e2ee_enabled=false`; never display an E2EE claim. This first transport is limited to two-person calls. Audio Spaces and group calls require a separate SFU implementation and must not be represented as supported by this P2P relay.
+
 ## Backup and restore
 
 - Back up PostgreSQL with a consistent snapshot and test restores regularly.
