@@ -47,6 +47,14 @@ class InstaBoxNativeMailEgressTests(unittest.TestCase):
         self.assertIn("Core services deployed; native mail outbox remains paused", deploy)
         self.assertIn("needs['diagnose-native-mail-egress'].result == 'failure'", workflow)
 
+    def test_exec_diagnostic_uses_cmd_field_after_provider_cmd_required_error(self):
+        workflow = (ROOT / ".github/workflows/instabox-deploy.yml").read_text()
+        diagnostic = workflow.split("  diagnose-native-mail-egress:", 1)[1].split("\n  deploy:", 1)[0]
+        self.assertIn("cmd is required", diagnostic)
+        self.assertIn("'{cmd:$cmd,timeoutSeconds:$timeoutSeconds}'", diagnostic)
+        self.assertNotIn("'{argv:", diagnostic)
+        self.assertIn('(.cmd | type == "string" and length > 0)', diagnostic)
+
     def test_instabox_disables_inbound_smtp_listener_and_host_port_probe(self):
         deploy = (ROOT / "scripts/start-instabox-deployment.sh").read_text()
         compose = (ROOT / "deploy/self-hosted/docker-compose.yml").read_text()
