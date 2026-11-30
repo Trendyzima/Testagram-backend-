@@ -71,6 +71,7 @@ type pushAttempt struct {
 	EventID    string
 	EventType  string
 	Provider   string
+	Platform   string
 	Ciphertext []byte
 	Nonce      []byte
 	LeaseToken string
@@ -259,10 +260,10 @@ func safePushData(eventID, eventType string) map[string]string {
 	return map[string]string{"event_id": eventID, "event_type": eventType, "route": "/notifications"}
 }
 
-func (w *pushDeliveryWorker) send(ctx context.Context, provider, token, eventID, eventType string) pushOutcome {
+func (w *pushDeliveryWorker) send(ctx context.Context, provider, platform, token, eventID, eventType string) pushOutcome {
 	switch provider {
 	case "fcm":
-		return w.sendFCM(ctx, token, eventID, eventType)
+		return w.sendFCM(ctx, platform, token, eventID, eventType)
 	case "apns":
 		return w.sendAPNS(ctx, token, eventID, eventType)
 	default:
@@ -270,12 +271,27 @@ func (w *pushDeliveryWorker) send(ctx context.Context, provider, token, eventID,
 	}
 }
 
-func (w *pushDeliveryWorker) sendFCM(ctx context.Context, deviceToken, eventID, eventType string) pushOutcome {
+func (w *pushDeliveryWorker) sendFCM(ctx context.Context, platform, deviceToken, eventID, eventType string) pushOutcome {
 	access, err := w.fcmAccessToken(ctx)
 	if err != nil {
 		return pushOutcome{ErrorCode: "fcm_auth_unavailable", Retryable: true}
 	}
-	body, err := json.Marshal(map[string]any{"message": map[string]any{"token": deviceToken, "data": safePushData(eventID, eventType), "android": map[string]any{"priority": "HIGH"}}})
+	message := map[string]any{"token": deviceToken, "data": safePushData(eventID, eventType)}
+	switch platform {
+	case "android":
+		message["android"] = map[string]any{"priority": "HIGH"}
+	case "ios":
+		message["apns"] = map[string]any{
+			"headers": map[string]string{"apns-push-type": "alert", "apns-priority": "10"},
+			"payload": map[string]any{"aps": map[string]any{
+				"alert": map[string]string{"title": "Testagram", "body": "You have new activity"},
+				"sound": "default",
+			}},
+		}
+	default:
+		return pushOutcome{ErrorCode: "fcm_unsupported_platform"}
+	}
+	body, err := json.Marshal(map[string]any{"message": message})
 	if err != nil {
 		return pushOutcome{ErrorCode: "fcm_payload_invalid"}
 	}
@@ -296,7 +312,9 @@ func (w *pushDeliveryWorker) sendFCM(ctx context.Context, deviceToken, eventID, 
 		var result struct {
 			Name string `json:"name"`
 		}
-		_ = json.Unmarshal(responseBody, &result)
+		if err := json.Unmarshal(responseBody, &result); err != nil || strings.TrimSpace(result.Name) == "" {
+			return pushOutcome{ErrorCode: "fcm_success_response_invalid", Uncertain: true}
+		}
 		return pushOutcome{MessageID: result.Name}
 	}
 	var result struct {
@@ -350,7 +368,7 @@ func (w *pushDeliveryWorker) sendAPNS(ctx context.Context, deviceToken, eventID,
 		Reason string `json:"reason"`
 	}
 	_ = json.Unmarshal(responseBody, &result)
-	if resp.StatusCode == 410 || result.Reason == "Unregistered" || result.Reason == "BadDeviceToken" {
+	if resp.StatusCode == 410 || result.Reason == "Unregistered" {
 		return pushOutcome{ErrorCode: "apns_unregistered", InvalidToken: true}
 	}
 	if resp.StatusCode == 429 || resp.StatusCode >= 500 || resp.StatusCode == 401 || resp.StatusCode == 403 {
@@ -438,7 +456,7 @@ func (w *pushDeliveryWorker) claim(ctx context.Context) ([]pushAttempt, error) {
 	rows, err := w.db.Query(ctx, `
 		WITH picked AS (
 			SELECT a.id,d.id AS delivery_id,pd.id AS device_id,d.recipient_id,e.id AS event_id,e.event_type,
-			       pd.provider,pd.token_ciphertext,pd.token_nonce
+			       pd.provider,pd.platform,pd.token_ciphertext,pd.token_nonce
 			FROM testagram_local.notification_push_attempts a
 			JOIN testagram_local.notification_deliveries d ON d.id=a.delivery_id
 			JOIN testagram_local.notification_events e ON e.id=d.event_id
@@ -457,7 +475,7 @@ func (w *pushDeliveryWorker) claim(ctx context.Context) ([]pushAttempt, error) {
 		FROM picked
 		WHERE a.id=picked.id
 		RETURNING a.id::text,picked.delivery_id::text,picked.device_id::text,picked.recipient_id::text,
-		          picked.event_id::text,picked.event_type,picked.provider,picked.token_ciphertext,picked.token_nonce,
+		          picked.event_id::text,picked.event_type,picked.provider,picked.platform,picked.token_ciphertext,picked.token_nonce,
 		          a.lease_token,a.attempts
 	`, pushAttemptLimit, pushBatchLimit, pushLeaseSeconds)
 	if err != nil {
@@ -467,7 +485,7 @@ func (w *pushDeliveryWorker) claim(ctx context.Context) ([]pushAttempt, error) {
 	items := make([]pushAttempt, 0, pushBatchLimit)
 	for rows.Next() {
 		var item pushAttempt
-		if err := rows.Scan(&item.ID, &item.DeliveryID, &item.DeviceID, &item.UserID, &item.EventID, &item.EventType, &item.Provider, &item.Ciphertext, &item.Nonce, &item.LeaseToken, &item.Attempts); err != nil {
+		if err := rows.Scan(&item.ID, &item.DeliveryID, &item.DeviceID, &item.UserID, &item.EventID, &item.EventType, &item.Provider, &item.Platform, &item.Ciphertext, &item.Nonce, &item.LeaseToken, &item.Attempts); err != nil {
 			return nil, err
 		}
 		items = append(items, item)
@@ -484,12 +502,14 @@ func (w *pushDeliveryWorker) finishAttempt(ctx context.Context, item pushAttempt
 	} else if outcome.ErrorCode == "" {
 		status = "sent"
 	}
-	if outcome.InvalidToken {
-		if _, err := w.db.Exec(ctx, `UPDATE testagram_local.push_devices SET enabled=FALSE,token_ciphertext='',token_nonce='',updated_at=now() WHERE id=$1::uuid`, item.DeviceID); err != nil {
-			return err
-		}
+
+	tx, err := w.db.Begin(ctx)
+	if err != nil {
+		return err
 	}
-	tag, err := w.db.Exec(ctx, `
+	defer tx.Rollback(ctx)
+
+	tag, err := tx.Exec(ctx, `
 		UPDATE testagram_local.notification_push_attempts
 		SET status=$3,provider_message_id=$4,last_error_code=$5,
 		    available_at=CASE WHEN $3='failed' THEN now()+(LEAST(900.0,(1 << LEAST(attempts,10))::double precision*(0.5+random()))*interval '1 second') ELSE available_at END,
@@ -502,7 +522,18 @@ func (w *pushDeliveryWorker) finishAttempt(ctx context.Context, item pushAttempt
 	if tag.RowsAffected() != 1 {
 		return errors.New("push attempt lease is no longer owned")
 	}
-	_, err = w.db.Exec(ctx, `
+
+	if outcome.InvalidToken {
+		if _, err := tx.Exec(ctx, `
+			UPDATE testagram_local.push_devices
+			SET enabled=FALSE,token_ciphertext='',token_nonce='',updated_at=now()
+			WHERE id=$1::uuid AND enabled=TRUE
+		`, item.DeviceID); err != nil {
+			return err
+		}
+	}
+
+	if _, err := tx.Exec(ctx, `
 		UPDATE testagram_local.notification_deliveries d
 		SET status=CASE
 		      WHEN EXISTS(SELECT 1 FROM testagram_local.notification_push_attempts a WHERE a.delivery_id=d.id AND a.status IN ('pending','processing')) THEN 'processing'
@@ -517,8 +548,10 @@ func (w *pushDeliveryWorker) finishAttempt(ctx context.Context, item pushAttempt
 		    last_error_code=COALESCE((SELECT a.last_error_code FROM testagram_local.notification_push_attempts a WHERE a.delivery_id=d.id AND a.last_error_code<>'' ORDER BY a.updated_at DESC LIMIT 1),''),
 		    updated_at=now()
 		WHERE d.id=$1::uuid
-	`, item.DeliveryID)
-	return err
+	`, item.DeliveryID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func (w *pushDeliveryWorker) processBatch(ctx context.Context) (int, error) {
@@ -536,7 +569,7 @@ func (w *pushDeliveryWorker) processBatch(ctx context.Context) (int, error) {
 			outcome = pushOutcome{ErrorCode: "push_token_decryption_failed", Retryable: true}
 		} else {
 			sendCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-			outcome = w.send(sendCtx, item.Provider, string(token), item.EventID, item.EventType)
+			outcome = w.send(sendCtx, item.Provider, item.Platform, string(token), item.EventID, item.EventType)
 			cancel()
 			for i := range token {
 				token[i] = 0
