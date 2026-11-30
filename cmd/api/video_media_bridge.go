@@ -168,7 +168,11 @@ func (s *service) videoMediaAssetRevoke(w http.ResponseWriter, r *http.Request) 
 	purgeKeys := make([]string, 0, len(in.Keys))
 	for rows.Next() {
 		var key string
-		if err := rows.Scan(&key); err != nil { rows.Close(); http.Error(w,"video media ledger revoke failed",http.StatusServiceUnavailable); return }
+		if err := rows.Scan(&key); err != nil {
+			rows.Close()
+			http.Error(w, "video media ledger revoke failed", http.StatusServiceUnavailable)
+			return
+		}
 		purgeKeys = append(purgeKeys,key)
 	}
 	rowsErr := rows.Err()
