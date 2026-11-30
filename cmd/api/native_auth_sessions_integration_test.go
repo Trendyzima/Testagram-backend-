@@ -233,15 +233,15 @@ func TestNativeAuthSessionRotationReplayAndRevocation(t *testing.T) {
 	}
 	newEmail := "native-session-second-" + suffix + "@example.test"
 	newUsername := "ns2_" + suffix[len(suffix)-16:]
-	newPassword := "NativeSession-Second-Account-2026!"
-	newPasswordHash, err := authPasswordHash(newPassword)
+	secondAccountPassword := "NativeSession-Second-Account-2026!"
+	secondAccountPasswordHash, err := authPasswordHash(secondAccountPassword)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(ctx, `
 		INSERT INTO testagram_auth.identities(user_id,email,username,password_hash,email_verified_at)
 		VALUES($1::uuid,$2,$3,$4,now())
-	`, newUserID, newEmail, newUsername, newPasswordHash); err != nil {
+	`, newUserID, newEmail, newUsername, secondAccountPasswordHash); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(ctx, `
@@ -251,7 +251,7 @@ func TestNativeAuthSessionRotationReplayAndRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	secondLogin := request(http.MethodPost, "/api/auth/login", map[string]string{
-		"email": newEmail, "password": newPassword,
+		"email": newEmail, "password": secondAccountPassword,
 	}, "")
 	if secondLogin.Code != http.StatusOK {
 		t.Fatalf("second account login status=%d body=%s", secondLogin.Code, secondLogin.Body.String())
