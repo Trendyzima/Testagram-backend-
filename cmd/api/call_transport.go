@@ -4,14 +4,10 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strings"
 	"net/url"
 	"os"
 	"strings"
 	"time"
-
-	"github.com/Trendyzima/Testagram-backend-/internal/realtime"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/Trendyzima/Testagram-backend-/internal/realtime"
 )
