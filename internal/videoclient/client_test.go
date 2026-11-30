@@ -290,3 +290,23 @@ func TestValidPosterCDNRedirectRejectsUntrustedHostsAndQueryTokens(t *testing.T)
 	}
 	if !validPosterCDNRedirect(good, "https://media.testagram.site") { t.Fatal("canonical poster CDN redirect rejected") }
 }
+
+
+func TestProxyPosterStreamsBoundedLegacyImageResponses(t *testing.T) {
+	body := strings.Repeat("p", 100_000)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/jpeg")
+		w.Header().Set("Cache-Control", "public, max-age=0, s-maxage=300")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, body)
+	}))
+	defer server.Close()
+	client, err := New(server.URL, nil)
+	if err != nil { t.Fatal(err) }
+	request := httptest.NewRequest(http.MethodGet, "/api/video/uploads/video-1/poster", nil)
+	recorder := httptest.NewRecorder()
+	if err := client.ProxyPoster(recorder, request, "/v1/videos/video-1/poster", ""); err != nil { t.Fatal(err) }
+	if recorder.Code != http.StatusOK || recorder.Body.Len() != len(body) || recorder.Header().Get("Content-Type") != "image/jpeg" {
+		t.Fatalf("poster proxy response = %d, bytes=%d, content-type=%q", recorder.Code, recorder.Body.Len(), recorder.Header().Get("Content-Type"))
+	}
+}
