@@ -309,15 +309,33 @@ func completeMediaReplicationJob(ctx context.Context, db *pgxpool.Pool, job medi
 // whose prior replication job reached dead-letter state.
 func enqueueMediaReplicaReconciliation(ctx context.Context, db *pgxpool.Pool) error {
 	// A ready flag is not a permanent entitlement: if any provider copy has
-	// gone missing or stale, demote the asset before scheduling repair so a
-	// CDN or direct media reader cannot continue treating it as fully available.
+	// gone missing, drifted or aged out, demote before scheduling repair.
 	_, err := db.Exec(ctx, `
 		UPDATE testagram_media.assets a
 		SET status='replication_pending', updated_at=now()
 		WHERE a.status='ready'
 		  AND a.storage_namespace IN ('media-private','media-public')
 		  AND a.storage_provider IS DISTINCT FROM 'data-centre'
-		  AND a.checksum_sha256 ~ '^[0-9a-f]{64}
+		  AND a.checksum_sha256 ~ '^[0-9a-f]{64}$'
+		  AND EXISTS (
+		    SELECT 1
+		    FROM (VALUES ('instabox-vps'), ('cloudflare-r2'), ('backblaze-b2')) AS required(provider)
+		    LEFT JOIN testagram_media.storage_replicas r
+		      ON r.object_key=a.object_key AND r.provider=required.provider
+		    WHERE r.object_key IS NULL
+		       OR r.state IS DISTINCT FROM 'verified'
+		       OR r.verified_at IS NULL
+		       OR r.verified_at < now() - interval '24 hours'
+		       OR r.object_size_bytes IS DISTINCT FROM a.size_bytes
+		       OR r.checksum_sha256 IS DISTINCT FROM lower(a.checksum_sha256)
+		  )
+	`)
+	if err != nil {
+		return fmt.Errorf("demote stale media before reconciliation: %w", err)
+	}
+
+	_, err = db.Exec(ctx, `
+		INSERT INTO testagram_media.media_replication_outbox
 		  (object_key, operation, owner_id, storage_namespace, content_type,
 		   size_bytes, checksum_sha256, status)
 		SELECT a.object_key, 'replicate', a.owner_id, a.storage_namespace,
@@ -335,6 +353,8 @@ func enqueueMediaReplicaReconciliation(ctx context.Context, db *pgxpool.Pool) er
 		        ON r.object_key = a.object_key AND r.provider = required.provider
 		      WHERE r.object_key IS NULL OR r.state <> 'verified' OR r.verified_at IS NULL
 		         OR r.verified_at < now() - interval '24 hours'
+		         OR r.object_size_bytes IS DISTINCT FROM a.size_bytes
+		         OR r.checksum_sha256 IS DISTINCT FROM lower(a.checksum_sha256)
 		    )
 		  )
 		ON CONFLICT (object_key) DO UPDATE SET
