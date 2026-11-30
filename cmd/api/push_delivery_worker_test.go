@@ -100,3 +100,43 @@ func TestPushProviderJWTClaimsAreJSON(t *testing.T) {
 		t.Fatalf("unexpected claims: %#v", decoded)
 	}
 }
+
+func TestFCMMessageUsesPlatformSpecificPayload(t *testing.T) {
+	android := fcmMessage("android", "device-token", "event-1", "message.received")["message"].(map[string]any)
+	if _, ok := android["android"]; !ok {
+		t.Fatal("Android FCM payload is missing Android delivery options")
+	}
+	if _, ok := android["apns"]; ok {
+		t.Fatal("Android FCM payload must not contain APNs options")
+	}
+
+	ios := fcmMessage("ios", "device-token", "event-2", "message.received")["message"].(map[string]any)
+	if _, ok := ios["apns"]; !ok {
+		t.Fatal("iOS FCM payload is missing APNs alert options")
+	}
+	if _, ok := ios["android"]; ok {
+		t.Fatal("iOS FCM payload must not contain Android options")
+	}
+	data := ios["data"].(map[string]string)
+	if data["event_id"] != "event-2" || data["route"] != "/notifications" {
+		t.Fatalf("iOS payload lost authenticated inbox pointer: %#v", data)
+	}
+	if _, ok := data["body"]; ok {
+		t.Fatal("iOS FCM payload must not include notification body")
+	}
+}
+
+func TestAPNSOnlyRevokesConfirmedUnregisteredTokens(t *testing.T) {
+	if !apnsInvalidToken(410, "Unregistered") {
+		t.Fatal("APNs 410 Unregistered must revoke the device token")
+	}
+	if !apnsInvalidToken(400, "Unregistered") {
+		t.Fatal("APNs Unregistered reason must revoke the device token")
+	}
+	if apnsInvalidToken(400, "BadDeviceToken") {
+		t.Fatal("BadDeviceToken can indicate environment/topic mismatch and must not revoke the token")
+	}
+	if apnsInvalidToken(403, "InvalidProviderToken") {
+		t.Fatal("provider authentication failures must not revoke device tokens")
+	}
+}
