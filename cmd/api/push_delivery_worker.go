@@ -89,6 +89,16 @@ func newPushDeliveryWorker(db *pgxpool.Pool) (*pushDeliveryWorker, error) {
 	if db == nil {
 		return nil, errors.New("push delivery requires the Backend database")
 	}
+	var schemaReady bool
+	if err := db.QueryRow(context.Background(), `
+		SELECT to_regclass('testagram_local.notification_push_attempts') IS NOT NULL
+		   AND to_regclass('testagram_local.notification_deliveries') IS NOT NULL
+		   AND to_regclass('testagram_local.notification_events') IS NOT NULL
+		   AND to_regclass('testagram_local.push_devices') IS NOT NULL
+		   AND to_regclass('testagram_local.notification_preferences') IS NOT NULL
+	`).Scan(&schemaReady); err != nil || !schemaReady {
+		return nil, errors.New("notification push schema is not installed; apply the approved push-attempt migration first")
+	}
 	aead, err := pushTokenAEAD()
 	if err != nil {
 		return nil, err
@@ -309,6 +319,21 @@ func (w *pushDeliveryWorker) claim(ctx context.Context) ([]pushAttempt,error) {
 		SET status='dead',last_error_code='maximum_attempts_exceeded',updated_at=now()
 		WHERE a.status IN ('pending','failed') AND a.attempts >= $1
 	`,pushAttemptLimit)
+	if err != nil { return nil,err }
+	_,err = w.db.Exec(ctx, `
+		UPDATE testagram_local.notification_deliveries d
+		SET status=CASE
+		      WHEN EXISTS(SELECT 1 FROM testagram_local.notification_push_attempts a WHERE a.delivery_id=d.id AND a.status IN ('pending','processing')) THEN 'processing'
+		      WHEN EXISTS(SELECT 1 FROM testagram_local.notification_push_attempts a WHERE a.delivery_id=d.id AND a.status='failed') THEN 'failed'
+		      WHEN EXISTS(SELECT 1 FROM testagram_local.notification_push_attempts a WHERE a.delivery_id=d.id AND a.status='uncertain') THEN 'uncertain'
+		      WHEN EXISTS(SELECT 1 FROM testagram_local.notification_push_attempts a WHERE a.delivery_id=d.id AND a.status='sent') THEN 'sent'
+		      WHEN EXISTS(SELECT 1 FROM testagram_local.notification_push_attempts a WHERE a.delivery_id=d.id AND a.status='dead') THEN 'dead'
+		      ELSE 'cancelled' END,
+		    attempts=COALESCE((SELECT SUM(a.attempts) FROM testagram_local.notification_push_attempts a WHERE a.delivery_id=d.id),0),
+		    available_at=COALESCE((SELECT MIN(a.available_at) FROM testagram_local.notification_push_attempts a WHERE a.delivery_id=d.id AND a.status='failed'),now()),
+		    updated_at=now()
+		WHERE d.channel='push' AND EXISTS(SELECT 1 FROM testagram_local.notification_push_attempts a WHERE a.delivery_id=d.id)
+	`)
 	if err != nil { return nil,err }
 	_,err = w.db.Exec(ctx, `
 		UPDATE testagram_local.notification_push_attempts a
