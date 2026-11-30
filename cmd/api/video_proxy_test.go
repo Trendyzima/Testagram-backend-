@@ -21,6 +21,7 @@ func TestVideoProxyRoutesRequireNativeSession(t *testing.T) {
 		{http.MethodGet, "/api/video/channels", ""},
 		{http.MethodPost, "/api/video/channels", "{\"handle\":\"creator\",\"name\":\"Creator\"}"},
 		{http.MethodPost, "/api/video/channels/00000000-0000-4000-8000-000000000001/subscribe", ""},
+		{http.MethodDelete, "/api/video/channels/00000000-0000-4000-8000-000000000001/subscribe", ""},
 		{http.MethodGet, "/api/video/uploads", ""},
 		{http.MethodPost, "/api/video/uploads", "multipart"},
 		{http.MethodGet, "/api/video/uploads/00000000-0000-4000-8000-000000000001", ""},
@@ -58,6 +59,7 @@ func TestVideoProxyRejectsMalformedVideoIDs(t *testing.T) {
 		{http.MethodDelete, "/api/video/uploads/not-a-uuid"},
 		{http.MethodPost, "/api/video/uploads/not-a-uuid/publish"},
 		{http.MethodPost, "/api/video/channels/not-a-uuid/subscribe"},
+		{http.MethodDelete, "/api/video/channels/not-a-uuid/subscribe"},
 	}
 	for _, tc := range requests {
 		request := httptest.NewRequest(tc.method, tc.path, nil)
