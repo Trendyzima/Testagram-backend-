@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -181,5 +182,13 @@ func TestLoadAPNSProviderConfigIsOptionalForFCMOnlyDeployments(t *testing.T) {
 	}
 	if sandbox.Host != "https://api.sandbox.push.apple.com" {
 		t.Fatalf("sandbox APNs host = %q", sandbox.Host)
+	}
+}
+
+func TestDirectAPNSWithoutCredentialsIsRetryableNotSent(t *testing.T) {
+	worker := &pushDeliveryWorker{}
+	outcome := worker.sendAPNS(context.Background(), "device-token", "event-1", "message.received")
+	if outcome.ErrorCode != "apns_provider_not_configured" || !outcome.Retryable || outcome.InvalidToken {
+		t.Fatalf("unexpected unconfigured APNs outcome: %#v", outcome)
 	}
 }
