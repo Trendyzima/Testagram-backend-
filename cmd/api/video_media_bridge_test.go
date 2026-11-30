@@ -12,23 +12,28 @@ func TestValidVideoMediaBridgeRequest(t *testing.T) {
 		Namespace: "media-public", Visibility: "public", ContentType: "application/vnd.apple.mpegurl",
 		SizeBytes: 1024, SHA256: strings.Repeat("b", 64),
 	}
-	if !validVideoMediaBridgeRequest(base) { t.Fatal("valid public HLS asset registration rejected") }
+	if !validVideoMediaBridgeRequest(base) {
+		t.Fatal("valid public HLS asset registration rejected")
+	}
 	privateRendition := base
 	privateRendition.Visibility = "private"
-	if !validVideoMediaBridgeRequest(privateRendition) { t.Fatal("private rendition in shared storage namespace was rejected") }
+	if !validVideoMediaBridgeRequest(privateRendition) {
+		t.Fatal("private rendition in shared storage namespace was rejected")
+	}
 	for name, mutate := range map[string]func(*videoMediaBridgeRequest){
-		"owner mismatch": func(v *videoMediaBridgeRequest) { v.Key = "users/another-user/" + strings.Repeat("a", 32) },
-		"namespace visibility mismatch": func(v *videoMediaBridgeRequest) { v.Visibility = "private" },
-		"unsupported content type": func(v *videoMediaBridgeRequest) { v.ContentType = "application/octet-stream" },
-		"unknown visibility": func(v *videoMediaBridgeRequest) { v.Visibility = "hidden" },
-		"oversized CDN asset": func(v *videoMediaBridgeRequest) { v.SizeBytes = maxVideoCDNAssetBytes + 1 },
-		"invalid digest": func(v *videoMediaBridgeRequest) { v.SHA256 = "not-a-digest" },
-		"path traversal": func(v *videoMediaBridgeRequest) { v.Key = "users/" + owner + "/../" + strings.Repeat("a", 32) },
+		"owner mismatch":                func(v *videoMediaBridgeRequest) { v.Key = "users/another-user/" + strings.Repeat("a", 32) },
+		"namespace visibility mismatch": func(v *videoMediaBridgeRequest) { v.Visibility = "hidden" },
+		"unsupported content type":      func(v *videoMediaBridgeRequest) { v.ContentType = "application/octet-stream" },
+		"oversized CDN asset":           func(v *videoMediaBridgeRequest) { v.SizeBytes = maxVideoCDNAssetBytes + 1 },
+		"invalid digest":                func(v *videoMediaBridgeRequest) { v.SHA256 = "not-a-digest" },
+		"path traversal":                func(v *videoMediaBridgeRequest) { v.Key = "users/" + owner + "/../" + strings.Repeat("a", 32) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			changed := base
 			mutate(&changed)
-			if validVideoMediaBridgeRequest(changed) { t.Fatal("invalid media registration was accepted") }
+			if validVideoMediaBridgeRequest(changed) {
+				t.Fatal("invalid media registration was accepted")
+			}
 		})
 	}
 }
@@ -40,7 +45,11 @@ func TestVideoMediaBridgeAllowsPrivateNamespaceOnlyForPrivateAssets(t *testing.T
 		Namespace: "media-private", Visibility: "private", ContentType: "video/mp2t",
 		SizeBytes: 16, SHA256: strings.Repeat("d", 64),
 	}
-	if !validVideoMediaBridgeRequest(in) { t.Fatal("valid private HLS asset registration rejected") }
+	if !validVideoMediaBridgeRequest(in) {
+		t.Fatal("valid private HLS asset registration rejected")
+	}
 	in.Namespace = "media-public"
-	if validVideoMediaBridgeRequest(in) { t.Fatal("private asset was accepted in public namespace") }
+	if validVideoMediaBridgeRequest(in) {
+		t.Fatal("private asset was accepted in public namespace")
+	}
 }
