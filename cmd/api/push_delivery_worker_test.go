@@ -109,6 +109,10 @@ func TestFCMMessageUsesPlatformSpecificPayload(t *testing.T) {
 	if _, ok := android["apns"]; ok {
 		t.Fatal("Android FCM payload must not contain APNs options")
 	}
+	androidNotification := android["notification"].(map[string]string)
+	if androidNotification["title"] != "Testagram" || androidNotification["body"] != "You have new activity" {
+		t.Fatalf("Android background notification must use generic privacy-safe text: %#v", androidNotification)
+	}
 
 	ios := fcmMessage("ios", "device-token", "event-2", "message.received")["message"].(map[string]any)
 	if _, ok := ios["apns"]; !ok {
