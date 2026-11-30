@@ -153,7 +153,8 @@ DO $grants$
 BEGIN
   IF EXISTS(SELECT 1 FROM pg_roles WHERE rolname='testagram_app') THEN
     GRANT SELECT,INSERT,UPDATE ON testagram_local.creator_subscription_plans,
-      testagram_local.creator_subscriptions,testagram_local.ad_campaigns TO testagram_app;
+      testagram_local.creator_subscriptions TO testagram_app;
+    GRANT SELECT,INSERT ON testagram_local.ad_campaigns TO testagram_app;
     GRANT SELECT,INSERT ON testagram_local.creator_revenue_ledger,
       testagram_local.creator_payout_requests,testagram_local.creator_payout_accounts TO testagram_app;
     GRANT UPDATE (phone_ciphertext,phone_nonce,phone_last4,is_default,updated_at)
