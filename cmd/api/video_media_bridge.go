@@ -53,6 +53,7 @@ func validVideoMediaBridgeRequest(in videoMediaBridgeRequest) bool {
 	if _, err := hex.DecodeString(parts[2]); err != nil { return false }
 	if in.SizeBytes < 1 || in.SizeBytes > maxVideoCDNAssetBytes || len(in.SHA256) != 64 { return false }
 	if digest, err := hex.DecodeString(in.SHA256); err != nil || len(digest) != 32 { return false }
+	if in.Visibility != "public" && in.Visibility != "private" { return false }
 	if in.Namespace == "media-private" && in.Visibility != "private" { return false }
 	// Video renditions use the shared durable media namespace. Backend visibility,
 	// not the storage namespace label, remains the public/private authorization gate.
