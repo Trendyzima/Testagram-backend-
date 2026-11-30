@@ -258,3 +258,35 @@ func TestHLSProxyMarksInterruptedBodyAfterResponseCommit(t *testing.T) {
 		t.Fatalf("committed response = %d %q", recorder.Code, recorder.Body.String())
 	}
 }
+
+
+func TestPosterRedirectIsAcceptedOnlyForConfiguredCDNAssetPath(t *testing.T) {
+	const owner = "123e4567-e89b-12d3-a456-426614174000"
+	const location = "https://media.testagram.site/v1/users/" + owner + "/0123456789abcdef0123456789abcdef"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", location)
+		w.WriteHeader(http.StatusTemporaryRedirect)
+	}))
+	defer server.Close()
+	client, err := New(server.URL, nil)
+	if err != nil { t.Fatal(err) }
+	request := httptest.NewRequest(http.MethodGet, "/api/video/uploads/video-1/poster", nil)
+	recorder := httptest.NewRecorder()
+	if err := client.ProxyPoster(recorder, request, "/v1/videos/video-1/poster", "https://media.testagram.site"); err != nil { t.Fatal(err) }
+	if recorder.Code != http.StatusTemporaryRedirect || recorder.Header().Get("Location") != location {
+		t.Fatalf("poster redirect = %d %q", recorder.Code, recorder.Header().Get("Location"))
+	}
+}
+
+func TestValidPosterCDNRedirectRejectsUntrustedHostsAndQueryTokens(t *testing.T) {
+	good := "https://media.testagram.site/v1/users/123e4567-e89b-12d3-a456-426614174000/0123456789abcdef0123456789abcdef"
+	for _, raw := range []string{
+		"https://evil.example/v1/users/123e4567-e89b-12d3-a456-426614174000/0123456789abcdef0123456789abcdef",
+		good + "?token=unsigned",
+		"http://media.testagram.site/v1/users/123e4567-e89b-12d3-a456-426614174000/0123456789abcdef0123456789abcdef",
+		"https://media.testagram.site/v1/users/../0123456789abcdef0123456789abcdef",
+	} {
+		if validPosterCDNRedirect(raw, "https://media.testagram.site") { t.Fatalf("unsafe poster CDN redirect accepted: %s", raw) }
+	}
+	if !validPosterCDNRedirect(good, "https://media.testagram.site") { t.Fatal("canonical poster CDN redirect rejected") }
+}
