@@ -18,10 +18,10 @@ concurrency:
 
 jobs:
   native-auth:
-    name: Login, refresh, replay and revocation
+    name: Backend, Android and web login, refresh, logout and revocation
     runs-on: ubuntu-latest
     environment: staging
-    timeout-minutes: 5
+    timeout-minutes: 25
     env:
       TESTAGRAM_STAGING_API_URL: ${{ vars.TESTAGRAM_STAGING_API_URL }}
       TESTAGRAM_AUTH_SMOKE_EMAIL: ${{ secrets.TESTAGRAM_AUTH_SMOKE_EMAIL }}
@@ -44,5 +44,64 @@ jobs:
             echo "::error::Set the dedicated staging test identity secrets."
             exit 1
           }
-      - name: Exercise the deployed Testagram-native authentication lifecycle
+      - name: Exercise the deployed Testagram-native API authentication lifecycle
         run: python3 scripts/native-auth-staging-smoke.py
+      - name: Check out the Flutter client
+        uses: actions/checkout@v7
+        with:
+          repository: Trendyzima/testagram-flutter-client-
+          ref: main
+          path: flutter-client
+      - name: Set up Java for Android instrumentation
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Generate Android scaffolding and resolve Flutter dependencies
+        working-directory: flutter-client
+        run: |
+          if [[ ! -d android ]]; then
+            flutter create --org com.testagram --project-name app --platforms=android,web .
+          fi
+          flutter pub get
+          flutter analyze integration_test/native_auth_staging_test.dart
+      - name: Record exact Flutter client revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          client_sha="$(git -C flutter-client rev-parse HEAD)"
+          {
+            echo "### Native authentication staging source revisions"
+            echo "- Backend acceptance harness: $GITHUB_SHA"
+            echo "- Flutter client tested on Android and Chrome web: $client_sha"
+            echo "- Source revisions do not by themselves prove deployed service image digests."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Run Flutter native session lifecycle on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          TESTAGRAM_AUTH_SMOKE_EMAIL: ${{ secrets.TESTAGRAM_AUTH_SMOKE_EMAIL }}
+          TESTAGRAM_AUTH_SMOKE_PASSWORD: ${{ secrets.TESTAGRAM_AUTH_SMOKE_PASSWORD }}
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          script: |
+            cd flutter-client
+            flutter test integration_test/native_auth_staging_test.dart -d emulator-5554 \
+              --dart-define="TESTAGRAM_API_URL=$TESTAGRAM_STAGING_API_URL" \
+              --dart-define="TESTAGRAM_STAGING_AUTH_EMAIL=$TESTAGRAM_AUTH_SMOKE_EMAIL" \
+              --dart-define="TESTAGRAM_STAGING_AUTH_PASSWORD=$TESTAGRAM_AUTH_SMOKE_PASSWORD"
+      - name: Run Flutter native session lifecycle in Chrome web
+        working-directory: flutter-client
+        run: |
+          set -euo pipefail
+          flutter test integration_test/native_auth_staging_test.dart -d chrome \
+            --dart-define="TESTAGRAM_API_URL=$TESTAGRAM_STAGING_API_URL" \
+            --dart-define="TESTAGRAM_STAGING_AUTH_EMAIL=$TESTAGRAM_AUTH_SMOKE_EMAIL" \
+            --dart-define="TESTAGRAM_STAGING_AUTH_PASSWORD=$TESTAGRAM_AUTH_SMOKE_PASSWORD"
