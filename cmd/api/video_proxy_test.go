@@ -59,8 +59,8 @@ func TestVideoProxyRejectsMalformedVideoIDs(t *testing.T) {
 		{http.MethodGet, "/api/video/uploads/not-a-uuid"},
 		{http.MethodDelete, "/api/video/uploads/not-a-uuid"},
 		{http.MethodPost, "/api/video/uploads/not-a-uuid/publish"},
-{http.MethodGet, "/api/video/channels/not-a-uuid"},
-				{http.MethodPost, "/api/video/channels/not-a-uuid/subscribe"},
+		{http.MethodGet, "/api/video/channels/not-a-uuid"},
+		{http.MethodPost, "/api/video/channels/not-a-uuid/subscribe"},
 		{http.MethodDelete, "/api/video/channels/not-a-uuid/subscribe"},
 	}
 	for _, tc := range requests {
