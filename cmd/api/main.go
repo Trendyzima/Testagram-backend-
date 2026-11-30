@@ -106,6 +106,7 @@ type service struct {
 	cdnOriginAuthToken                  string
 	cdnPurger                           *cdnPurger
 	freshMediaInternalToken             string
+	videoMediaInternalToken             string
 	virtualStorage                      *virtualstorage.Manager
 	mediaReplicator                     *virtualstorage.Replicator
 	algorithm                           *algorithmclient.Client
@@ -736,6 +737,10 @@ func (s *service) routes() http.Handler {
 
 func (s *service) internalRoutes() http.Handler {
 	mux := http.NewServeMux()
+	if s.videoMediaInternalToken != "" {
+		mux.HandleFunc("POST /internal/video/media-assets", s.videoMediaAssetRegister)
+		mux.HandleFunc("POST /internal/video/media-assets/revoke", s.videoMediaAssetRevoke)
+	}
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		if s.db == nil {
 			http.Error(w, "database not configured", http.StatusServiceUnavailable)
@@ -1372,6 +1377,10 @@ func main() {
 	if freshMediaInternalToken != "" && len(freshMediaInternalToken) < 32 {
 		log.Fatal("FRESH_MEDIA_INTERNAL_TOKEN must contain at least 32 bytes")
 	}
+	videoMediaInternalToken := env("VIDEO_MEDIA_REGISTRATION_TOKEN", "")
+	if videoMediaInternalToken != "" && len(videoMediaInternalToken) < 32 {
+		log.Fatal("VIDEO_MEDIA_REGISTRATION_TOKEN must contain at least 32 bytes")
+	}
 	if cdnAssertionSecret != "" {
 		cdnMediaAssertions, err = mediaassertion.New([]byte(cdnAssertionSecret), 0)
 		if err != nil {
@@ -1506,7 +1515,7 @@ func main() {
 		db: db, edgeRecoveryReadinessToken: edgeRecoveryReadinessToken, moderation: moderation, upstream: &http.Client{Timeout: 8 * time.Second},
 		media: mediaSigner, mediaIntentFactory: mediaIntentFactory, dataCentreMedia: dataCentreMedia, platformAPI: platformAPI, videoService: videoService, identityEvidenceMedia: identityEvidenceMedia, freshMediaEnabled: freshMediaEnabled, virtualStorage: virtualStorageManager, mediaReplicator: mediaReplicator, algorithm: algorithm,
 		cdnMediaAssertions: cdnMediaAssertions, cdnMediaBaseURL: cdnMediaBaseURL, cdnOriginAuthToken: cdnOriginAuthToken, cdnPurger: cdnPurger,
-		freshMediaInternalToken: freshMediaInternalToken,
+		freshMediaInternalToken: freshMediaInternalToken, videoMediaInternalToken: videoMediaInternalToken,
 		federationInternalToken: federationBackendToken, federationOutbox: federationOutboxStore, federationClient: federationAPIClient,
 		federationPublicBaseURL: federationPublicBaseURL, replicationReceiver: replicationReceiver,
 	}
