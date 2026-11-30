@@ -150,10 +150,14 @@ func (s *service) pushDevices(w http.ResponseWriter, r *http.Request) {
 				user_id,platform,provider,token_hash,token_ciphertext,token_nonce,enabled,last_seen_at,updated_at
 			) VALUES($1,$2,$3,$4,$5,$6,TRUE,now(),now())
 			ON CONFLICT(token_hash) DO UPDATE SET
+				user_id=EXCLUDED.user_id,
 				platform=EXCLUDED.platform,provider=EXCLUDED.provider,
 				token_ciphertext=EXCLUDED.token_ciphertext,token_nonce=EXCLUDED.token_nonce,
 				enabled=TRUE,last_seen_at=now(),updated_at=now()
 			WHERE testagram_local.push_devices.user_id=EXCLUDED.user_id
+			   OR (testagram_local.push_devices.enabled=FALSE
+			       AND octet_length(testagram_local.push_devices.token_ciphertext)=0
+			       AND octet_length(testagram_local.push_devices.token_nonce)=0)
 			RETURNING id::text
 		`, userID, input.Platform, input.Provider, tokenHash[:], ciphertext, nonce).Scan(&deviceID)
 		if errors.Is(err, pgx.ErrNoRows) {
