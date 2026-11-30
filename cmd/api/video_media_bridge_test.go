@@ -48,7 +48,7 @@ func TestVideoMediaBridgeAllowsPrivateNamespaceOnlyForPrivateAssets(t *testing.T
 	if !validVideoMediaBridgeRequest(in) {
 		t.Fatal("valid private HLS asset registration rejected")
 	}
-	in.Namespace = "media-public"
+	in.Visibility = "public"
 	if validVideoMediaBridgeRequest(in) {
 		t.Fatal("private asset was accepted in public namespace")
 	}
