@@ -122,7 +122,15 @@ func TestFCMMessageUsesPlatformSpecificPayload(t *testing.T) {
 		t.Fatalf("iOS payload lost authenticated inbox pointer: %#v", data)
 	}
 	if _, ok := data["body"]; ok {
-		t.Fatal("iOS FCM payload must not include notification body")
+		t.Fatal("FCM data payload must not include notification body")
+	}
+	notification := ios["notification"].(map[string]string)
+	if notification["title"] != "Testagram" || notification["body"] != "You have new activity" {
+		t.Fatalf("FCM OS notification must remain generic: %#v", notification)
+	}
+	androidNotification := android["notification"].(map[string]string)
+	if androidNotification["body"] != "You have new activity" {
+		t.Fatalf("Android OS notification is missing the generic alert: %#v", androidNotification)
 	}
 }
 
