@@ -73,7 +73,8 @@ SELECT
   AND to_regclass('testagram_local.notification_preferences') IS NOT NULL
   AND to_regclass('testagram_local.notification_push_attempts') IS NOT NULL
   AND to_regclass('testagram_tv.channel_catalog') IS NOT NULL
-  AND to_regclass('testagram_media.media_replica_readiness_recovery') IS NOT NULL
+  AND to_regprocedure('testagram_media.demote_asset_on_replica_degradation()') IS NOT NULL
+  AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='media_replica_degradation_demotes_asset' AND NOT tgisinternal)
   AND to_regclass('testagram_local.wallets') IS NOT NULL
   AND to_regclass('testagram_local.wallet_transfers') IS NOT NULL
   AND to_regclass('testagram_local.wallet_ledger_entries') IS NOT NULL
