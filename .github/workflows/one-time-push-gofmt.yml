@@ -4,6 +4,7 @@ on:
     branches:
       - feat/native-fcm-apns-push-dispatcher-20261130
 permissions:
+  # Temporary branch-only formatter; removed after this run.
   contents: write
 jobs:
   format:
