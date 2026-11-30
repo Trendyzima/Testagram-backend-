@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const maxVideoMediaBridgeBody = 16 << 10
+const maxVideoMediaBridgeBody = 2 << 20
 const maxVideoCDNAssetBytes int64 = 1 << 30
 
 type videoMediaBridgeRequest struct {
@@ -179,6 +179,25 @@ func (s *service) videoMediaAssetRevoke(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "key": in.Key, "status": "deleted"})
 }
 
+func validVideoMediaAssetKeys(owner string, keys []string) bool {
+	if len(owner) < 8 || len(owner) > 128 || strings.ContainsAny(owner, "/\\\x00\r\n") || len(keys) == 0 || len(keys) > 25000 {
+		return false
+	}
+	seen := make(map[string]struct{}, len(keys))
+	for _, key := range keys {
+		parts := strings.Split(key, "/")
+		if len(parts) != 3 || parts[0] != "users" || parts[1] != owner || len(parts[2]) != 32 {
+			return false
+		}
+		if _, err := hex.DecodeString(parts[2]); err != nil {
+			return false
+		}
+		if _, ok := seen[key]; ok { return false }
+		seen[key] = struct{}{}
+	}
+	return true
+}
+
 func (s *service) videoMediaAssetVisibility(w http.ResponseWriter, r *http.Request) {
 	if !s.authorizeVideoMediaBridge(r) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
@@ -189,8 +208,8 @@ func (s *service) videoMediaAssetVisibility(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	var in struct {
-		OwnerID    string `json:"owner_id"`
-		Key        string `json:"key"`
+		OwnerID string `json:"owner_id"`
+		Keys []string `json:"keys"`
 		Visibility string `json:"visibility"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxVideoMediaBridgeBody)
@@ -201,31 +220,32 @@ func (s *service) videoMediaAssetVisibility(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	in.OwnerID = strings.TrimSpace(in.OwnerID)
-	in.Key = strings.TrimSpace(in.Key)
 	in.Visibility = strings.TrimSpace(in.Visibility)
-	parts := strings.Split(in.Key, "/")
-	if len(parts) != 3 || parts[0] != "users" || parts[1] != in.OwnerID || len(parts[2]) != 32 || in.Visibility != "public" {
+	if in.Visibility != "public" || !validVideoMediaAssetKeys(in.OwnerID, in.Keys) {
 		http.Error(w, "invalid video media visibility request", http.StatusBadRequest)
 		return
 	}
-	if _, err := hex.DecodeString(parts[2]); err != nil {
-		http.Error(w, "invalid video media visibility request", http.StatusBadRequest)
+	tx, err := s.db.Begin(r.Context())
+	if err != nil {
+		http.Error(w, "video media visibility transaction unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	result, err := s.db.Exec(r.Context(), `UPDATE testagram_media.assets SET visibility='public',updated_at=now()
-		WHERE object_key=$1 AND owner_id=$2 AND storage_provider='data-centre' AND storage_namespace='media-public' AND status='ready'`, in.Key, in.OwnerID)
+	defer tx.Rollback(r.Context())
+	result, err := tx.Exec(r.Context(), `UPDATE testagram_media.assets SET visibility='public',updated_at=now()
+		WHERE owner_id=$1 AND object_key=ANY($2) AND storage_provider='data-centre' AND storage_namespace='media-public' AND status='ready'`, in.OwnerID, in.Keys)
 	if err != nil {
 		http.Error(w, "video media visibility update failed", http.StatusServiceUnavailable)
 		return
 	}
-	if result.RowsAffected() != 1 {
-		var visibility, namespace string
-		if err := s.db.QueryRow(r.Context(), "SELECT visibility,storage_namespace FROM testagram_media.assets WHERE object_key=$1 AND owner_id=$2 AND storage_provider='data-centre'", in.Key, in.OwnerID).Scan(&visibility, &namespace); err != nil || visibility != "public" || namespace != "media-public" {
-			http.Error(w, "video media asset not found or not publishable", http.StatusConflict)
-			return
-		}
+	if result.RowsAffected() != int64(len(in.Keys)) {
+		http.Error(w, "one or more video media assets are not publishable", http.StatusConflict)
+		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "key": in.Key, "status": "public"})
+	if err := tx.Commit(r.Context()); err != nil {
+		http.Error(w, "video media visibility commit failed", http.StatusServiceUnavailable)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": "public", "assets": len(in.Keys)})
 }
 
 func (s *service) videoMediaAssetReady(w http.ResponseWriter, r *http.Request) {
