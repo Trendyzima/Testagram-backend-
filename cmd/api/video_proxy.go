@@ -256,7 +256,9 @@ func (s *service) videoPoster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, ok := videoProxyID(r, w)
-	if !ok { return }
+	if !ok {
+		return
+	}
 	requestID := requestID(r)
 	if !s.cors(w, r) {
 		writeJSON(w, http.StatusForbidden, errorBody("ORIGIN_NOT_ALLOWED", "Origin is not allowed", requestID))
