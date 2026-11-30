@@ -656,6 +656,14 @@ func (s *service) nativeMonetizationCapability(w http.ResponseWriter, r *http.Re
 			fail("AD_CAMPAIGN_SUBMIT_FAILED", "Campaign could not be loaded", http.StatusServiceUnavailable)
 			return true
 		}
+		if campaignStatus == "pending_review" {
+			if err = tx.Commit(ctx); err != nil {
+				fail("AD_CAMPAIGN_SUBMIT_FAILED", "Campaign review status could not be confirmed", http.StatusServiceUnavailable)
+				return true
+			}
+			writeJSON(w, http.StatusAccepted, map[string]any{"campaign_id": campaignID, "status": "pending_review", "reserved_budget": totalBudget, "delivery_enabled": false, "duplicate": true})
+			return true
+		}
 		if campaignStatus != "draft" {
 			fail("AD_CAMPAIGN_NOT_DRAFT", "Only draft campaigns can be submitted for review", http.StatusConflict)
 			return true
@@ -716,6 +724,14 @@ func (s *service) nativeMonetizationCapability(w http.ResponseWriter, r *http.Re
 		}
 		if err != nil {
 			fail("AD_CAMPAIGN_CANCEL_FAILED", "Campaign could not be loaded", http.StatusServiceUnavailable)
+			return true
+		}
+		if campaignStatus == "cancelled" {
+			if err = tx.Commit(ctx); err != nil {
+				fail("AD_CAMPAIGN_CANCEL_FAILED", "Campaign cancellation status could not be confirmed", http.StatusServiceUnavailable)
+				return true
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"campaign_id": campaignID, "status": "cancelled", "duplicate": true})
 			return true
 		}
 		if campaignStatus != "draft" && campaignStatus != "pending_review" {
