@@ -257,7 +257,22 @@ func (s *service) videoPoster(w http.ResponseWriter, r *http.Request) {
 	}
 	id, ok := videoProxyID(r, w)
 	if !ok { return }
-	s.videoPublicProxyRequest(w, r, "/v1/videos/"+id+"/poster")
+	requestID := requestID(r)
+	if !s.cors(w, r) {
+		writeJSON(w, http.StatusForbidden, errorBody("ORIGIN_NOT_ALLOWED", "Origin is not allowed", requestID))
+		return
+	}
+	if s.videoService == nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("VIDEO_SERVICE_NOT_CONFIGURED", "Testagram video service is not configured on the Backend", requestID))
+		return
+	}
+	if err := s.videoService.ProxyPoster(w, r, "/v1/videos/"+id+"/poster", s.cdnMediaBaseURL); err != nil {
+		if errors.Is(err, videoclient.ErrResponseCommitted) {
+			log.Printf("video poster stream interrupted after response commit: %v", err)
+			return
+		}
+		writeJSON(w, http.StatusBadGateway, errorBody("VIDEO_SERVICE_UNAVAILABLE", "Video poster could not be delivered", requestID))
+	}
 }
 
 func (s *service) videoHLS(w http.ResponseWriter, r *http.Request) {
