@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 	"unicode"
@@ -73,6 +74,7 @@ func (s *service) pushDevices(w http.ResponseWriter, r *http.Request) {
 			ORDER BY last_seen_at DESC,id
 		`, userID)
 		if err != nil {
+			log.Printf("push device list query failed: %v", err)
 			writeJSON(w, http.StatusServiceUnavailable, errorBody("PUSH_DEVICE_LIST_UNAVAILABLE", "Push devices could not be loaded", requestID))
 			return
 		}
@@ -83,6 +85,7 @@ func (s *service) pushDevices(w http.ResponseWriter, r *http.Request) {
 			var enabled bool
 			var lastSeen any
 			if err := rows.Scan(&id, &platform, &provider, &enabled, &lastSeen); err != nil {
+				log.Printf("push device list scan failed: %v", err)
 				writeJSON(w, http.StatusServiceUnavailable, errorBody("PUSH_DEVICE_LIST_UNAVAILABLE", "Push devices could not be loaded", requestID))
 				return
 			}
@@ -92,6 +95,7 @@ func (s *service) pushDevices(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 		if err := rows.Err(); err != nil {
+			log.Printf("push device list iteration failed: %v", err)
 			writeJSON(w, http.StatusServiceUnavailable, errorBody("PUSH_DEVICE_LIST_UNAVAILABLE", "Push devices could not be loaded", requestID))
 			return
 		}
