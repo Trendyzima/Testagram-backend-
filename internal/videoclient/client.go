@@ -71,7 +71,37 @@ func privateServiceHost(host string) bool {
 // Proxy forwards only fixed Backend-selected /v1/video paths. It forwards the
 // validated native user token so the private Data Centre service can recheck
 // the account/session against its own PostgreSQL connection.
+func validPosterCDNRedirect(raw, cdnBaseURL string) bool {
+	location, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || location.Scheme != "https" || location.Host == "" || location.User != nil || location.RawQuery != "" || location.Fragment != "" {
+		return false
+	}
+	base, err := url.Parse(strings.TrimRight(strings.TrimSpace(cdnBaseURL), "/"))
+	if err != nil || base.Scheme != "https" || base.Host == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" || (base.Path != "" && base.Path != "/") {
+		return false
+	}
+	if !strings.EqualFold(location.Host, base.Host) {
+		return false
+	}
+	parts := strings.Split(strings.TrimPrefix(location.Path, "/v1/"), "/")
+	if len(parts) != 3 || location.Path != "/v1/"+strings.Join(parts, "/") || parts[0] != "users" || len(parts[1]) < 8 || len(parts[1]) > 128 || len(parts[2]) != 32 {
+		return false
+	}
+	for _, c := range parts[2] {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') { return false }
+	}
+	return true
+}
+
 func (c *Client) Proxy(w http.ResponseWriter, r *http.Request, path, userToken string) error {
+	return c.proxy(w, r, path, userToken, "")
+}
+
+func (c *Client) ProxyPoster(w http.ResponseWriter, r *http.Request, path, cdnBaseURL string) error {
+	return c.proxy(w, r, path, "", cdnBaseURL)
+}
+
+func (c *Client) proxy(w http.ResponseWriter, r *http.Request, path, userToken, cdnBaseURL string) error {
 	if c == nil || c.baseURL == nil || c.http == nil {
 		return errors.New("Data Centre video API is not configured")
 	}
@@ -114,6 +144,15 @@ func (c *Client) Proxy(w http.ResponseWriter, r *http.Request, path, userToken s
 		return fmt.Errorf("Data Centre video request failed: %w", err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusTemporaryRedirect && strings.HasSuffix(path, "/poster") && cdnBaseURL != "" {
+		if !validPosterCDNRedirect(resp.Header.Get("Location"), cdnBaseURL) {
+			return errors.New("Data Centre poster redirect is not an approved CDN object URL")
+		}
+		w.Header().Set("Location", resp.Header.Get("Location"))
+		w.Header().Set("Cache-Control", "public, max-age=0, s-maxage=300")
+		w.WriteHeader(http.StatusTemporaryRedirect)
+		return nil
+	}
 	if resp.StatusCode == http.StatusTemporaryRedirect && strings.HasSuffix(path, "/manifest") {
 		id := strings.TrimSuffix(strings.TrimPrefix(path, "/v1/videos/"), "/manifest")
 		location, parseErr := url.Parse(resp.Header.Get("Location"))
