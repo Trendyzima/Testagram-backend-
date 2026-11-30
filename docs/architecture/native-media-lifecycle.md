@@ -17,7 +17,7 @@ The production media authority is the native API assembled by cmd/api/main.go, b
 1. PostgreSQL is authoritative for upload intents, owner, visibility, quota, asset status, provider placement and deletion jobs.
 2. Upload intents are single-use and claimed before the API reads/spools upload bytes.
 3. Backend computes the SHA-256 while streaming; client-reported digests are comparison-only.
-4. An asset is not ready until the selected provider confirms object size, content type and checksum.
+4. A virtual-storage asset is not ready until all three independent providers have fresh (under 24 hours) size and SHA-256 read-back evidence. A provider degradation or stale/missing placement demotes an already-ready asset to `replication_pending` before repair.
 5. Replication is a durable transactional outbox operation. A successful enqueue is not proof that replicas are verified.
 6. CDN delivery cannot authorize access. Private media requires Backend authorization; only verified replicas are eligible.
 7. Deletion is a durable, idempotent job. Quota and metadata are not released until provider deletion has been verified.
