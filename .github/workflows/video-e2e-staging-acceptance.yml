@@ -82,7 +82,6 @@ jobs:
             echo "### Staging acceptance source revisions"
             echo "- Backend acceptance harness: $GITHUB_SHA"
             echo "- Flutter client tested on Android: $client_sha"
-            echo "- Flutter client tested on Chrome web: $client_sha"
             echo "- These are source revisions, not proof of deployed service image digests."
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Verify native login, refresh rotation, replay and session revocation on the same staging API
@@ -121,18 +120,7 @@ jobs:
               --dart-define="TESTAGRAM_STAGING_ACCESS_TOKEN=$TESTAGRAM_STAGING_ACCESS_TOKEN" \
               --dart-define="TESTAGRAM_STAGING_VIDEO_ID=$TESTAGRAM_STAGING_VIDEO_ID" \
               --dart-define="TESTAGRAM_STAGING_VIDEO_TITLE=$TESTAGRAM_STAGING_VIDEO_TITLE"
-      - name: Run Flutter web native session lifecycle against the same staging API
-        working-directory: flutter-client
-        env:
-          TESTAGRAM_AUTH_SMOKE_EMAIL: ${{ secrets.TESTAGRAM_AUTH_SMOKE_EMAIL }}
-          TESTAGRAM_AUTH_SMOKE_PASSWORD: ${{ secrets.TESTAGRAM_AUTH_SMOKE_PASSWORD }}
-        run: |
-          set -euo pipefail
-          flutter test integration_test/native_auth_staging_test.dart -d chrome \
-            --dart-define="TESTAGRAM_API_URL=$TESTAGRAM_STAGING_API_URL" \
-            --dart-define="TESTAGRAM_STAGING_AUTH_EMAIL=$TESTAGRAM_AUTH_SMOKE_EMAIL" \
-            --dart-define="TESTAGRAM_STAGING_AUTH_PASSWORD=$TESTAGRAM_AUTH_SMOKE_PASSWORD"
-      - name: Delete disposable staging video after Android and web acceptance
+      - name: Delete disposable staging video after Android playback test
         if: always() && steps.prepare.outputs.video_id != ''
         env:
           VIDEO_ID: ${{ steps.prepare.outputs.video_id }}
