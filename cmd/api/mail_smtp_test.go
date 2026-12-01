@@ -9,9 +9,13 @@ import (
 	"testing"
 )
 
-func TestNativeMailConfigurationNeedsNoProviderCredentials(t *testing.T) {
+func TestNativeMailConfigurationNeedsNoExternalProviderCredentials(t *testing.T) {
 	t.Setenv("TESTAGRAM_MAIL_ENCRYPTION_KEY", strings.Repeat("61", 32))
-	if err := mailProviderConfigurationError(); err != nil {
+	// Stale retired credentials may exist in protected settings during cleanup;
+	// the native runtime must ignore them completely.
+	t.Setenv("MAILJET_API_KEY", "retired-unused-value")
+	t.Setenv("MAILJET_SECRET_KEY", "retired-unused-value")
+	if err := nativeMailConfigurationError(); err != nil {
 		t.Fatalf("native mail configuration unexpectedly requires a provider: %v", err)
 	}
 }
