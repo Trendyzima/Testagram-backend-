@@ -37,7 +37,7 @@ docker compose --env-file "$env_file" -f "$compose_file" exec -T postgres \
 docker compose --env-file "$env_file" -f "$compose_file" exec -T postgres \
   sh -ec 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f /docker-entrypoint-initdb.d/046_media_replication_publication_gate.sql'
 docker compose --env-file "$env_file" -f "$compose_file" exec -T postgres \
-  sh -ec 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f /docker-entrypoint-initdb.d/067_media_replica_readiness_recovery.sql'
+  sh -ec 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f /docker-entrypoint-initdb.d/073_media_replica_readiness_recovery.sql'
 docker compose --env-file "$env_file" -f "$compose_file" exec -T postgres \
   sh -ec 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SELECT to_regclass('\''testagram_media.media_replication_outbox'\'') IS NOT NULL AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='\''media_replication_enqueue_after_asset_write'\'' AND NOT tgisinternal) AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='\''media_replication_enqueue_pending_asset'\'' AND NOT tgisinternal) AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='\''media_replication_publication_guard'\'' AND NOT tgisinternal)"' \
   | grep -qx t
