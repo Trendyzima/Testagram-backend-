@@ -223,3 +223,36 @@ pre-migration backup instead.
 
 
 The Backend `FEDERATION_PUBLIC_BASE_URL` must exactly match the Federation service `PUBLIC_BASE_URL`. The Backend uses this origin for ActivityPub actor, activity and public object IDs; a mismatch causes signed activity enqueue authorization to fail closed.
+
+
+### InstaBox production machine and persistent Docker storage
+
+The production machine is the single Testagram-owned InstaBox machine named
+`testagramdb`. InstaBox provides an isolated Firecracker microVM per machine;
+this is dedicated VM isolation, not a promise of bare-metal CPU or a physical
+server. The deployment gate requires at least 4 vCPUs, 8 GiB RAM, a persistent
+`/data` disk, at least 20 GiB provisioned disk, and provider auto-suspend
+disabled. An 8 vCPU / 16 GiB VM and 100 GiB persistent disk are recommended for
+the full multi-service platform.
+
+Before Compose starts, the approved deployment runs
+`configure-instabox-docker-data-root.sh --confirm`. This performs a one-time
+Docker restart, copies the existing Docker root to `/data/docker`, switches
+`daemon.json`, and verifies that the original container IDs and named volumes
+remain present. The old Docker root and daemon configuration backup are retained
+for rollback; do not delete them until service health and PostgreSQL backup /
+restore acceptance pass. `scripts/instabox-host-preflight.py` then checks CPU,
+RAM, the separate persistent `/data` mount, free disk space and Docker's data
+root.
+
+InstaBox Free machines have a fixed 30-minute idle auto-pause and a maximum
+run duration. That is not an always-on production configuration. The production
+machine must be on a paid plan that allows `autoSuspendAfterSeconds=0`; the
+workflow refuses to deploy if provider metadata shows an idle-pause policy.
+
+The deployment health acceptance also runs
+`scripts/audit-postgres-runtime.py` against the live PostgreSQL 17 container.
+It records version, connection limits, memory/WAL settings, autovacuum,
+invalid indexes, deadlocks, long-running transactions/queries and replication
+slot pressure. This is read-only; it does not rewrite database settings or
+apply migrations.
