@@ -14,10 +14,10 @@ HISTORICAL_MIGRATIONS = {
 }
 LEGACY_CLEANUP = "scripts/start-instabox-deployment.sh"
 
-PROVIDER = re.compile(r"mail[\\s._-]*jet|api[.]mailjet[.]com", re.IGNORECASE)
+PROVIDER = re.compile(r"mail[\s._-]*jet|api[.]mailjet[.]com", re.IGNORECASE)
 RETIRED_CONFIG = re.compile(
-    r"\\b(?:MAILJET_API_KEY|MAILJET_SECRET_KEY|SMTP_HOST|SMTP_USERNAME|SMTP_PASSWORD|"
-    r"CLOUDFLARE_EMAIL_ACCOUNT_ID|CLOUDFLARE_EMAIL_API_TOKEN|AUTH_FROM_EMAIL|TESTAGRAM_MAIL_FROM)\\b"
+    r"\b(?:MAILJET_API_KEY|MAILJET_SECRET_KEY|SMTP_HOST|SMTP_USERNAME|SMTP_PASSWORD|"
+    r"CLOUDFLARE_EMAIL_ACCOUNT_ID|CLOUDFLARE_EMAIL_API_TOKEN|AUTH_FROM_EMAIL|TESTAGRAM_MAIL_FROM)\b"
 )
 
 
@@ -25,7 +25,7 @@ def tracked_files():
     result = subprocess.run(
         ["git", "ls-files", "-z"], cwd=ROOT, check=True, capture_output=True
     )
-    return [ROOT / item.decode() for item in result.stdout.split(b"\\0") if item]
+    return [ROOT / item.decode() for item in result.stdout.split(b"\0") if item]
 
 
 def main():
@@ -47,13 +47,13 @@ def main():
         if relative == LEGACY_CLEANUP:
             # This exact one-way cleanup removes retired values from an
             # existing VPS env file; it never configures a mail transport.
-            content = "\\n".join(
+            content = "\n".join(
                 line for line in content.splitlines()
-                if (
+                if not (
                     "sed -i '/^MAILJET_/d; /^AUTH_FROM_EMAIL=/d; /^TESTAGRAM_MAIL_FROM=/d'" in line
                     or 'write_env_value CLOUDFLARE_EMAIL_ACCOUNT_ID ""' in line
                     or 'write_env_value CLOUDFLARE_EMAIL_API_TOKEN ""' in line
-                ) is False
+                )
             )
         if PROVIDER.search(content) or RETIRED_CONFIG.search(content):
             violations.append(relative)
