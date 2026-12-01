@@ -2,8 +2,8 @@
 set -Eeuo pipefail
 
 # Bootstrap only the forward A record required before a provider can assign
-# custom reverse DNS. The IP must be explicitly confirmed static/dedicated by
-# InstaBox/AWS and supplied as a protected GitHub Actions variable.
+# custom reverse DNS. The IP must be provider-confirmed static and dedicated,
+# confirmed by InstaBox/AWS and supplied as a protected GitHub Actions variable.
 : "${CLOUDFLARE_API_TOKEN:?CLOUDFLARE_API_TOKEN is required}"
 : "${TESTAGRAM_MAIL_STATIC_EGRESS_IPV4:?Set the provider-confirmed TESTAGRAM_MAIL_STATIC_EGRESS_IPV4 Actions variable first}"
 
