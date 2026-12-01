@@ -504,7 +504,7 @@ print(okm.hex())
 PY
 )"
 # Purge obsolete external mail-provider credentials from older VPS .env files.
-sed -i '/^MAILJET_/d; /^AUTH_FROM_EMAIL=/d' "$BASE_ENV"
+sed -i '/^MAILJET_/d; /^AUTH_FROM_EMAIL=/d; /^TESTAGRAM_MAIL_FROM=/d' "$BASE_ENV"
 # Identity-application evidence is owned by the private Data Centre media service.
 # Backend-local object storage is not an evidence fallback. This restriction
 # applies only to evidence-based identity applications; it does not gate the
