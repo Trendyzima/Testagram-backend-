@@ -43,6 +43,17 @@ required_columns(table_name, column_name) AS (
     ('testagram_media.storage_replicas','provider'),
     ('testagram_media.storage_replicas','state')
 ),
+required_types(table_name,column_name,formatted_type) AS (
+  VALUES
+    ('testagram_media.assets','object_key','text'),
+    ('testagram_media.assets','owner_id','text'),
+    ('testagram_media.assets','visibility','text'),
+    ('testagram_media.assets','content_type','text'),
+    ('testagram_media.assets','status','text'),
+    ('testagram_media.storage_replicas','object_key','text'),
+    ('testagram_media.storage_replicas','provider','text'),
+    ('testagram_media.storage_replicas','state','text')
+),
 gaps AS (
   SELECT 'missing relation: ' || name AS gap
   FROM required_relations
@@ -57,6 +68,18 @@ gaps AS (
         AND attname=column_name
         AND attnum>0
         AND NOT attisdropped
+    )
+  UNION ALL
+  SELECT 'wrong column type: ' || table_name || '.' || column_name || ' expected ' || formatted_type
+  FROM required_types
+  WHERE to_regclass(table_name) IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1 FROM pg_attribute
+      WHERE attrelid=to_regclass(table_name)
+        AND attname=column_name
+        AND attnum>0
+        AND NOT attisdropped
+        AND format_type(atttypid,atttypmod)=formatted_type
     )
   UNION ALL
   SELECT 'missing schema USAGE privilege: ' || current_user

@@ -98,6 +98,7 @@ services:
       - ../../migrations/20261130_media_replica_readiness_recovery.sql:/docker-entrypoint-initdb.d/073_media_replica_readiness_recovery.sql:ro
       - ../../migrations/20261108_wallet_audio_spaces.sql:/docker-entrypoint-initdb.d/074_wallet_audio_spaces.sql:ro
       - ../../migrations/20261108_wallet_mpesa_topups.sql:/docker-entrypoint-initdb.d/075_wallet_mpesa_topups.sql:ro
+      - ../../migrations/20261201_social_safety_lifecycle.sql:/docker-entrypoint-initdb.d/076_social_safety_lifecycle.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-testagram} -d ${POSTGRES_DB:-testagram}"]
       interval: 5s

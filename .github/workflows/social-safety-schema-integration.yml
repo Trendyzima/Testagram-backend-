@@ -1,0 +1,44 @@
+name: Social trust and safety PostgreSQL migration integration
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "migrations/20261201_social_safety_lifecycle.sql"
+      - "scripts/test-social-safety-lifecycle-migration.sh"
+      - ".github/workflows/social-safety-schema-integration.yml"
+  push:
+    branches: [main]
+    paths:
+      - "migrations/20261201_social_safety_lifecycle.sql"
+      - "scripts/test-social-safety-lifecycle-migration.sh"
+      - ".github/workflows/social-safety-schema-integration.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  migration:
+    name: Apply, replay and verify trust/safety schema on PostgreSQL 17
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Apply and verify trust/safety migration
+        env:
+          DATABASE_URL: postgres://postgres:ci-only-password@localhost:5432/postgres?sslmode=disable
+        run: bash scripts/test-social-safety-lifecycle-migration.sh

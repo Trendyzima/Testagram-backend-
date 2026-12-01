@@ -94,14 +94,21 @@ bash ./apply-social-platform-product-migration.sh
 ```
 
 The operator script applies migration 062 (Knowledge Engine), migration 063
-(social platform) and migration 064 (curated topic catalog) in order. It waits
-for PostgreSQL, creates a custom-format database backup, verifies the archive
-and SHA-256 checksum, and requires the exact
+(social platform), migration 064 (curated topic catalog) and migration 076
+(trust/safety lifecycle) in order. Migration 076 requires the native staff
+principal and permission tables to exist; the script checks that prerequisite
+and stops before applying anything if it is missing. It adds bounded report
+evidence references, severity and reviewer assignment, one-pending-appeal
+uniqueness, and append-only safety audit events. Client roles receive no direct
+read access to reports or audit events.
+
+The script waits for PostgreSQL, creates a custom-format database backup,
+verifies the archive and SHA-256 checksum, and requires the exact
 `APPLY-TESTAGRAM-SOCIAL-PLATFORM-FOUNDATION` confirmation before applying
-the migrations. It is idempotent when the expected schemas and all 20 curated
-starter topics already exist. Retain the backup until the deployed API and
-Flutter acceptance tests pass. Do not manually create the tables or bypass
-the backup/confirmation guard.
+the migrations. It is idempotent when the expected schemas, trust/safety
+lifecycle and all 20 curated starter topics already exist. Retain the backup
+until the deployed API and Flutter acceptance tests pass. Do not manually
+create the tables or bypass the backup/confirmation guard.
 
 ## Testagram Wallet and M-Pesa
 

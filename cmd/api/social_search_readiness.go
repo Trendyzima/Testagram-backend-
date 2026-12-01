@@ -59,6 +59,45 @@ required_columns(table_name, column_name) AS (
 		('testagram_media.storage_replicas','object_key'),
 		('testagram_media.storage_replicas','provider'),
 		('testagram_media.storage_replicas','state')
+),
+required_types(table_name,column_name,formatted_type) AS (
+	VALUES
+		('testagram_local.accounts','user_id','uuid'),
+		('testagram_local.accounts','username','text'),
+		('testagram_local.accounts','display_name','text'),
+		('testagram_local.accounts','avatar_key','text'),
+		('testagram_local.accounts','protected_account','boolean'),
+		('testagram_local.accounts','account_status','text'),
+		('testagram_local.accounts','discoverable_by_username','boolean'),
+		('testagram_local.posts','id','uuid'),
+		('testagram_local.posts','author_id','uuid'),
+		('testagram_local.posts','text','text'),
+		('testagram_local.posts','visibility','text'),
+		('testagram_local.posts','media_ids','jsonb'),
+		('testagram_local.posts','language','text'),
+		('testagram_local.posts','created_at','timestamp with time zone'),
+		('testagram_local.posts','deleted_at','timestamp with time zone'),
+		('testagram_local.posts','likes_count','bigint'),
+		('testagram_local.posts','replies_count','bigint'),
+		('testagram_local.posts','reposts_count','bigint'),
+		('testagram_local.follows','follower_id','uuid'),
+		('testagram_local.follows','following_id','uuid'),
+		('testagram_local.follows','status','text'),
+		('testagram_local.blocks','blocker_id','uuid'),
+		('testagram_local.blocks','blocked_id','uuid'),
+		('testagram_local.mutes','muter_id','uuid'),
+		('testagram_local.mutes','muted_id','uuid'),
+		('testagram_media.assets','object_key','text'),
+		('testagram_media.assets','owner_id','text'),
+		('testagram_media.assets','visibility','text'),
+		('testagram_media.assets','content_type','text'),
+		('testagram_media.assets','storage_namespace','text'),
+		('testagram_media.assets','storage_provider','text'),
+		('testagram_media.assets','status','text'),
+		('testagram_media.assets','checksum_sha256','text'),
+		('testagram_media.storage_replicas','object_key','text'),
+		('testagram_media.storage_replicas','provider','text'),
+		('testagram_media.storage_replicas','state','text')
 )
 SELECT
 	NOT EXISTS (
@@ -75,6 +114,19 @@ SELECT
 			  AND a.attname = c.column_name
 			  AND a.attnum > 0
 			  AND NOT a.attisdropped
+		)
+	)
+	AND NOT EXISTS (
+		SELECT 1
+		FROM required_types t
+		WHERE NOT EXISTS (
+			SELECT 1
+			FROM pg_attribute a
+			WHERE a.attrelid=to_regclass(t.table_name)
+			  AND a.attname=t.column_name
+			  AND a.attnum>0
+			  AND NOT a.attisdropped
+			  AND format_type(a.atttypid,a.atttypmod)=t.formatted_type
 		)
 	)
 	AND COALESCE(

@@ -6,6 +6,7 @@ on:
     paths:
       - "cmd/api/main.go"
       - "cmd/api/search_api.go"
+      - "cmd/api/search_advanced.go"
       - "cmd/api/feed_home.go"
       - "cmd/api/social_search_readiness.go"
       - "cmd/api/social_search_readiness_integration_test.go"
@@ -14,6 +15,7 @@ on:
     branches: [main]
     paths:
       - "cmd/api/main.go"
+      - "cmd/api/search_advanced.go"
       - "cmd/api/social_search_readiness.go"
       - "cmd/api/social_search_readiness_integration_test.go"
       - ".github/workflows/social-search-readiness-integration.yml"

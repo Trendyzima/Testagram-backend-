@@ -10,6 +10,17 @@ import (
 	"time"
 )
 
+const advancedSearchVideoOnlyPredicate = `NOT $9::boolean OR EXISTS (
+				SELECT 1
+				FROM jsonb_array_elements_text(COALESCE(p.media_ids,'[]'::jsonb)) AS media_key(object_key)
+				JOIN testagram_media.assets ma
+				  ON ma.object_key=media_key.object_key
+				 AND ma.owner_id=p.author_id::text
+				 AND ma.status='ready'
+				 AND ma.visibility='public'
+				 AND ma.content_type LIKE 'video/%'
+			)`
+
 type advancedSearchFilters struct {
 	From      string
 	Since     *time.Time
@@ -199,21 +210,13 @@ func (s *service) advancedSearchAPI(w http.ResponseWriter, r *http.Request) {
 			  AND ($6::timestamptz IS NULL OR p.created_at >= $6)
 			  AND ($7::timestamptz IS NULL OR p.created_at < $7)
 			  AND ($8::text IS NULL OR lower(p.language)=lower($8))
-			  AND (NOT $9::boolean OR EXISTS (
-				SELECT 1
-				FROM jsonb_array_elements_text(COALESCE(p.media_ids,'[]'::jsonb)) AS media_key(object_key)
-				JOIN testagram_media.assets ma
-				  ON ma.object_key=media_key.object_key
-				 AND ma.owner_id=p.author_id
-				 AND ma.status='ready'
-				 AND ma.visibility='public'
-				 AND ma.content_type LIKE 'video/%'
-			  ))
+			  AND (` + advancedSearchVideoOnlyPredicate + `)
 			ORDER BY ` + orderBy + ` LIMIT $3`
 		rows, err := s.db.Query(ctx, postsSQL, viewer, searchText, limit, filters.MediaOnly,
 			nullableAdvancedSearchString(filters.From), filters.Since, filters.Until,
 			nullableAdvancedSearchString(filters.Language), filters.VideoOnly)
 		if err != nil {
+			logPostSearchFailure("advanced_query", requestID, err)
 			writeJSON(w, http.StatusServiceUnavailable, errorBody("POST_SEARCH_FAILED", "Posts could not be searched", requestID))
 			return
 		}

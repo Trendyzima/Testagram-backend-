@@ -27,7 +27,8 @@ For the retired external-provider runtime files and their Testagram-native repla
 
 ## Important API surfaces
 
-- `/api/social/*`: posts, profiles, followers/following, replies, reactions, reposts, bookmarks, polls and interaction lists.
+- `/api/social/*`: posts, profiles, followers/following, replies, reactions, reposts, bookmarks, polls, interaction lists, privacy-preserving reports and appeal status/submission.
+- `/api/admin/moderation/*`: staff-only report queue and triage; requires a native staff principal, active `moderation.manage` permission and fresh WebAuthn-backed MFA.
 - `/api/media/*`: upload intents, completion, attachment to native posts, private downloads and durable deletion.
 - `/api/search`: privacy-filtered product search.
 - `/api/capability`: bounded, allow-listed capability dispatch. Unimplemented capabilities fail closed; there is no Supabase RPC fallback.

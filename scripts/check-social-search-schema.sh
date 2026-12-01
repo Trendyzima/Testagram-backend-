@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Read-only schema/privilege preflight for the native Testagram post-search path.
-# Keep required_relations/required_columns aligned with cmd/api/search_api.go;
+# Keep required_relations/required_columns and SQL types aligned with cmd/api/search_advanced.go;
 # do not gate this endpoint on unrelated social interaction tables.
 # This script never starts containers or changes PostgreSQL state.
 set -Eeuo pipefail
@@ -61,6 +61,16 @@ required_columns(table_name, column_name) AS (
     ('testagram_local.mutes','muter_id'),
     ('testagram_local.mutes','muted_id')
 ),
+required_types(table_name,column_name,formatted_type) AS (
+  VALUES
+    ('testagram_local.accounts','user_id','uuid'),
+    ('testagram_local.accounts','username','text'),
+    ('testagram_local.posts','id','uuid'),
+    ('testagram_local.posts','author_id','uuid'),
+    ('testagram_local.posts','text','text'),
+    ('testagram_local.posts','media_ids','jsonb'),
+    ('testagram_local.posts','created_at','timestamp with time zone')
+),
 gaps AS (
   SELECT 'missing relation: ' || name AS gap
   FROM required_relations
@@ -75,6 +85,18 @@ gaps AS (
         AND attname=column_name
         AND attnum>0
         AND NOT attisdropped
+    )
+  UNION ALL
+  SELECT 'wrong column type: ' || table_name || '.' || column_name || ' expected ' || formatted_type
+  FROM required_types
+  WHERE to_regclass(table_name) IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1 FROM pg_attribute
+      WHERE attrelid=to_regclass(table_name)
+        AND attname=column_name
+        AND attnum>0
+        AND NOT attisdropped
+        AND format_type(atttypid,atttypmod)=formatted_type
     )
   UNION ALL
   SELECT 'missing schema USAGE privilege: ' || current_user
