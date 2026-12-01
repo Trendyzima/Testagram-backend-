@@ -69,6 +69,7 @@ jobs:
           bash -n deploy/self-hosted/apply-rich-profile-migration.sh
           bash -n scripts/reconcile-native-mail-dns.sh
           bash -n scripts/verify-instabox-native-mail-egress.sh
+          bash -n scripts/bootstrap-instabox-mail-host-a.sh
           bash -n scripts/reconcile-instabox-native-mail-dns.sh
           bash -n scripts/deploy-cloudflare-bounce-worker.sh
           python3 tests/test_r2_managed_domain_request.py -v
@@ -371,18 +372,18 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   deploy:
-    needs: [validate, diagnose-native-mail-egress]
-    # Every production deployment requires an explicit manual confirmation.
-    # A read-only native-mail egress diagnostic is mandatory for every
-    # production deployment, regardless of the optional diagnostic toggle.
-    # Pushes/merges to main run validation only and never deploy automatically.
+    # The diagnostic is independent evidence, not a prerequisite for deploying
+    # core services. The remote deployment performs its own live SMTP preflight
+    # and keeps native mail fail-closed when egress/DNS/bounce acceptance fails.
+    # This prevents a failed mail probe from blocking unrelated backend repairs.
+    needs: [validate]
+    # Production still requires an explicit manual confirmation. Pushes/merges
+    # to main run validation only and never deploy automatically.
     if: >-
-      always() &&
       github.ref == 'refs/heads/main' &&
       github.event_name == 'workflow_dispatch' &&
       inputs.confirm_production_deploy == true &&
-      needs.validate.result == 'success' &&
-      needs['diagnose-native-mail-egress'].result == 'success'
+      needs.validate.result == 'success'
     name: Deploy backend and private services
     runs-on: ubuntu-latest
     environment: production
@@ -391,6 +392,7 @@ jobs:
       INSTABOX_API_KEY: ${{ secrets.INSTABOX_API_KEY }}
       INSTABOX_MACHINE_NAME: ${{ vars.INSTABOX_MACHINE_NAME || 'testagramdb' }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      TESTAGRAM_MAIL_STATIC_EGRESS_IPV4: ${{ vars.TESTAGRAM_MAIL_STATIC_EGRESS_IPV4 || '' }}
       CLOUDFLARE_WORKERS_DEPLOY_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_DEPLOY_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       TESTAGRAM_AUTH_JWT_SECRET: ${{ secrets.TESTAGRAM_AUTH_JWT_SECRET }}
@@ -706,6 +708,21 @@ jobs:
             '
           echo "media_bucket=$R2_MEDIA_BUCKET" >> "$GITHUB_OUTPUT"
           echo "metadata_bucket=$R2_METADATA_BUCKET" >> "$GITHUB_OUTPUT"
+
+      - name: Bootstrap mail forward DNS before provider PTR configuration
+        if: ${{ vars.TESTAGRAM_MAIL_STATIC_EGRESS_IPV4 != '' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          TESTAGRAM_MAIL_STATIC_EGRESS_IPV4: ${{ vars.TESTAGRAM_MAIL_STATIC_EGRESS_IPV4 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n scripts/bootstrap-instabox-mail-host-a.sh
+          if bash scripts/bootstrap-instabox-mail-host-a.sh; then
+            echo "Mail forward-DNS bootstrap accepted."
+          else
+            echo "::warning::Mail A-record bootstrap did not complete; core deployment continues, but native mail remains disabled until DNS/PTR acceptance succeeds."
+          fi
 
       - name: Start deployment on the machine
         id: remote

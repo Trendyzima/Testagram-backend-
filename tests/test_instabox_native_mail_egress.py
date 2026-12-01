@@ -36,7 +36,7 @@ class InstaBoxNativeMailEgressTests(unittest.TestCase):
         self.assertIn("TESTAGRAM_MAIL_EGRESS_IPV4", deploy)
         self.assertNotIn("TESTAGRAM_NATIVE_MAIL_EXPECTED_EGRESS_IPV4", workflow)
 
-    def test_production_deploy_fails_closed_when_native_mail_diagnostic_fails(self):
+    def test_core_deploy_continues_when_mail_preflight_fails_but_outbox_stays_paused(self):
         deploy = (ROOT / "scripts/start-instabox-deployment.sh").read_text()
         workflow = (ROOT / ".github/workflows/instabox-deploy.yml").read_text()
         self.assertIn("MAIL_EGRESS_READY=false", deploy)
@@ -46,8 +46,10 @@ class InstaBoxNativeMailEgressTests(unittest.TestCase):
         self.assertIn('write_env_value TESTAGRAM_MAIL_DELIVERY_ENABLED false', deploy)
         self.assertIn("Core services deployed; native mail outbox remains paused", deploy)
         deploy_header = workflow.split("  deploy:", 1)[1].split("    name:", 1)[0]
-        self.assertIn("needs['diagnose-native-mail-egress'].result == 'success'", deploy_header)
-        self.assertNotIn("needs['diagnose-native-mail-egress'].result == 'failure'", deploy_header)
+        self.assertIn("needs: [validate]", deploy_header)
+        self.assertIn("inputs.confirm_production_deploy == true", deploy_header)
+        self.assertNotIn("needs['diagnose-native-mail-egress'].result", deploy_header)
+        self.assertIn("remote deployment performs its own live SMTP preflight", deploy_header)
 
     def test_exec_diagnostic_uses_cmd_field_after_provider_cmd_required_error(self):
         workflow = (ROOT / ".github/workflows/instabox-deploy.yml").read_text()
