@@ -25,8 +25,8 @@ class MediaReplicaReadinessRecoveryTests(unittest.TestCase):
         self.assertIn("r.checksum_sha256 IS DISTINCT FROM lower(a.checksum_sha256)", reconcile)
 
     def test_existing_volume_migration_is_mounted_and_applied(self):
-        self.assertIn("20261130_media_replica_readiness_recovery.sql:/docker-entrypoint-initdb.d/067_media_replica_readiness_recovery.sql", COMPOSE)
-        self.assertIn("/docker-entrypoint-initdb.d/067_media_replica_readiness_recovery.sql", APPLY)
+        self.assertIn("20261130_media_replica_readiness_recovery.sql:/docker-entrypoint-initdb.d/073_media_replica_readiness_recovery.sql", COMPOSE)
+        self.assertIn("/docker-entrypoint-initdb.d/073_media_replica_readiness_recovery.sql", APPLY)
         self.assertIn("media_replica_degradation_demotes_asset", APPLY)
 
     def test_runbook_describes_fail_closed_readiness(self):

@@ -12,14 +12,14 @@ class CoreDeploymentMediaGateTests(unittest.TestCase):
     def test_media_defaults_off_and_mismatched_flags_still_fail_closed(self):
         self.assertIn("normalize_boolean FRESH_MEDIA_ENABLED false", SCRIPT)
         self.assertIn("normalize_boolean DATA_CENTRE_MEDIA_ENABLED false", SCRIPT)
-        self.assertIn('if [[ "${FRESH_MEDIA_ENABLED:-false}" != "${DATA_CENTRE_MEDIA_ENABLED:-false}" ]]', SCRIPT)
+        self.assertIn('if [[ "$FRESH_MEDIA_ENABLED" == "true" && "$DATA_CENTRE_MEDIA_ENABLED" != "true" ]]', SCRIPT)
 
     def test_media_off_does_not_abort_core_deployment(self):
-        self.assertIn("Core service deployment may continue.", SCRIPT)
-        self.assertNotIn("Identity registration requires the private Data Centre media profile", SCRIPT)
+        self.assertIn("Private identity-evidence applications remain unavailable; native self-service email-verified signup remains enabled.", SCRIPT)
+        self.assertIn("native self-service email-verified signup remains enabled", SCRIPT)
 
     def test_registration_remains_closed_without_private_media(self):
-        self.assertIn("identity registration remains fail-closed", SCRIPT)
+        self.assertIn("Identity review cannot be enabled without the private Data Centre evidence-storage profile.", SCRIPT)
         self.assertIn('DC_MEDIA_PROFILE_ENABLED="${DATA_CENTRE_MEDIA_ENABLED:-false}"', SCRIPT)
 
     def test_provider_provisioning_is_conditional_on_both_explicit_gates(self):
