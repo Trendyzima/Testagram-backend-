@@ -8,6 +8,9 @@ SCRIPT = ROOT / "deploy" / "self-hosted" / "apply-social-platform-product-migrat
 MIGRATION = ROOT / "migrations" / "20261120_social_platform_product_foundation.sql"
 README = ROOT / "deploy" / "self-hosted" / "README.md"
 TOPIC_CATALOG = ROOT / "migrations" / "064_knowledge_topic_seed_catalog.sql"
+SAFETY_MIGRATION = ROOT / "migrations" / "20261201_social_safety_lifecycle.sql"
+SAFETY_CI = ROOT / ".github" / "workflows" / "social-safety-schema-integration.yml"
+SAFETY_TEST = ROOT / "scripts" / "test-social-safety-lifecycle-migration.sh"
 
 
 class TestSocialPlatformMigrationSafety(unittest.TestCase):
@@ -21,6 +24,11 @@ class TestSocialPlatformMigrationSafety(unittest.TestCase):
         self.assertIn(
             "../../migrations/064_knowledge_topic_seed_catalog.sql:"
             "/docker-entrypoint-initdb.d/064_knowledge_topic_seed_catalog.sql:ro",
+            compose,
+        )
+        self.assertIn(
+            "../../migrations/20261201_social_safety_lifecycle.sql:"
+            "/docker-entrypoint-initdb.d/076_social_safety_lifecycle.sql:ro",
             compose,
         )
 
@@ -40,6 +48,10 @@ class TestSocialPlatformMigrationSafety(unittest.TestCase):
         self.assertIn("063_testagram_social_platform_product_foundation.sql", script)
         self.assertIn("064_knowledge_topic_seed_catalog.sql", script)
         self.assertIn("catalog_ready", script)
+        self.assertIn("safety_ready", script)
+        self.assertIn("safety_prerequisites_ready", script)
+        self.assertIn("testagram_auth.native_staff_permission_overrides", script)
+        self.assertIn("076_social_safety_lifecycle.sql", script)
         self.assertIn("testagram_local.questions", script)
         self.assertIn("no migration applied", script)
         self.assertIn("social_moderation_appeals", script)
@@ -60,6 +72,25 @@ class TestSocialPlatformMigrationSafety(unittest.TestCase):
             self.assertIn(f"CREATE TABLE IF NOT EXISTS testagram_local.{table}", migration)
         self.assertNotRegex(migration, r"(?im)^\s*DROP\s+(TABLE|SCHEMA|DATABASE)")
 
+    def test_trust_safety_migration_is_additive_and_append_only(self):
+        migration = SAFETY_MIGRATION.read_text(encoding="utf-8")
+        self.assertIn("ALTER TABLE testagram_local.social_reports", migration)
+        self.assertIn("evidence_refs JSONB", migration)
+        self.assertIn("social_safety_events", migration)
+        self.assertIn("social_appeals_one_pending_idx", migration)
+        self.assertIn("GRANT SELECT,INSERT ON testagram_local.social_safety_events", migration)
+        self.assertNotRegex(migration, r"(?im)^\s*GRANT\s+.*\b(UPDATE|DELETE)\b.*social_safety_events")
+        self.assertNotRegex(migration, r"(?im)^\s*DROP\s+(TABLE|SCHEMA|DATABASE)")
+
+    def test_trust_safety_migration_has_real_postgres_apply_and_replay_ci(self):
+        workflow = SAFETY_CI.read_text(encoding="utf-8")
+        script = SAFETY_TEST.read_text(encoding="utf-8")
+        self.assertIn("postgres:17-alpine", workflow)
+        self.assertIn("test-social-safety-lifecycle-migration.sh", workflow)
+        self.assertIn("ON_ERROR_STOP=1", script)
+        self.assertIn("pending appeal uniqueness", script)
+        self.assertIn("append-only", script)
+
     def test_topic_catalog_is_seeded_additively_and_replay_safely(self):
         migration = TOPIC_CATALOG.read_text(encoding="utf-8")
         expected = (
@@ -78,6 +109,8 @@ class TestSocialPlatformMigrationSafety(unittest.TestCase):
         self.assertIn("bash ./apply-social-platform-product-migration.sh", readme)
         self.assertIn("migration 062 (Knowledge Engine)", readme)
         self.assertIn("migration 064 (curated topic catalog)", readme)
+        self.assertIn("migration 076", readme)
+        self.assertIn("native staff", readme)
         self.assertIn("APPLY-TESTAGRAM-SOCIAL-PLATFORM-FOUNDATION", readme)
 
     def test_list_member_add_enforces_privacy_capacity_and_serialized_writes(self):

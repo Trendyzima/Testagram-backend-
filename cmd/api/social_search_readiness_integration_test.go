@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -36,6 +37,32 @@ func TestSocialSearchSchemaReadinessPostgresIntegration(t *testing.T) {
 	}
 	if !ready {
 		t.Fatal("complete social-search and media schema with SELECT privileges must report ready")
+	}
+
+	// Execute the exact production video-only predicate against the PostgreSQL
+	// fixture. The media owner is TEXT while the post author is UUID.
+	predicate := strings.ReplaceAll(advancedSearchVideoOnlyPredicate, "$9", "$1")
+	predicateSQL := "SELECT " + predicate + " FROM (SELECT gen_random_uuid() AS author_id, '[]'::jsonb AS media_ids) p"
+	var predicateResult bool
+	if err := tx.QueryRow(ctx, predicateSQL, false).Scan(&predicateResult); err != nil {
+		t.Fatalf("execute production video-only search predicate: %v", err)
+	}
+	if !predicateResult {
+		t.Fatal("video-only predicate must be true when video_only is disabled")
+	}
+
+	if _, err := tx.Exec(ctx, `ALTER TABLE testagram_media.assets ALTER COLUMN owner_id TYPE uuid USING NULL::uuid`); err != nil {
+		t.Fatalf("temporarily change media owner_id to UUID: %v", err)
+	}
+	ready, err = socialSearchSchemaReady(ctx, tx)
+	if err != nil {
+		t.Fatalf("check readiness with a mismatched media owner ID type: %v", err)
+	}
+	if ready {
+		t.Fatal("readiness must fail when media owner_id violates the TEXT contract")
+	}
+	if _, err := tx.Exec(ctx, `ALTER TABLE testagram_media.assets ALTER COLUMN owner_id TYPE text USING owner_id::text`); err != nil {
+		t.Fatalf("restore media owner_id TEXT type: %v", err)
 	}
 
 	if _, err := tx.Exec(ctx, `ALTER TABLE testagram_media.assets RENAME COLUMN checksum_sha256 TO checksum_readiness_probe`); err != nil {
