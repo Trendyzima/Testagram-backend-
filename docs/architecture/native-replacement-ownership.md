@@ -67,6 +67,7 @@ The following names are historical/forbidden configuration identifiers. They mus
 | `SMTP_USERNAME` | Authenticated relay account | No SMTP AUTH; do not introduce relay credentials |
 | `SMTP_PASSWORD` | Authenticated relay password | No SMTP AUTH; do not introduce relay credentials |
 | `AUTH_FROM_EMAIL` | Legacy sender-address override | Use the code-owned sender identity `no-reply@testagram.site`; changes require an explicit reviewed architecture decision and coordinated DNS/DKIM/DMARC update |
+| `TESTAGRAM_MAIL_FROM` | Unused GitHub/VPS sender override secret; current Backend does not read it | Use the code-owned sender identity `no-reply@testagram.site`; remove stale protected settings and legacy `.env` entries |
 
 The retired names may appear in this architecture document and in negative CI assertions solely to explain and enforce the prohibition. They must not appear as active settings, sample values, workflow expressions, secrets, variables, or runtime fallbacks.
 
