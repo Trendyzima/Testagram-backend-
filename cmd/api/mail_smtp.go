@@ -23,7 +23,7 @@ const nativeMailFrom = "no-reply@testagram.site"
 const nativeBounceDomain = "bounces.testagram.site"
 
 // Kept for existing readiness callers. Native delivery has no provider credentials.
-func mailProviderConfigurationError() error {
+func nativeMailConfigurationError() error {
 	_, err := mailCipher()
 	return err
 }
