@@ -39,8 +39,8 @@ class NativeMailProviderPolicyTest(unittest.TestCase):
             content = path.read_text(encoding="utf-8")
             for name in retired:
                 if name == "TESTAGRAM_MAIL_FROM" and path == SCRIPT:
-                continue  # permitted only in the one-way legacy .env cleanup below
-            self.assertNotIn(name, content, f"{name} reintroduced in {path.relative_to(ROOT)}")
+                    continue  # permitted only in the one-way legacy .env cleanup below
+                self.assertNotIn(name, content, f"{name} reintroduced in {path.relative_to(ROOT)}")
 
         # The deploy script may mention the retired sender override only in
         # its one-way cleanup command, which removes it from an old VPS .env.
