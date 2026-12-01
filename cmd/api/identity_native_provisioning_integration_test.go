@@ -530,7 +530,7 @@ func TestNativeApprovedIdentityProvisioningAndEmailVerification(t *testing.T) {
 	if !svc.authRespond(authResp, authReq, "signup") {
 		t.Fatal("ordinary native signup route was not handled")
 	}
-	if authResp.Code != http.StatusAccepted || !strings.Contains(authResp.Body.String(), "Check your email") {
+	if authResp.Code != http.StatusAccepted || !strings.Contains(authResp.Body.String(), "verification message was queued") || !strings.Contains(authResp.Body.String(), "Delivery to your inbox is not yet confirmed") {
 		t.Fatalf("ordinary public signup must proceed to email verification without identity review: status=%d body=%s", authResp.Code, authResp.Body.String())
 	}
 	var basicUserID string

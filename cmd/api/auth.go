@@ -415,7 +415,7 @@ func (s *service) authRespond(w http.ResponseWriter, r *http.Request, action str
 				writeJSON(w, http.StatusConflict, errorBody("USERNAME_TAKEN", "That username is already in use. Choose another username.", requestID(r)))
 				return true
 			}
-			writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "message": "If the address is eligible, a verification email will be sent."})
+			writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "message": "If this address is eligible, Testagram has accepted the signup request. If you already have an account awaiting verification, use Resend verification to request a fresh message."})
 			return true
 		}
 		if txErr != nil {
@@ -468,7 +468,7 @@ func (s *service) authRespond(w http.ResponseWriter, r *http.Request, action str
 			writeJSON(w, http.StatusServiceUnavailable, errorBody("SIGNUP_UNAVAILABLE", "Account could not be created", requestID(r)))
 			return true
 		}
-		writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "message": "Check your email to verify your Testagram account."})
+		writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "message": "Your signup request was accepted and the verification message was queued. Delivery to your inbox is not yet confirmed. If it does not arrive, use Resend verification."})
 		return true
 	case "resend-verification":
 		if !authMailDeliveryReady() {
@@ -531,7 +531,7 @@ func (s *service) authRespond(w http.ResponseWriter, r *http.Request, action str
 			writeJSON(w, http.StatusServiceUnavailable, errorBody("EMAIL_UNAVAILABLE", "Verification email service is temporarily unavailable. Please try again later.", requestID(r)))
 			return true
 		}
-		writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "message": "If the address has an unverified Testagram account, a verification email will be sent."})
+		writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "message": "If the address has an unverified Testagram account and a resend is available, Testagram will queue a verification message. Inbox delivery is not yet confirmed."})
 		return true
 	case "verify-email":
 		token := strings.TrimSpace(in.Token)

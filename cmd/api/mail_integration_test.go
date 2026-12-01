@@ -223,7 +223,7 @@ func TestNativeSignupCreatesUnverifiedIdentityAndQueuesVerificationEmail(t *test
 		if !svc.authRespond(rec, req, "signup") {
 			t.Fatalf("%s: public signup route was not handled", test.name)
 		}
-		if rec.Code != http.StatusAccepted || !strings.Contains(rec.Body.String(), "Check your email") {
+		if rec.Code != http.StatusAccepted || !strings.Contains(rec.Body.String(), "verification message was queued") || !strings.Contains(rec.Body.String(), "Delivery to your inbox is not yet confirmed") {
 			t.Fatalf("%s: signup was blocked by optional declarations: status=%d body=%s", test.name, rec.Code, rec.Body.String())
 		}
 		var identities, consents int
@@ -277,7 +277,7 @@ func TestNativeSignupCreatesUnverifiedIdentityAndQueuesVerificationEmail(t *test
 		if !svc.authRespond(rec, req, "signup") {
 			t.Fatal("public signup route was not handled")
 		}
-		if rec.Code != http.StatusAccepted || !strings.Contains(rec.Body.String(), "Check your email") {
+		if rec.Code != http.StatusAccepted || !strings.Contains(rec.Body.String(), "verification message was queued") || !strings.Contains(rec.Body.String(), "Delivery to your inbox is not yet confirmed") {
 			t.Fatalf("ordinary signup should queue email verification without identity review: status=%d body=%s", rec.Code, rec.Body.String())
 		}
 
