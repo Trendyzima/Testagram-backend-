@@ -375,8 +375,8 @@ jobs:
     # Wait for the read-only diagnostic to finish before touching the same
     # InstaBox machine, avoiding competing wake/start operations. Its result is
     # deliberately not a deployment gate: core services deploy independently.
-    # The remote deployment performs its own live SMTP preflight and keeps
-    # native mail fail-closed on failed SMTP, DNS, or bounce acceptance.
+    # The remote deployment performs its own live SMTP preflight and keeps native mail fail-closed
+    # when SMTP, DNS, or bounce acceptance fails.
     needs: [validate, diagnose-native-mail-egress]
     # always() lets core deployment proceed even if the diagnostic fails/skips;
     # validation and explicit production confirmation remain mandatory.
