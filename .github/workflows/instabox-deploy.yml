@@ -718,7 +718,11 @@ jobs:
         run: |
           set -euo pipefail
           bash -n scripts/bootstrap-instabox-mail-host-a.sh
-          bash scripts/bootstrap-instabox-mail-host-a.sh
+          if bash scripts/bootstrap-instabox-mail-host-a.sh; then
+            echo "Mail forward-DNS bootstrap accepted."
+          else
+            echo "::warning::Mail A-record bootstrap did not complete; core deployment continues, but native mail remains disabled until DNS/PTR acceptance succeeds."
+          fi
 
       - name: Start deployment on the machine
         id: remote
