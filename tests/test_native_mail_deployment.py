@@ -200,6 +200,28 @@ class NativeMailDeploymentTest(unittest.TestCase):
         self.assertNotIn("wrangler deploy", diagnostic)
         self.assertNotIn("docker compose", diagnostic)
 
+
+    def test_mail_a_record_bootstraps_before_ptr_and_static_ip_is_attested(self):
+        workflow = (ROOT / ".github/workflows/instabox-deploy.yml").read_text()
+        bootstrap = (ROOT / "scripts/bootstrap-instabox-mail-host-a.sh").read_text()
+        verify = (ROOT / "scripts/verify-instabox-native-mail-egress.sh").read_text()
+        deploy = (ROOT / "scripts/start-instabox-deployment.sh").read_text()
+        self.assertIn("TESTAGRAM_MAIL_STATIC_EGRESS_IPV4", workflow)
+        self.assertIn("Bootstrap mail forward DNS before provider PTR configuration", workflow)
+        self.assertIn("bash scripts/bootstrap-instabox-mail-host-a.sh", workflow)
+        self.assertLess(workflow.index("Bootstrap mail forward DNS before provider PTR configuration"),
+                        workflow.index("Start deployment on the machine"))
+        self.assertIn("proxied:false", bootstrap)
+        self.assertIn("Multiple A records exist", bootstrap)
+        self.assertIn("CNAME exists", bootstrap)
+        self.assertIn("cloudflare-dns.com/dns-query", bootstrap)
+        self.assertIn("dns.google/resolve", bootstrap)
+        self.assertIn("provider-confirmed static", bootstrap)
+        self.assertIn("TESTAGRAM_MAIL_STATIC_EGRESS_IPV4", verify)
+        self.assertIn("does not match provider-confirmed static IP", verify)
+        self.assertIn("ptr != \"mail.testagram.site\"", verify)
+        self.assertIn("TESTAGRAM_MAIL_STATIC_EGRESS_IPV4:$mail_static_ipv4", deploy)
+
     def test_verp_hmac_preserves_case_sensitive_token(self):
         handler = (ROOT / "cmd/api/mail_bounce_http.go").read_text()
         worker = (ROOT / "cloudflare/email-bounce-worker/src/index.ts").read_text()
