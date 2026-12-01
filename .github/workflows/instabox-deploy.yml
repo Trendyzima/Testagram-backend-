@@ -91,6 +91,7 @@ jobs:
           python3 tests/test_instabox_web_image_release_wiring.py -v
           python3 tests/test_instabox_deployment_polling.py -v
           python3 tests/test_instabox_exec_transport.py -v
+          python3 tests/test_instabox_python_runtime.py -v
           python3 -m py_compile scripts/instabox-exec.py
       - name: Exercise native identity migrations against PostgreSQL
         run: |
