@@ -372,14 +372,16 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   deploy:
-    # The diagnostic is independent evidence, not a prerequisite for deploying
-    # core services. The remote deployment performs its own live SMTP preflight
-    # and keeps native mail fail-closed when egress/DNS/bounce acceptance fails.
-    # This prevents a failed mail probe from blocking unrelated backend repairs.
-    needs: [validate]
-    # Production still requires an explicit manual confirmation. Pushes/merges
-    # to main run validation only and never deploy automatically.
+    # Wait for the read-only diagnostic to finish before touching the same
+    # InstaBox machine, avoiding competing wake/start operations. Its result is
+    # deliberately not a deployment gate: core services deploy independently.
+    # The remote deployment performs its own live SMTP preflight and keeps native mail fail-closed
+    # when SMTP, DNS, or bounce acceptance fails.
+    needs: [validate, diagnose-native-mail-egress]
+    # always() lets core deployment proceed even if the diagnostic fails/skips;
+    # validation and explicit production confirmation remain mandatory.
     if: >-
+      always() &&
       github.ref == 'refs/heads/main' &&
       github.event_name == 'workflow_dispatch' &&
       inputs.confirm_production_deploy == true &&

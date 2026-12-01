@@ -46,7 +46,8 @@ class InstaBoxNativeMailEgressTests(unittest.TestCase):
         self.assertIn('write_env_value TESTAGRAM_MAIL_DELIVERY_ENABLED false', deploy)
         self.assertIn("Core services deployed; native mail outbox remains paused", deploy)
         deploy_header = workflow.split("  deploy:", 1)[1].split("    name:", 1)[0]
-        self.assertIn("needs: [validate]", deploy_header)
+        self.assertIn("needs: [validate, diagnose-native-mail-egress]", deploy_header)
+        self.assertIn("always()", deploy_header)
         self.assertIn("inputs.confirm_production_deploy == true", deploy_header)
         self.assertNotIn("needs['diagnose-native-mail-egress'].result", deploy_header)
         self.assertIn("remote deployment performs its own live SMTP preflight", deploy_header)
