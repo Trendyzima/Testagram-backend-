@@ -371,18 +371,18 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   deploy:
-    needs: [validate, diagnose-native-mail-egress]
-    # Every production deployment requires an explicit manual confirmation.
-    # A read-only native-mail egress diagnostic is mandatory for every
-    # production deployment, regardless of the optional diagnostic toggle.
-    # Pushes/merges to main run validation only and never deploy automatically.
+    # The diagnostic is independent evidence, not a prerequisite for deploying
+    # core services. The remote deployment performs its own live SMTP preflight
+    # and keeps native mail fail-closed when egress/DNS/bounce acceptance fails.
+    # This prevents a failed mail probe from blocking unrelated backend repairs.
+    needs: [validate]
+    # Production still requires an explicit manual confirmation. Pushes/merges
+    # to main run validation only and never deploy automatically.
     if: >-
-      always() &&
       github.ref == 'refs/heads/main' &&
       github.event_name == 'workflow_dispatch' &&
       inputs.confirm_production_deploy == true &&
-      needs.validate.result == 'success' &&
-      needs['diagnose-native-mail-egress'].result == 'success'
+      needs.validate.result == 'success'
     name: Deploy backend and private services
     runs-on: ubuntu-latest
     environment: production
