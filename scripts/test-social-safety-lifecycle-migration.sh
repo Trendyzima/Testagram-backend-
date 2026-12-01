@@ -58,7 +58,7 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
 DO $checks$
 DECLARE
   report_id uuid := gen_random_uuid();
-  action_id uuid := gen_random_uuid();
+  v_action_uuid uuid := gen_random_uuid();
   appellant uuid := gen_random_uuid();
   first_appeal uuid;
   second_appeal uuid;
@@ -73,11 +73,11 @@ BEGIN
     RAISE EXCEPTION 'report assignment/severity fields did not persist';
   END IF;
   INSERT INTO testagram_local.social_moderation_actions(id,target_type,target_id,action)
-  VALUES(action_id,'account',appellant,'suspend_account');
+  VALUES(v_action_uuid,'account',appellant,'suspend_account');
   INSERT INTO testagram_local.social_moderation_appeals(action_id,appellant_id,reason)
-  VALUES(action_id,appellant,'CI appeal reason') RETURNING id INTO first_appeal;
+  VALUES(v_action_uuid,appellant,'CI appeal reason') RETURNING id INTO first_appeal;
   INSERT INTO testagram_local.social_moderation_appeals(action_id,appellant_id,reason)
-  VALUES(action_id,appellant,'duplicate CI appeal')
+  VALUES(v_action_uuid,appellant,'duplicate CI appeal')
   ON CONFLICT (action_id,appellant_id) WHERE status='pending' DO NOTHING
   RETURNING id INTO second_appeal;
   IF first_appeal IS NULL OR second_appeal IS NOT NULL THEN
