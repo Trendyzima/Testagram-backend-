@@ -213,6 +213,7 @@ class NativeMailDeploymentTest(unittest.TestCase):
         self.assertIn("TESTAGRAM_MAIL_STATIC_EGRESS_IPV4", workflow)
         self.assertIn("Bootstrap mail forward DNS before provider PTR configuration", workflow)
         self.assertIn("bash scripts/bootstrap-instabox-mail-host-a.sh", workflow)
+        self.assertIn("core deployment continues, but native mail remains disabled", workflow)
         self.assertLess(workflow.index("Bootstrap mail forward DNS before provider PTR configuration"),
                         workflow.index("Start deployment on the machine"))
         self.assertIn("proxied:false", bootstrap)
