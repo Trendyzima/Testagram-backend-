@@ -92,7 +92,9 @@ jobs:
           python3 tests/test_instabox_deployment_polling.py -v
           python3 tests/test_instabox_exec_transport.py -v
           python3 tests/test_instabox_python_runtime.py -v
-          python3 -m py_compile scripts/instabox-exec.py
+          python3 tests/test_instabox_host_preflight.py -v
+          bash -n deploy/self-hosted/configure-instabox-docker-data-root.sh
+          python3 -m py_compile scripts/instabox-exec.py scripts/instabox-host-preflight.py scripts/verify-instabox-machine-spec.py scripts/audit-postgres-runtime.py
       - name: Exercise native identity migrations against PostgreSQL
         run: |
           bash -n scripts/test-identity-registration-migration.sh
@@ -563,6 +565,11 @@ jobs:
             echo "::error::Refusing to deploy to machine '$actual_machine_name'; expected '$EXPECTED_MACHINE_NAME'. Check the configured machine name."
             exit 1
           fi
+          # Require a ready, correctly sized VM with provider auto-suspend disabled.
+          if ! python3 scripts/verify-instabox-machine-spec.py --name "$EXPECTED_MACHINE_NAME" <<<"$machine"; then
+            echo "::error::InstaBox machine does not meet Testagram's dedicated production VM policy. Upgrade/resize the existing machine and disable auto-suspend before dispatching deployment again."
+            exit 1
+          fi
           state="$(jq -r '.state // empty' <<<"$machine")"
           if [[ "$state" != "running" ]]; then
             # Lifecycle start is an idempotent write. Retry only connection failures
@@ -877,6 +884,7 @@ jobs:
             exit 1
           fi
           echo "MinIO verified private: S3 bound only to 127.0.0.1; console unpublished."
+          sudo python3 "$ROOT/repos/backend/scripts/audit-postgres-runtime.py" --compose-file "$COMPOSE_FILE" --env-file "$BASE_ENV"
           REMOTE_HEALTH_CHECK
           )"
           payload="$(jq -nc --arg cmd "$cmd" '{cmd:$cmd,timeoutSeconds:180}')"

@@ -213,6 +213,9 @@ fi
 TESTAGRAM_BUILD_REVISION="$TESTAGRAM_BACKEND_REVISION"
 export TESTAGRAM_BUILD_REVISION
 echo "Backend release source revision: $TESTAGRAM_BACKEND_REVISION"
+# The approved production deploy performs the one-time persistent Docker data-root migration.
+sudo bash "$BACKEND/deploy/self-hosted/configure-instabox-docker-data-root.sh" --confirm
+python3 "$BACKEND/scripts/instabox-host-preflight.py"
 MAIL_EGRESS_READY=false
 TESTAGRAM_MAIL_EGRESS_IPV4=""
 if [[ "$MAIL_MX_PREFLIGHT_READY" == "true" ]] && TESTAGRAM_MAIL_EGRESS_IPV4="$(bash "$BACKEND/scripts/verify-instabox-native-mail-egress.sh")"; then
