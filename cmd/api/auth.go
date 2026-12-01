@@ -531,7 +531,7 @@ func (s *service) authRespond(w http.ResponseWriter, r *http.Request, action str
 			writeJSON(w, http.StatusServiceUnavailable, errorBody("EMAIL_UNAVAILABLE", "Verification email service is temporarily unavailable. Please try again later.", requestID(r)))
 			return true
 		}
-		writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "message": "If the address has an unverified Testagram account, the verification message has been queued. Inbox delivery is not yet confirmed."})
+		writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "message": "If the address has an unverified Testagram account and a resend is available, Testagram will queue a verification message. Inbox delivery is not yet confirmed."})
 		return true
 	case "verify-email":
 		token := strings.TrimSpace(in.Token)
