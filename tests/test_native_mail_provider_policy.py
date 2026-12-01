@@ -25,6 +25,7 @@ class NativeMailProviderPolicyTest(unittest.TestCase):
             "SMTP_HOST",
             "SMTP_USERNAME",
             "SMTP_PASSWORD",
+            "TESTAGRAM_MAIL_FROM",
         )
         surfaces = (
             SCRIPT,
@@ -37,19 +38,21 @@ class NativeMailProviderPolicyTest(unittest.TestCase):
         for path in surfaces:
             content = path.read_text(encoding="utf-8")
             for name in retired:
-                self.assertNotIn(name, content, f"{name} reintroduced in {path.relative_to(ROOT)}")
+                if name == "TESTAGRAM_MAIL_FROM" and path == SCRIPT:
+                continue  # permitted only in the one-way legacy .env cleanup below
+            self.assertNotIn(name, content, f"{name} reintroduced in {path.relative_to(ROOT)}")
 
         # The deploy script may mention the retired sender override only in
         # its one-way cleanup command, which removes it from an old VPS .env.
         script_lines = [
             line.strip()
             for line in SCRIPT.read_text(encoding="utf-8").splitlines()
-            if "AUTH_FROM_EMAIL" in line
+            if "AUTH_FROM_EMAIL" in line or "TESTAGRAM_MAIL_FROM" in line
         ]
         self.assertEqual(
             script_lines,
-            ['sed -i \'/^MAILJET_/d; /^AUTH_FROM_EMAIL=/d\' "$BASE_ENV"'],
-            "AUTH_FROM_EMAIL may only be referenced by the legacy-config cleanup",
+            ['sed -i \'/^MAILJET_/d; /^AUTH_FROM_EMAIL=/d; /^TESTAGRAM_MAIL_FROM=/d\' "$BASE_ENV"'],
+            "retired sender overrides may only be referenced by the one-way legacy-config cleanup",
         )
 
     def test_vps_generates_and_persists_mail_encryption_key(self):
