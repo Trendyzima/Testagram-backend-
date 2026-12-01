@@ -89,9 +89,9 @@ sudo chmod 0770 "$ROOT/storage/media"
 
 trap 'code=$?; echo "DEPLOY_EXIT=$code"; if [[ "$code" -ne 0 ]]; then echo "Deployment stopped at line $LINENO"; fi' EXIT
 
-if ! command -v git >/dev/null 2>&1 || ! command -v openssl >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1; then
+if ! command -v git >/dev/null 2>&1 || ! command -v openssl >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then
   sudo apt-get update
-  sudo apt-get install -y git openssl curl jq ca-certificates
+  sudo apt-get install -y git openssl curl jq ca-certificates python3
 fi
 if [[ ! -s /etc/ssl/certs/ca-certificates.crt ]]; then
   sudo apt-get update
