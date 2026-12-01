@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+: "${TESTAGRAM_MAIL_STATIC_EGRESS_IPV4:?Set provider-confirmed TESTAGRAM_MAIL_STATIC_EGRESS_IPV4 before native mail can activate}"
+
 # Two independent IPv4 reflectors must agree. The reverse-DNS identity is
 # independently checked; provider confirmation is still required to establish
 # that the address is dedicated and static.
