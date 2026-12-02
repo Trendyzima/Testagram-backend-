@@ -85,6 +85,11 @@ CREATE TRIGGER social_reports_evidence_immutable
   BEFORE UPDATE ON testagram_local.social_reports
   FOR EACH ROW EXECUTE FUNCTION testagram_local.guard_social_report_evidence();
 
+DROP TRIGGER IF EXISTS social_reports_no_delete ON testagram_local.social_reports;
+CREATE TRIGGER social_reports_no_delete
+  BEFORE DELETE ON testagram_local.social_reports
+  FOR EACH ROW EXECUTE FUNCTION testagram_local.reject_social_moderation_audit_mutation();
+
 DROP TRIGGER IF EXISTS social_moderation_appeals_single_decision ON testagram_local.social_moderation_appeals;
 CREATE TRIGGER social_moderation_appeals_single_decision
   BEFORE UPDATE OR DELETE ON testagram_local.social_moderation_appeals
