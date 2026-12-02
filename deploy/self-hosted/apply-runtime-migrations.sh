@@ -41,6 +41,7 @@ migrations=(
   20261201_social_safety_lifecycle.sql
   20261202_social_product_backend_rls.sql
   20261202_communication_wallet_notification_rls.sql
+  20261202_communication_outbox_lease_fencing.sql
   20261108_communication_core.sql
   20261122_communication_media_encryption_truth.sql
   20261125_unverified_communication_e2ee_fail_closed.sql
