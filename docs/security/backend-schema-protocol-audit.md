@@ -4,10 +4,7 @@ Run with a dedicated read-only database role:
 ```bash
 DATABASE_URL='postgresql://READ_ONLY_USER:...@HOST:5432/DB?sslmode=require' python3 scripts/audit-backend-schema-protocol.py
 ```
-The tool opens a read-only transaction and inventories non-system tables, RLS flags,
-PUBLIC ACLs, unvalidated constraints, invalid indexes, SECURITY DEFINER functions
-without a fixed search_path, disabled triggers and migration ledgers. It does not
-read application rows or print secrets.
+The tool opens a read-only transaction and inventories every non-system schema, table and sequence, including table ownership, direct ACL grants (PUBLIC and named roles), RLS enable/force flags, policies and USING/WITH CHECK expressions, all constraints and validation/deferrability state, index definitions and validity, SECURITY DEFINER functions without a fixed search_path, disabled triggers and migration-ledger tables. It does not read application rows or print secrets. `tables_without_rls_review` is deliberately an inventory rather than an automatic failure: each relation must be classified by its owner and access path before deciding whether RLS is appropriate.
 
 ## Source-review risks to close
 1. Both `testagram_local` native migrations and a separate `migrations/neon/testagram`
