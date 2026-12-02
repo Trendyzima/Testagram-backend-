@@ -397,3 +397,85 @@ WHERE p.author_id=$2 AND p.deleted_at IS NULL AND a.account_status='active'
 	}
 	assertVisible("suspended viewer cannot read a public post", viewerID, publicPostID, false)
 }
+
+func TestSocialListVisibilityRespectsBlocksInBothDirections(t *testing.T) {
+	databaseURL := os.Getenv("TESTAGRAM_TEST_DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("TESTAGRAM_TEST_DATABASE_URL is not configured")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	conn, err := pgx.Connect(ctx, databaseURL)
+	if err != nil {
+		t.Fatalf("connect to PostgreSQL integration database: %v", err)
+	}
+	defer conn.Close(context.Background())
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(context.Background())
+
+	suffix := fmt.Sprintf("%09d", time.Now().UnixNano()%1_000_000_000)
+	var viewerID, ownerID, listID string
+	for _, fixture := range []struct {
+		username string
+		target   *string
+	}{
+		{"ci_list_viewer_" + suffix, &viewerID},
+		{"ci_list_owner_" + suffix, &ownerID},
+	} {
+		if err := tx.QueryRow(ctx, `INSERT INTO testagram_local.accounts(user_id,username)
+			VALUES(gen_random_uuid(),$1) RETURNING user_id::text`, fixture.username).Scan(fixture.target); err != nil {
+			t.Fatalf("insert list account %s: %v", fixture.username, err)
+		}
+	}
+	if err := tx.QueryRow(ctx, `INSERT INTO testagram_local.social_lists(owner_id,name,visibility)
+		VALUES($1::uuid,'Block boundary integration','public') RETURNING id::text`, ownerID).Scan(&listID); err != nil {
+		t.Fatalf("insert public social list: %v", err)
+	}
+
+	accessible := func() bool {
+		var ok bool
+		err := tx.QueryRow(ctx, `SELECT EXISTS(
+			SELECT 1 FROM testagram_local.social_lists l
+			JOIN testagram_local.accounts owner ON owner.user_id=l.owner_id AND owner.account_status='active'
+			WHERE l.id=$1::uuid AND l.deleted_at IS NULL
+			  AND (l.owner_id=$2::uuid OR l.visibility IN ('public','unlisted'))
+			  AND NOT EXISTS (
+				SELECT 1 FROM testagram_local.blocks b
+				WHERE (b.blocker_id=l.owner_id AND b.blocked_id=$2::uuid)
+				   OR (b.blocker_id=$2::uuid AND b.blocked_id=l.owner_id)
+			  )
+		)`, listID, viewerID).Scan(&ok)
+		if err != nil {
+			t.Fatalf("evaluate social list visibility: %v", err)
+		}
+		return ok
+	}
+	if !accessible() {
+		t.Fatal("public list should be visible before a block")
+	}
+	for _, block := range []struct {
+		blocker, blocked string
+		name             string
+	}{
+		{ownerID, viewerID, "owner blocks viewer"},
+		{viewerID, ownerID, "viewer blocks owner"},
+	} {
+		if _, err := tx.Exec(ctx, `INSERT INTO testagram_local.blocks(blocker_id,blocked_id)
+			VALUES($1::uuid,$2::uuid)`, block.blocker, block.blocked); err != nil {
+			t.Fatalf("%s: insert block: %v", block.name, err)
+		}
+		if accessible() {
+			t.Fatalf("%s: blocked relationship still exposed the public list", block.name)
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM testagram_local.blocks WHERE blocker_id=$1::uuid AND blocked_id=$2::uuid`,
+			block.blocker, block.blocked); err != nil {
+			t.Fatalf("%s: remove fixture block: %v", block.name, err)
+		}
+	}
+	if err := tx.Rollback(ctx); err != nil {
+		t.Fatalf("rollback social list visibility fixture: %v", err)
+	}
+}
