@@ -2,7 +2,16 @@
 -- POSTGRES_USER remains the migration/administration owner; application services
 -- must connect as testagram_app, which is NOSUPERUSER and NOBYPASSRLS.
 \getenv app_password TESTAGRAM_APP_PASSWORD
-SELECT length(:'app_password') >= 32 AND :'app_password' ~ '^[A-Fa-f0-9]+SELECT format(
+SELECT length(:'app_password') >= 32
+  AND :'app_password' ~ '^[A-Fa-f0-9]+'
+  AND length(regexp_replace(:'app_password', '[A-Fa-f0-9]', '', 'g'))=0 AS app_password_valid \gset
+\if :app_password_valid
+\else
+\echo 'TESTAGRAM_APP_PASSWORD must be at least 32 hexadecimal characters (generate with openssl rand -hex 32)'
+\quit 1
+\endif
+
+SELECT format(
   'CREATE ROLE testagram_app WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD %L',
   :'app_password'
 )
