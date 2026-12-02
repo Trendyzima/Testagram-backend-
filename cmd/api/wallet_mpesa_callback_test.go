@@ -24,3 +24,23 @@ func TestMpesaResultCodeMatches(t *testing.T) {
 		})
 	}
 }
+
+func TestMpesaFailureCallbackDisposition(t *testing.T) {
+	tests := []struct {
+		state string
+		want  string
+	}{
+		{state: "pending", want: "apply"},
+		{state: "settled", want: "already_processed"},
+		{state: "failed", want: "already_processed"},
+		{state: "initiating", want: "reject"},
+		{state: "unknown", want: "reject"},
+	}
+	for _, test := range tests {
+		t.Run(test.state, func(t *testing.T) {
+			if got := mpesaFailureCallbackDisposition(test.state); got != test.want {
+				t.Fatalf("mpesaFailureCallbackDisposition(%q)=%q want %q", test.state, got, test.want)
+			}
+		})
+	}
+}
