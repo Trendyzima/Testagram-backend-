@@ -36,6 +36,7 @@ on:
       - "docs/platform/**"
       - "scripts/validate-platform-openapi.py"
       - "scripts/testagram-reconcile.sh"
+      - "scripts/test-self-hosted-migration-order.py"
       - "scripts/install-testagram-autonomy.sh"
       - "scripts/instabox_watchdog.py"
       - "tests/test_instabox_watchdog.py"
