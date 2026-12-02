@@ -115,6 +115,16 @@ if [[ -f "$SOCIAL_SCHEMA_CHECK" ]]; then
 else
   fail "Native post-search schema checker is missing: $SOCIAL_SCHEMA_CHECK"
 fi
+SOCIAL_MEDIA_SCHEMA_CHECK="$ROOT/repos/backend/scripts/check-social-search-media-schema.sh"
+if [[ -f "$SOCIAL_MEDIA_SCHEMA_CHECK" ]]; then
+  if bash "$SOCIAL_MEDIA_SCHEMA_CHECK"; then
+    pass "Posts-search media metadata/replica relations, columns and privileges"
+  else
+    fail "Posts-search media metadata schema is incomplete; see exact diagnostics above"
+  fi
+else
+  fail "Posts-search media schema checker is missing: $SOCIAL_MEDIA_SCHEMA_CHECK"
+fi
 
 section "Public HTTPS liveness probes"
 # Dependency readiness is intentionally private and is verified through
