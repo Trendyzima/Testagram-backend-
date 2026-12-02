@@ -115,8 +115,8 @@ func (s *service) mediaUploadIntent(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusTooManyRequests, errorBody("MEDIA_RATE_LIMITED", "Too many upload intents; try again later", id))
 		return
 	}
-	if body.Visibility == "public" && body.SizeBytes > maxProductPostMediaBytes {
-		writeJSON(w, http.StatusRequestEntityTooLarge, errorBody("MEDIA_SIZE_NOT_SUPPORTED", "Public product media must not exceed 20 MiB", id))
+	if body.SizeBytes > maxProductPostMediaBytes {
+		writeJSON(w, http.StatusRequestEntityTooLarge, errorBody("MEDIA_SIZE_NOT_SUPPORTED", "Post media must not exceed 20 MiB", id))
 		return
 	}
 	body.Name, err = sanitizeOriginalName(body.Name)
