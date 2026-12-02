@@ -1,0 +1,48 @@
+name: Social cross-account IP rate-limit PostgreSQL integration
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "cmd/api/social.go"
+      - "cmd/api/social_rate_limit_test.go"
+      - "cmd/api/social_rate_limit_postgres_integration_test.go"
+      - ".github/workflows/social-rate-limit-integration.yml"
+  push:
+    branches: [main]
+    paths:
+      - "cmd/api/social.go"
+      - "cmd/api/social_rate_limit_test.go"
+      - "cmd/api/social_rate_limit_postgres_integration_test.go"
+      - ".github/workflows/social-rate-limit-integration.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  rate-limit:
+    name: Verify cross-account social IP buckets on PostgreSQL 17
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.11"
+          cache: true
+      - name: Execute keyed shared-IP rate-limit integration
+        env:
+          TESTAGRAM_TEST_DATABASE_URL: postgres://postgres:ci-only-password@localhost:5432/postgres?sslmode=disable
+        run: go test -race -count=1 ./cmd/api -run '^TestSocialIPRateLimitPostgresIntegration$' -v
