@@ -17,7 +17,7 @@ For the retired external-provider runtime files and their Testagram-native repla
 ## Runtime boundaries
 
 - Testagram-native authentication is the sole identity and session authority. Protected requests validate short-lived Testagram access tokens against live PostgreSQL session/account state; rotating opaque refresh tokens are accepted only by the refresh route. No external identity-provider JWT, session, SDK or API is part of the runtime. Historical identity reconciliation is an offline migration concern only.
-- PostgreSQL is the canonical product database. The API does not proxy product reads/writes to Supabase or PostgREST.
+- PostgreSQL is the canonical product database. Runtime API/control-plane/admin services connect as the dedicated `testagram_app` role (`NOSUPERUSER`, `NOBYPASSRLS`); `POSTGRES_USER` is reserved for migrations and administration. The API does not proxy product reads/writes to Supabase or PostgREST.
 - Media metadata and post references are native PostgreSQL records. `posts.media_ids` stores ordered `testagram_media.assets.object_key` values; no external media UUID bridge is used.
 - Object bytes are stored through the virtual-storage/S3-compatible boundary. The Backend owns authorization, quotas, checksums, signed upload/download and durable deletion jobs.
 - Capability rate limiting uses PostgreSQL fixed-window counters.
@@ -39,7 +39,7 @@ For the retired external-provider runtime files and their Testagram-native repla
 Requirements: Go version declared by `go.mod` and PostgreSQL 17+. Use the variable names and safe defaults in `deploy/self-hosted/.env.example`; configure only Testagram-native authentication, PostgreSQL and approved service credentials.
 
 1. Copy `deploy/self-hosted/.env.example` to the deployment environment and configure the native identity, database and service settings required by the selected local/staging profile.
-2. Apply migrations in order. The self-hosted Compose stack mounts the complete ordered migration set.
+2. Apply migrations in order. The self-hosted Compose stack mounts the complete ordered migration set, ending with the least-privilege runtime-role migration. For existing volumes, run the backup-first runtime migration script before restarting services. Keep the runtime `DATABASE_URL` on `testagram_app`; never run the API as the PostgreSQL superuser.
 3. Run `go test ./...` from the repository root and `go test ./...` from `services/platform`.
 4. Start the API with `go run ./cmd/api`.
 
