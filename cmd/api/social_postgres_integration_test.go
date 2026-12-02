@@ -519,6 +519,11 @@ func TestSocialStoriesAndDraftsEnforceOwnerVisibilityAndBlocks(t *testing.T) {
 	}
 
 	var publicStoryID, followerStoryID, closeFriendsStoryID string
+	storyMediaKeys := map[string]string{
+		"public": "users/" + ownerID + "/" + strings.Repeat("a", 32),
+		"followers": "users/" + ownerID + "/" + strings.Repeat("b", 32),
+		"close_friends": "users/" + ownerID + "/" + strings.Repeat("c", 32),
+	}
 	for _, fixture := range []struct {
 		visibility string
 		target      *string
@@ -530,7 +535,7 @@ func TestSocialStoriesAndDraftsEnforceOwnerVisibilityAndBlocks(t *testing.T) {
 		if err := tx.QueryRow(ctx, `INSERT INTO testagram_local.stories
 			(author_id,media_key,media_type,visibility,expires_at)
 			VALUES($1::uuid,$2,'image',$3,now()+interval '24 hours') RETURNING id::text`,
-			ownerID, "users/"+ownerID+"/"+strings.Repeat("a", 32), fixture.visibility).Scan(fixture.target); err != nil {
+			ownerID, storyMediaKeys[fixture.visibility], fixture.visibility).Scan(fixture.target); err != nil {
 			t.Fatalf("insert %s story: %v", fixture.visibility, err)
 		}
 	}
@@ -550,6 +555,21 @@ func TestSocialStoriesAndDraftsEnforceOwnerVisibilityAndBlocks(t *testing.T) {
 	assertStoryVisible("followers story hidden from stranger", strangerID, followerStoryID, false)
 	assertStoryVisible("close friends story hidden without membership", followerID, closeFriendsStoryID, false)
 	assertStoryVisible("owner can view own close friends story", ownerID, closeFriendsStoryID, true)
+
+	assertStoryMediaVisible := func(name, mediaKey, viewerID string, want bool) {
+		t.Helper()
+		var visible bool
+		if err := tx.QueryRow(ctx, socialStoryMediaVisibleSQL, mediaKey, ownerID, viewerID).Scan(&visible); err != nil {
+			t.Fatalf("%s: story media visibility query failed: %v", name, err)
+		}
+		if visible != want {
+			t.Fatalf("%s: story media visible=%v want %v", name, visible, want)
+		}
+	}
+	assertStoryMediaVisible("public story media visible to stranger", storyMediaKeys["public"], strangerID, true)
+	assertStoryMediaVisible("follower story media visible to accepted follower", storyMediaKeys["followers"], followerID, true)
+	assertStoryMediaVisible("follower story media hidden from stranger", storyMediaKeys["followers"], strangerID, false)
+	assertStoryMediaVisible("close friends media hidden without membership", storyMediaKeys["close_friends"], followerID, false)
 
 	if _, err := tx.Exec(ctx, `INSERT INTO testagram_local.blocks(blocker_id,blocked_id)
 		VALUES($1::uuid,$2::uuid)`, ownerID, strangerID); err != nil {
