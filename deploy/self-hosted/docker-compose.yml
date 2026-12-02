@@ -103,6 +103,7 @@ services:
       - ../../migrations/20261202_client_backend_rls_policies.sql:/docker-entrypoint-initdb.d/077_client_backend_rls_policies.sql:ro
       - ../../migrations/20261202_social_moderation_visibility_guard.sql:/docker-entrypoint-initdb.d/078_social_moderation_visibility_guard.sql:ro
       - ../../migrations/20261202_social_moderation_audit_immutability.sql:/docker-entrypoint-initdb.d/079_social_moderation_audit_immutability.sql:ro
+      - ../../migrations/20261202_social_moderation_audit_immutability.sql:/docker-entrypoint-initdb.d/080_social_moderation_audit_immutability.sql:ro
       - ../../migrations/20261202_social_product_backend_rls.sql:/docker-entrypoint-initdb.d/078_social_product_backend_rls.sql:ro
       - ../../migrations/20261202_story_idempotency.sql:/docker-entrypoint-initdb.d/079_story_idempotency.sql:ro
       - ../../migrations/20261202_communication_wallet_notification_rls.sql:/docker-entrypoint-initdb.d/079_communication_wallet_notification_rls.sql:ro
