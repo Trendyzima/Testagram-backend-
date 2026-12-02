@@ -98,9 +98,17 @@ $client_revokes$;
 
 GRANT USAGE ON SCHEMA testagram_local TO service_role;
 DO $app_schema$
+DECLARE table_name TEXT;
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='testagram_app') THEN
     GRANT USAGE ON SCHEMA testagram_local TO testagram_app;
+    FOREACH table_name IN ARRAY ARRAY[
+      'social_lists','social_list_members','social_list_posts','post_drafts',
+      'scheduled_posts','stories','story_views','story_reactions','social_reports',
+      'social_moderation_actions','social_moderation_appeals','social_safety_events'
+    ] LOOP
+      EXECUTE format('GRANT SELECT,INSERT,UPDATE,DELETE ON testagram_local.%I TO testagram_app',table_name);
+    END LOOP;
   END IF;
 END;
 $app_schema$;
