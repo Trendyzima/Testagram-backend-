@@ -8,6 +8,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       TESTAGRAM_APP_PASSWORD: ${TESTAGRAM_APP_PASSWORD:?Set TESTAGRAM_APP_PASSWORD in .env}
     volumes:
+      # Docker init scripts run in lexical destination-filename order; keep numeric prefixes unique and dependency-ordered.
       - postgres-data:/var/lib/postgresql/data
       - ../../migrations/000_vps.sql:/docker-entrypoint-initdb.d/000_vps.sql:ro
       - ../../migrations/001_platform.sql:/docker-entrypoint-initdb.d/001_platform.sql:ro
