@@ -52,6 +52,7 @@ migrations=(
   20261114_tv_channel_catalog.sql
   20261111_media_replica_ledger.sql
   20261112_media_replication_outbox.sql
+  20261112_fresh_media_owner_keys.sql
   20261114_media_replication_publication_gate.sql
   20261130_media_replica_readiness_recovery.sql
   20261108_wallet_audio_spaces.sql
