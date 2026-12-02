@@ -46,13 +46,27 @@ func TestPublishEventUsesPrivateBearerAnd204(t *testing.T) {
 		if event.IdempotencyKey != "mail-delivery:message-123" {
 			t.Fatalf("unexpected event idempotency key: %q", event.IdempotencyKey)
 		}
-		if event.EventName != "mail.delivery.accepted" || event.Properties["channel"] != "native_mx" { t.Fatalf("unexpected event: %#v", event) }
+		if event.IdempotencyKey != "mail-event-123" || event.EventName != "mail.delivery.accepted" || event.Properties["channel"] != "native_mx" { t.Fatalf("unexpected event: %#v", event) }
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer server.Close()
 	client, err := New(server.URL, testToken, &http.Client{Timeout: time.Second})
 	if err != nil { t.Fatal(err) }
 	if err := client.PublishEvent(context.Background(), Event{IdempotencyKey:"mail-delivery:message-123", EventName:"mail.delivery.accepted", Properties:map[string]any{"channel":"native_mx"}}); err != nil { t.Fatal(err) }
+}
+
+
+func TestPublishEventRejectsInvalidIdempotencyKey(t *testing.T) {
+	client, err := New("http://platform:8095", testToken, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.PublishEvent(context.Background(), Event{
+		IdempotencyKey: "invalid idempotency key",
+		EventName: "test.event",
+	}); err == nil {
+		t.Fatal("expected invalid idempotency key to be rejected")
+	}
 }
 
 func TestSetFeatureFlagUsesVersionedPrivateContract(t *testing.T) {
