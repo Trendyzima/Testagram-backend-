@@ -24,6 +24,10 @@ The only supported public API runtime is the Testagram Go service assembled by c
 - Identity intake does not create an account. Provisioning requires completed evidence review, independent dual control and a consumed one-time native authorization.
 - Email verification and account activation are separate mandatory gates.
 
+## Native content moderation boundary
+
+No third-party AI moderation endpoint, SDK, API key or configurable moderation base URL is part of the supported Backend runtime. The former external moderation client has been removed from the public API startup path. Until the Testagram-owned moderation workflow is implemented and passes its own policy, persistence, staff-review and abuse-resistance acceptance tests, post creation remains fail-closed when no native moderation implementation is available. Do not restore an external provider as a workaround and do not silently bypass moderation to make publishing appear healthy.
+
 ## Native media contract
 
 - PostgreSQL owns upload intents, owner/visibility, quotas, checksums, assets, replica state and durable deletion jobs.
