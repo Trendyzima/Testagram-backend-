@@ -17,4 +17,4 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m py_compile scripts/audit-backend-schema-protocol.py tests/test_backend_schema_protocol_audit.py
-      - run: python -m unittest tests/test_backend_schema_protocol_audit.py -v
+      - run: python tests/test_backend_schema_protocol_audit.py -v
