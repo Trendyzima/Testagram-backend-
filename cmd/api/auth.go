@@ -527,7 +527,7 @@ func (s *service) authRespond(w http.ResponseWriter, r *http.Request, action str
 									if hashErr != nil {
 										resendUnavailable = true
 										break
-										}
+									}
 									if len(previousOTPHash) == sha256.Size &&
 										subtle.ConstantTimeCompare(candidateHash, previousOTPHash) == 1 {
 										continue
