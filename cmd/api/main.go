@@ -28,7 +28,6 @@ import (
 	"github.com/Trendyzima/Testagram-backend-/internal/federationoutbox"
 	"github.com/Trendyzima/Testagram-backend-/internal/media"
 	"github.com/Trendyzima/Testagram-backend-/internal/mediaassertion"
-	moderationpkg "github.com/Trendyzima/Testagram-backend-/internal/moderation"
 	"github.com/Trendyzima/Testagram-backend-/internal/platformclient"
 	"github.com/Trendyzima/Testagram-backend-/internal/replication"
 	"github.com/Trendyzima/Testagram-backend-/internal/videoclient"
@@ -76,7 +75,7 @@ type service struct {
 	edgeRecoveryReadinessToken string
 	authEmailSender            func(context.Context, string, string, string) error
 	mailSender                 func(context.Context, queuedMail) (string, error)
-	moderation                 moderationpkg.ContentModeration
+	moderation                 socialContentModeration
 	metricsMu                  sync.Mutex
 	routeMetrics               map[string]*requestMetric
 	capabilityMetrics          map[string]*requestMetric
@@ -1504,19 +1503,7 @@ func main() {
 	if federationBackendToken != "" && len(federationBackendToken) < 32 {
 		log.Fatal("FEDERATION_BACKEND_INTERNAL_TOKEN must contain at least 32 characters")
 	}
-	moderation := moderationpkg.ContentModeration(nil)
-	moderationKey := strings.TrimSpace(os.Getenv("ONSPACE_AI_API_KEY"))
-	if moderationKey != "" {
-		moderationBase := env("ONSPACE_AI_BASE_URL", "https://ai.onspace.ai/v1")
-		configured, moderationErr := moderationpkg.NewHTTPModerationService(moderationBase, moderationKey, nil)
-		if moderationErr != nil {
-			log.Fatalf("configure social post moderation: %v", moderationErr)
-		}
-		moderation = configured
-		log.Printf("native social post moderation enabled")
-	} else {
-		log.Printf("native social post publishing is fail-closed: ONSPACE_AI_API_KEY is not configured")
-	}
+	// No external moderation vendor is configured. Publishing stays fail-closed until the native moderation workflow is implemented and accepted.	
 	federationPublicBaseURL, federationURLerr := normalizeFederationPublicBaseURL(env("FEDERATION_PUBLIC_BASE_URL", "https://federation.testagram.site"))
 	if federationURLerr != nil {
 		log.Fatalf("configure public Federation origin: %v", federationURLerr)
