@@ -1196,8 +1196,8 @@ func (s *service) mediaAttach(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, errorBody("MEDIA_NOT_FOUND", "Media asset was not found for this account", id))
 		return
 	}
-	if visibility != "public" || assetStatus != "ready" {
-		writeJSON(w, http.StatusConflict, errorBody("MEDIA_NOT_ATTACHABLE", "Only ready public media can be attached to a post", id))
+	if assetStatus != "ready" {
+		writeJSON(w, http.StatusConflict, errorBody("MEDIA_NOT_ATTACHABLE", "Only ready media assets can be attached to a post", id))
 		return
 	}
 	mediaType, supported := productPostMediaType(contentType)
@@ -1209,10 +1209,13 @@ func (s *service) mediaAttach(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusRequestEntityTooLarge, errorBody("MEDIA_SIZE_NOT_ATTACHABLE", "Post media must be between 1 byte and 20 MiB", id))
 		return
 	}
-	publicURL := publicMediaURLForStorage(body.Key, userID, storageNamespace, storageProvider)
-	if publicURL == "" {
-		writeJSON(w, http.StatusServiceUnavailable, errorBody("MEDIA_PUBLIC_URL_INVALID", "Public media URL is not configured", id))
-		return
+	var publicURL string
+	if visibility == "public" {
+		publicURL = publicMediaURLForStorage(body.Key, userID, storageNamespace, storageProvider)
+		if publicURL == "" {
+			writeJSON(w, http.StatusServiceUnavailable, errorBody("MEDIA_PUBLIC_URL_INVALID", "Public media URL is not configured", id))
+			return
+		}
 	}
 	var postOwnerID, postVisibility, accountStatus string
 	var protectedAccount bool
@@ -1225,8 +1228,8 @@ func (s *service) mediaAttach(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, errorBody("POST_NOT_FOUND", "Post was not found for this account", id))
 		return
 	}
-	if !publicMediaCanAttachToPost(postVisibility, accountStatus, protectedAccount) {
-		writeJSON(w, http.StatusConflict, errorBody("MEDIA_POST_VISIBILITY_MISMATCH", "Public media can only be attached to public posts owned by active, non-protected accounts; private-post media delivery is not yet supported", id))
+	if !mediaCanAttachToPost(visibility, postVisibility, accountStatus, protectedAccount) {
+		writeJSON(w, http.StatusConflict, errorBody("MEDIA_POST_VISIBILITY_MISMATCH", "Media visibility must match the post audience; public media is only allowed on public posts from active, non-protected accounts, while restricted posts require private media", id))
 		return
 	}
 	tag, err := tx.Exec(ctx, `UPDATE testagram_local.posts
@@ -1247,15 +1250,46 @@ func (s *service) mediaAttach(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, errorBody("MEDIA_METADATA_FAILED", "Could not commit media attachment", id))
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{
-		"key": body.Key, "post_id": body.PostID, "public_url": publicURL,
+	data := map[string]any{
+		"key": body.Key, "post_id": body.PostID, "visibility": visibility,
 		"size_bytes": sizeBytes, "content_type": contentType, "media_type": mediaType,
 		"status": "uploaded",
-	}, "error": nil, "request_id": id})
+	}
+	if publicURL != "" {
+		data["public_url"] = publicURL
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": data, "error": nil, "request_id": id})
 }
 
-func publicMediaCanAttachToPost(postVisibility, accountStatus string, protectedAccount bool) bool {
-	return postVisibility == "public" && accountStatus == "active" && !protectedAccount
+func mediaCanAttachToPost(assetVisibility, postVisibility, accountStatus string, protectedAccount bool) bool {
+	if accountStatus != "active" {
+		return false
+	}
+	if protectedAccount && postVisibility == "public" {
+		return false
+	}
+	switch postVisibility {
+	case "public":
+		return assetVisibility == "public"
+	case "followers", "private":
+		return assetVisibility == "private"
+	default:
+		return false
+	}
+}
+
+func mediaVisibilityMatchesPost(assetVisibility, postVisibility string, protectedAccount bool) bool {
+	if protectedAccount && postVisibility == "public" {
+		return false
+	}
+	switch postVisibility {
+	case "public":
+		return assetVisibility == "public"
+	case "followers", "private":
+		return assetVisibility == "private"
+	default:
+		return false
+	}
 }
 
 const maxProductPostMediaBytes int64 = 20 << 20
