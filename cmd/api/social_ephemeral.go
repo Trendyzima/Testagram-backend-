@@ -45,13 +45,19 @@ SELECT EXISTS(
   WHERE st.media_key=$1 AND st.author_id=$2::uuid
     AND st.status='active' AND st.deleted_at IS NULL AND st.expires_at>now()
     AND author.account_status='active'
+    AND NOT testagram_local.social_moderation_action_active('account',author.user_id,'suspend_account')
+    AND NOT testagram_local.social_moderation_action_active('story',st.id,'remove_content')
     AND (
       st.author_id=$3::uuid
-      OR (st.visibility='public' AND NOT author.protected_account)
+      OR (st.visibility='public' AND NOT author.protected_account
+          AND NOT testagram_local.social_moderation_action_active('account',author.user_id,'limit_reach')
+          AND NOT testagram_local.social_moderation_action_active('story',st.id,'limit_reach'))
       OR (st.visibility='followers' AND EXISTS(
         SELECT 1 FROM testagram_local.follows f
         WHERE f.follower_id=$3::uuid AND f.following_id=st.author_id AND f.status='accepted'
       ))
+      OR (testagram_local.social_moderation_action_active('story',st.id,'limit_reach')
+          AND st.author_id=$3::uuid)
     )
     AND NOT EXISTS(
       SELECT 1 FROM testagram_local.blocks b
@@ -67,9 +73,13 @@ SELECT EXISTS(
   JOIN testagram_local.accounts author ON author.user_id=st.author_id
   WHERE st.id=$1::uuid AND st.status='active' AND st.deleted_at IS NULL
     AND st.expires_at>now() AND author.account_status='active'
+    AND NOT testagram_local.social_moderation_action_active('account',author.user_id,'suspend_account')
+    AND NOT testagram_local.social_moderation_action_active('story',st.id,'remove_content')
     AND (
       st.author_id=$2::uuid
-      OR (st.visibility='public' AND NOT author.protected_account)
+      OR (st.visibility='public' AND NOT author.protected_account
+          AND NOT testagram_local.social_moderation_action_active('account',author.user_id,'limit_reach')
+          AND NOT testagram_local.social_moderation_action_active('story',st.id,'limit_reach'))
       OR (st.visibility='followers' AND EXISTS(
         SELECT 1 FROM testagram_local.follows f
         WHERE f.follower_id=$2::uuid AND f.following_id=st.author_id AND f.status='accepted'
