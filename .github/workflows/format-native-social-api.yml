@@ -3,25 +3,6 @@ name: Format and verify native social API
 on:
   push:
     branches: [main]
-  pull_request:
-    branches: [main]
-    paths:
-      - "cmd/api/main.go"
-      - "cmd/api/polls.go"
-      - "cmd/api/threads_history.go"
-      - "cmd/api/thread_read.go"
-      - "cmd/api/thread_list.go"
-      - "cmd/api/thread_reposts.go"
-      - "cmd/api/thread_likes.go"
-      - "cmd/api/iptv_social.go"
-      - "cmd/api/iptv_social_test.go"
-      - "cmd/api/social.go"
-      - "cmd/api/social_ephemeral.go"
-      - "cmd/api/social_safety.go"
-      - "cmd/api/social_replies.go"
-      - "cmd/api/social_profile_posts.go"
-      - "cmd/api/feed_home.go"
-      - ".github/workflows/format-native-social-api.yml"
   workflow_dispatch:
 
 permissions:
@@ -38,7 +19,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.head_ref || github.ref_name }}
           persist-credentials: true
       - uses: actions/setup-go@v7
         with:
@@ -55,13 +35,7 @@ jobs:
             cmd/api/thread_reposts.go \
             cmd/api/thread_likes.go \
             cmd/api/iptv_social.go \
-            cmd/api/iptv_social_test.go \
-            cmd/api/social.go \
-            cmd/api/social_ephemeral.go \
-            cmd/api/social_safety.go \
-            cmd/api/social_replies.go \
-            cmd/api/social_profile_posts.go \
-            cmd/api/feed_home.go
+            cmd/api/iptv_social_test.go
       - name: Commit formatting corrections when needed
         run: |
           if ! git diff --quiet; then
@@ -69,7 +43,7 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add cmd/api
             git commit -m "style(api): format native social handlers"
-            git push origin "HEAD:${GITHUB_HEAD_REF:-${GITHUB_REF_NAME}}"
+            git push
           else
             echo "All native social API files are gofmt-clean."
           fi
