@@ -848,6 +848,7 @@ TESTAGRAM_FEDERATION_IMAGE="ghcr.io/trendyzima/testagram-federation@sha256:c3e4b
 if [[ ! -f "$DC_ENV" ]]; then
   cat > "$DC_ENV" <<EOF
 DATABASE_URL=postgresql://testagram_app:$TESTAGRAM_APP_PASSWORD@postgres:5432/testagram?sslmode=disable
+DATABASE_ADMIN_URL=postgresql://testagram:$POSTGRES_PASSWORD@postgres:5432/testagram?sslmode=disable
 TESTAGRAM_NETWORK=testagram-platform
 TESTAGRAM_EGRESS_NETWORK=testagram-egress
 TESTAGRAM_VIDEO_NETWORK=$TESTAGRAM_VIDEO_NETWORK
@@ -955,8 +956,10 @@ write_dc_env_value FEDERATION_INSTANCE_DOMAIN "testagram.site"
 # Backend and Data Centre user-facing services must validate against the same
 # PostgreSQL identities/sessions and the same JWT signing secret.
 shared_database_url="postgres://testagram_app:${TESTAGRAM_APP_PASSWORD}@postgres:5432/${POSTGRES_DB:-testagram}?sslmode=disable"
+shared_admin_database_url="postgres://${POSTGRES_USER:-testagram}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-testagram}?sslmode=disable"
 write_env_value DATABASE_URL "$shared_database_url"
 write_dc_env_value DATABASE_URL "$shared_database_url"
+write_dc_env_value DATABASE_ADMIN_URL "$shared_admin_database_url"
 write_dc_env_value TESTAGRAM_AUTH_JWT_SECRET "$TESTAGRAM_AUTH_JWT_SECRET"
 write_dc_env_value FEDERATION_INTERNAL_TOKEN "$FEDERATION_INTERNAL_TOKEN"
 write_dc_env_value FEDERATION_INGRESS_TOKEN "$FEDERATION_INGRESS_TOKEN"
@@ -1295,6 +1298,9 @@ verify_container_env "$DC_ENV" "$DATACENTRE/backend/docker-compose.yml" video TE
 verify_container_env "$DC_ENV" "$DATACENTRE/backend/docker-compose.yml" notification TESTAGRAM_AUTH_JWT_SECRET "$TESTAGRAM_AUTH_JWT_SECRET"
 verify_container_env "$DC_ENV" "$DATACENTRE/backend/docker-compose.yml" video DATABASE_URL "$shared_database_url"
 verify_container_env "$DC_ENV" "$DATACENTRE/backend/docker-compose.yml" notification DATABASE_URL "$shared_database_url"
+verify_container_env "$DC_ENV" "$DATACENTRE/backend/docker-compose.yml" video-worker DATABASE_URL "$shared_database_url"
+verify_container_env "$DC_ENV" "$DATACENTRE/backend/docker-compose.yml" platform DATABASE_URL "$shared_database_url"
+verify_container_env "$DC_ENV" "$DATACENTRE/backend/docker-compose.yml" worker DATABASE_URL "$shared_database_url"
 
 if [[ "$media_enabled" == true ]]; then
   echo "Applying the additive media lifecycle migration to its dedicated database..."
