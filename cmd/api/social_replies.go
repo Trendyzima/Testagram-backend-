@@ -69,10 +69,13 @@ func (s *service) socialPostRepliesList(w http.ResponseWriter, r *http.Request) 
 		  )
 		  AND (
 		    r.user_id=$3::uuid
-		    OR (NOT testagram_local.social_moderation_action_active('account',a.user_id,'limit_reach')
-		        AND NOT testagram_local.social_moderation_action_active('reply',r.id,'limit_reach'))
-		    OR EXISTS(SELECT 1 FROM testagram_local.follows f
-		      WHERE f.follower_id=$3::uuid AND f.following_id=r.user_id AND f.status='accepted')
+		    OR (
+		      (NOT a.protected_account
+		       AND NOT testagram_local.social_moderation_action_active('account',a.user_id,'limit_reach')
+		       AND NOT testagram_local.social_moderation_action_active('reply',r.id,'limit_reach'))
+		      OR EXISTS(SELECT 1 FROM testagram_local.follows f
+		        WHERE f.follower_id=$3::uuid AND f.following_id=r.user_id AND f.status='accepted')
+		    )
 		  )
 		ORDER BY r.created_at DESC,r.id DESC
 		LIMIT $2`, postID, limit, userID)
