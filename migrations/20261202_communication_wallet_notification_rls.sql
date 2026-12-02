@@ -75,9 +75,13 @@ $client_roles$;
 
 GRANT USAGE ON SCHEMA testagram_local TO service_role;
 DO $schema_grants$
+DECLARE t TEXT;
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='testagram_app') THEN
     GRANT USAGE ON SCHEMA testagram_local TO testagram_app;
+    FOREACH t IN ARRAY ARRAY['conversations','conversation_members','messages','message_reactions','message_stars','call_sessions','call_participants','communication_outbox','wallets','wallet_transfers','wallet_ledger_entries','wallet_transactions','wallet_topups','audio_spaces','audio_space_participants','audio_space_speaker_requests','audio_space_superchats','notification_events','notification_deliveries','push_devices','notification_preferences','notification_reaction_aggregates','notification_push_attempts'] LOOP
+      EXECUTE format('GRANT SELECT,INSERT,UPDATE,DELETE ON testagram_local.%I TO testagram_app',t);
+    END LOOP;
   END IF;
 END;
 $schema_grants$;
