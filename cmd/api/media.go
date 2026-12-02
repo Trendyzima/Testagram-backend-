@@ -585,28 +585,7 @@ func (s *service) mediaCDNDownloadURL(w http.ResponseWriter, r *http.Request) {
 	}
 	authorized := ownerID == userID
 	if !authorized {
-		err = s.db.QueryRow(r.Context(), `
-SELECT EXISTS(
-  SELECT 1
-  FROM testagram_local.stories st
-  JOIN testagram_local.accounts author ON author.user_id=st.author_id
-  WHERE st.media_key=$1 AND st.author_id=$2::uuid
-    AND st.status='active' AND st.deleted_at IS NULL AND st.expires_at>now()
-    AND author.account_status='active'
-    AND (
-      st.author_id=$3::uuid
-      OR (st.visibility='public' AND NOT author.protected_account)
-      OR (st.visibility='followers' AND EXISTS(
-        SELECT 1 FROM testagram_local.follows f
-        WHERE f.follower_id=$3::uuid AND f.following_id=st.author_id AND f.status='accepted'
-      ))
-    )
-    AND NOT EXISTS(
-      SELECT 1 FROM testagram_local.blocks b
-      WHERE (b.blocker_id=$3::uuid AND b.blocked_id=st.author_id)
-         OR (b.blocker_id=st.author_id AND b.blocked_id=$3::uuid)
-    )
-)`, body.Key, ownerID, userID).Scan(&authorized)
+		err = s.db.QueryRow(r.Context(), socialStoryMediaVisibleSQL, body.Key, ownerID, userID).Scan(&authorized)
 	}
 	if err != nil || !authorized {
 		writeJSON(w, http.StatusNotFound, errorBody("MEDIA_NOT_FOUND", "Private media was not found for this account", id))
