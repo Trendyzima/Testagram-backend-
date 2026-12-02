@@ -46,7 +46,7 @@ func TestPublishEventUsesPrivateBearerAnd204(t *testing.T) {
 		if event.IdempotencyKey != "mail-delivery:message-123" {
 			t.Fatalf("unexpected event idempotency key: %q", event.IdempotencyKey)
 		}
-		if event.IdempotencyKey != "mail-event-123" || event.EventName != "mail.delivery.accepted" || event.Properties["channel"] != "native_mx" { t.Fatalf("unexpected event: %#v", event) }
+		if event.IdempotencyKey != "mail-delivery:message-123" || event.EventName != "mail.delivery.accepted" || event.Properties["channel"] != "native_mx" { t.Fatalf("unexpected event: %#v", event) }
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer server.Close()
