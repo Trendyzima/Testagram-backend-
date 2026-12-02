@@ -102,8 +102,9 @@ func (s *service) enqueueSocialPrepublicationReview(ctx context.Context, authorI
 	return reviewID, true, nil
 }
 
-func socialPrepublicationPlatformEvent(status, visibility string) platformclient.Event {
+func socialPrepublicationPlatformEvent(reviewID, status, visibility string) platformclient.Event {
 	return platformclient.Event{
+		IdempotencyKey: "moderation-review-decision:" + reviewID,
 		EventName: "social.moderation.review.decided",
 		Properties: map[string]any{
 			"status":     status,
@@ -390,7 +391,7 @@ func (s *service) socialPrepublicationDecision(w http.ResponseWriter, r *http.Re
 	// must never roll back or misreport an already committed moderation decision.
 	if s.platformAPI != nil {
 		platformCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		if err := s.platformAPI.PublishEvent(platformCtx, socialPrepublicationPlatformEvent(newStatus, visibility)); err != nil {
+		if err := s.platformAPI.PublishEvent(platformCtx, socialPrepublicationPlatformEvent(reviewID, newStatus, visibility)); err != nil {
 			log.Printf("platform moderation decision event delivery failed: %v", err)
 		}
 		cancel()
