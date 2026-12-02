@@ -48,7 +48,11 @@ migrations=(
   20261125_unverified_communication_e2ee_fail_closed.sql
   20261126_unified_notification_engine.sql
   20261130_notification_push_attempts.sql
+  20261106_tv_health_postgres.sql
   20261114_tv_channel_catalog.sql
+  20261111_media_replica_ledger.sql
+  20261112_media_replication_outbox.sql
+  20261114_media_replication_publication_gate.sql
   20261130_media_replica_readiness_recovery.sql
   20261108_wallet_audio_spaces.sql
   20261108_wallet_mpesa_topups.sql
