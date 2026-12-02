@@ -303,6 +303,7 @@ normalize_env_file() {
 }
 if [[ ! -f "$BASE_ENV" ]]; then
   POSTGRES_PASSWORD="$(openssl rand -hex 32)"
+  TESTAGRAM_APP_PASSWORD="$(openssl rand -hex 32)"
   MINIO_ROOT_PASSWORD="$(openssl rand -hex 32)"
   MINIO_MEDIA_SECRET_KEY="$(openssl rand -hex 32)"
   VPS_INTERNAL_TOKEN="$(openssl rand -hex 32)"
@@ -317,6 +318,7 @@ if [[ ! -f "$BASE_ENV" ]]; then
 POSTGRES_DB=testagram
 POSTGRES_USER=testagram
 POSTGRES_PASSWORD=$POSTGRES_PASSWORD
+TESTAGRAM_APP_PASSWORD=$TESTAGRAM_APP_PASSWORD
 DB_MAX_CONNS=20
 VPS_INTERNAL_TOKEN=$VPS_INTERNAL_TOKEN
 VPS_NODE_BOOTSTRAP_TOKEN=$VPS_NODE_BOOTSTRAP_TOKEN
@@ -612,6 +614,11 @@ if [[ "$CDN_MEDIA_BASE_URL" != https://* ]]; then
   exit 1
 fi
 sed -i '/^TESTAGRAM_AUTH_PROVIDER=/d' "$BASE_ENV"
+TESTAGRAM_APP_PASSWORD="$(read_env_value TESTAGRAM_APP_PASSWORD)"
+if [[ ! "$TESTAGRAM_APP_PASSWORD" =~ ^[A-Fa-f0-9]{64}$ ]]; then
+  TESTAGRAM_APP_PASSWORD="$(openssl rand -hex 32)"
+  write_env_value TESTAGRAM_APP_PASSWORD "$TESTAGRAM_APP_PASSWORD"
+fi
 set -a
 # shellcheck disable=SC1090
 source "$BASE_ENV"
@@ -673,7 +680,18 @@ if [[ "$postgres_ready" != "true" ]]; then
   sudo docker compose --env-file "$BASE_ENV" -f "$BASE_COMPOSE" logs --tail=120 postgres
   exit 1
 fi
-echo "PostgreSQL is accepting authenticated connections; continuing to migration preflight."
+echo "PostgreSQL is accepting authenticated connections; checking the least-privilege Backend runtime role."
+runtime_role_ready="$(sudo docker compose --env-file "$BASE_ENV" -f "$BASE_COMPOSE" exec -T postgres sh -ec 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atqc "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='''testagram_app''' AND rolcanlogin AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolinherit) AND NOT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE c.relkind IN ('''r''','''p''') AND c.relrowsecurity AND n.nspname NOT IN ('''pg_catalog''','''information_schema''') AND n.nspname NOT LIKE '''pg_toast%''' AND n.nspname NOT LIKE '''pg_temp_%''' AND NOT EXISTS (SELECT 1 FROM pg_policies p WHERE p.schemaname=n.nspname AND p.tablename=c.relname AND p.roles @> ARRAY['''testagram_app''']::name[]))"')" 
+if [[ "$runtime_role_ready" != "t" ]]; then
+  echo "::error::The existing PostgreSQL volume is missing the verified testagram_app runtime role or one or more Backend RLS policies. Run deploy/self-hosted/apply-runtime-migrations.sh with its backup and explicit confirmation before restarting services."
+  exit 1
+fi
+app_login_ready="$(sudo docker compose --env-file "$BASE_ENV" -f "$BASE_COMPOSE" exec -T postgres sh -ec 'PGPASSWORD="$TESTAGRAM_APP_PASSWORD" psql -h 127.0.0.1 -U testagram_app -d "$POSTGRES_DB" -Atqc "SELECT 1"')"
+if [[ "$app_login_ready" != "1" ]]; then
+  echo "::error::testagram_app cannot authenticate with TESTAGRAM_APP_PASSWORD. Run the backup-first runtime migration to synchronize the role secret before deployment."
+  exit 1
+fi
+echo "Least-privilege testagram_app login and RLS policy coverage verified."
 # Existing PostgreSQL volumes do not replay initdb mounts. The shared
 # preflight skips a complete schema, otherwise it fails closed unless the
 # workflow carries explicit approval. The helper takes and fully restore-tests
@@ -829,7 +847,7 @@ TESTAGRAM_ALGORITHM_IMAGE="ghcr.io/trendyzima/testagram-feed@sha256:6db5714bf3c1
 TESTAGRAM_FEDERATION_IMAGE="ghcr.io/trendyzima/testagram-federation@sha256:c3e4b34d1d1e5c77fcf9fae34a7eb5cfcc8f52b56325f05d14a9b45fc4799e38"
 if [[ ! -f "$DC_ENV" ]]; then
   cat > "$DC_ENV" <<EOF
-DATABASE_URL=postgresql://testagram:$POSTGRES_PASSWORD@postgres:5432/testagram?sslmode=disable
+DATABASE_URL=postgresql://testagram_app:$TESTAGRAM_APP_PASSWORD@postgres:5432/testagram?sslmode=disable
 TESTAGRAM_NETWORK=testagram-platform
 TESTAGRAM_EGRESS_NETWORK=testagram-egress
 TESTAGRAM_VIDEO_NETWORK=$TESTAGRAM_VIDEO_NETWORK
@@ -936,7 +954,8 @@ write_dc_env_value FEDERATION_PUBLIC_BASE_URL "https://testagram.site"
 write_dc_env_value FEDERATION_INSTANCE_DOMAIN "testagram.site"
 # Backend and Data Centre user-facing services must validate against the same
 # PostgreSQL identities/sessions and the same JWT signing secret.
-shared_database_url="postgres://${POSTGRES_USER:-testagram}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-testagram}?sslmode=disable"
+shared_database_url="postgres://testagram_app:${TESTAGRAM_APP_PASSWORD}@postgres:5432/${POSTGRES_DB:-testagram}?sslmode=disable"
+write_env_value DATABASE_URL "$shared_database_url"
 write_dc_env_value DATABASE_URL "$shared_database_url"
 write_dc_env_value TESTAGRAM_AUTH_JWT_SECRET "$TESTAGRAM_AUTH_JWT_SECRET"
 write_dc_env_value FEDERATION_INTERNAL_TOKEN "$FEDERATION_INTERNAL_TOKEN"
@@ -1271,6 +1290,7 @@ fi
 # Bounce ingress is HTTP-only on InstaBox. The legacy SMTP feedback listener is disabled;
 # do not require a local TCP/25 greeting or a mail.testagram.site inbound TLS certificate.
 verify_container_env "$BASE_ENV" "$BASE_COMPOSE" api DATABASE_URL "$shared_database_url"
+verify_container_env "$BASE_ENV" "$BASE_COMPOSE" admin-console DATABASE_URL "$shared_database_url"
 verify_container_env "$DC_ENV" "$DATACENTRE/backend/docker-compose.yml" video TESTAGRAM_AUTH_JWT_SECRET "$TESTAGRAM_AUTH_JWT_SECRET"
 verify_container_env "$DC_ENV" "$DATACENTRE/backend/docker-compose.yml" notification TESTAGRAM_AUTH_JWT_SECRET "$TESTAGRAM_AUTH_JWT_SECRET"
 verify_container_env "$DC_ENV" "$DATACENTRE/backend/docker-compose.yml" video DATABASE_URL "$shared_database_url"
