@@ -112,27 +112,14 @@ LIMIT $3`
 		})
 		rankCancel()
 		if rankErr == nil {
-			byID := make(map[string]homeFeedPost, len(posts))
-			for _, post := range posts {
-				byID[post.ID] = post
+			if ordered, complete := orderHomeFeedByRanking(posts, ranked.Items); complete {
+				posts = ordered
+				rankingMode = "algorithm"
+			} else {
+				// Keep the complete authorized chronological window if the ranker
+				// returns duplicates, unknown IDs, or an incomplete candidate set.
+				s.algorithmFailures.Add(1)
 			}
-			ordered := make([]homeFeedPost, 0, len(ranked.Items))
-			used := make(map[string]struct{}, len(ranked.Items))
-			for _, item := range ranked.Items {
-				post, ok := byID[item.ID]
-				if !ok {
-					continue
-				}
-				if _, duplicate := used[item.ID]; duplicate {
-					continue
-				}
-				used[item.ID] = struct{}{}
-				post.RankingScore = item.Score
-				post.RankingReasons = item.Reasons
-				ordered = append(ordered, post)
-			}
-			posts = ordered
-			rankingMode = "algorithm"
 		} else {
 			s.algorithmFailures.Add(1)
 		}
