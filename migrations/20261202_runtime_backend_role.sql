@@ -11,16 +11,14 @@ SELECT length(:'app_password') >= 32
 \quit 1
 \endif
 
-SELECT format(
-  'CREATE ROLE testagram_app WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD %L',
-  :'app_password'
-)
-WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='testagram_app') \gexec;
+SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='testagram_app') AS app_role_exists \gset
+\if :app_role_exists
+\else
+CREATE ROLE testagram_app WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD :'app_password';
+\endif
+ALTER ROLE testagram_app WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD :'app_password';
 
-SELECT format(
-  'ALTER ROLE testagram_app WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD %L',
-  :'app_password'
-) \gexec;
+SELECT format('GRANT CONNECT ON DATABASE %I TO testagram_app', current_database()) \gexec;
 
 DO $role_safety$
 DECLARE app_role OID;
@@ -55,6 +53,16 @@ BEGIN
     EXECUTE format('GRANT USAGE ON SCHEMA %I TO testagram_app', schema_name);
     EXECUTE format('GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA %I TO testagram_app', schema_name);
     EXECUTE format('GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA %I TO testagram_app', schema_name);
+    EXECUTE format('REVOKE ALL ON ALL TABLES IN SCHEMA %I FROM PUBLIC', schema_name);
+    EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA %I FROM PUBLIC', schema_name);
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN
+      EXECUTE format('REVOKE ALL ON ALL TABLES IN SCHEMA %I FROM anon', schema_name);
+      EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA %I FROM anon', schema_name);
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN
+      EXECUTE format('REVOKE ALL ON ALL TABLES IN SCHEMA %I FROM authenticated', schema_name);
+      EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA %I FROM authenticated', schema_name);
+    END IF;
     EXECUTE format(
       'ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA %I GRANT SELECT,INSERT,UPDATE,DELETE ON TABLES TO testagram_app',
       current_user, schema_name
