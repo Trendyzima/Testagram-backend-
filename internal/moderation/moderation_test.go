@@ -2,6 +2,7 @@ package moderation
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -28,7 +29,7 @@ func TestHTTPModerationServiceClassifiesAndDerivesActionFromScore(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Action != "flag" || result.OverallScore != 55 || result.Categories["harassment"] != 55 {
+	if result.Action != "review" || result.OverallScore != 55 || result.Categories["harassment"] != 55 {
 		t.Fatalf("unexpected moderation result: %#v", result)
 	}
 }
@@ -69,5 +70,27 @@ func TestHTTPModerationServiceRejectsInvalidConfigurationAndContent(t *testing.T
 	short, err := service.Analyze(context.Background(), "x")
 	if err != nil || short.Action != "pass" {
 		t.Fatalf("short post should pass without provider analysis: %#v err=%v", short, err)
+	}
+}
+
+func TestHTTPModerationServiceNeverReturnsAccountEnforcementAction(t *testing.T) {
+	for _, score := range []int{50, 79, 80, 100} {
+		t.Run(fmt.Sprintf("score_%d", score), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = fmt.Fprintf(w, `{"choices":[{"message":{"content":"{\"overall_score\":%d,\"categories\":{\"hate_speech\":0,\"harassment\":0,\"explicit_content\":0,\"violence\":0,\"spam\":%d,\"misinformation\":0},\"reason\":\"human review required\"}"}}]}`, score, score)
+			}))
+			defer server.Close()
+			service, err := NewHTTPModerationService(server.URL+"/v1", "moderation-test-key-123", server.Client())
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := service.Analyze(context.Background(), "A post that requires review")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.Action != "review" {
+				t.Fatalf("score %d produced action %q; want review, never account enforcement", score, result.Action)
+			}
+		})
 	}
 }
