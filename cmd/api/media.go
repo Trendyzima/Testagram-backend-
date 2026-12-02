@@ -439,9 +439,19 @@ func (s *service) mediaCDNOrigin(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "media authorization denied", http.StatusNotFound)
 			return
 		}
-		// The Backend has already checked the viewer's post/story relationship.
 		// Preserve the viewer identity for Data Centre audit and owner-scoped grants.
 		requesterID = claims.Subject
+		if requesterID != ownerID {
+			visible, visibilityErr := s.socialStoryMediaVisibleAtDelivery(r.Context(), key, ownerID, requesterID)
+			if visibilityErr != nil {
+				http.Error(w, "story media authorization unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			if !visible {
+				http.Error(w, "media authorization denied", http.StatusNotFound)
+				return
+			}
+		}
 	} else if visibility != "public" {
 		// No viewer assertion is accepted only for a canonical ready public asset.
 		http.Error(w, "viewer assertion required", http.StatusUnauthorized)
