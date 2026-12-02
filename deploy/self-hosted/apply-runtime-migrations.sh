@@ -104,6 +104,26 @@ SELECT
       AND n.nspname NOT LIKE 'pg_toast%' AND n.nspname NOT LIKE 'pg_temp_%'
       AND NOT EXISTS (SELECT 1 FROM pg_policies p WHERE p.schemaname=n.nspname AND p.tablename=c.relname AND p.roles @> ARRAY['testagram_app']::name[])
   )
+  AND NOT EXISTS (
+    SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+    WHERE c.relkind IN ('r','p','v','m','f')
+      AND n.nspname NOT IN ('pg_catalog','information_schema')
+      AND n.nspname NOT LIKE 'pg_toast%' AND n.nspname NOT LIKE 'pg_temp_%'
+      AND NOT has_table_privilege('testagram_app',c.oid,'SELECT')
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM pg_namespace n
+    WHERE n.nspname NOT IN ('pg_catalog','information_schema')
+      AND n.nspname NOT LIKE 'pg_toast%' AND n.nspname NOT LIKE 'pg_temp_%'
+      AND NOT has_schema_privilege('testagram_app',n.oid,'USAGE')
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+    WHERE c.relkind IN ('r','p','v','m','f')
+      AND n.nspname NOT IN ('pg_catalog','information_schema')
+      AND n.nspname NOT LIKE 'pg_toast%' AND n.nspname NOT LIKE 'pg_temp_%'
+      AND (has_table_privilege('anon',c.oid,'SELECT') OR has_table_privilege('authenticated',c.oid,'SELECT'))
+  )
   AND to_regclass('testagram_local.messages') IS NOT NULL
   AND to_regclass('testagram_local.call_sessions') IS NOT NULL
   AND to_regclass('testagram_local.communication_outbox') IS NOT NULL
