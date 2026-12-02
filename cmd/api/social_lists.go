@@ -163,7 +163,7 @@ WHERE l.id=$1::uuid AND l.deleted_at IS NULL
     SELECT 1 FROM testagram_local.blocks b
     WHERE (b.blocker_id=l.owner_id AND b.blocked_id=$2::uuid)
        OR (b.blocker_id=$2::uuid AND b.blocked_id=l.owner_id)
-  )`, id).Scan(&owner, &visibility)
+  )`, id, uid).Scan(&owner, &visibility)
 	if err != nil || (owner != uid && visibility == "private") {
 		writeJSON(w, http.StatusNotFound, errorBody("LIST_NOT_FOUND", "List is unavailable", rid))
 		return
