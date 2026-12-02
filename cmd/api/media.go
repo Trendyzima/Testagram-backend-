@@ -584,6 +584,10 @@ func (s *service) mediaCDNDownloadURL(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	authorized := ownerID == userID
+	if !authorized && storageProvider != "data-centre" {
+		writeJSON(w, http.StatusNotFound, errorBody("MEDIA_NOT_FOUND", "Private media was not found for this account", id))
+		return
+	}
 	if !authorized {
 		err = s.db.QueryRow(r.Context(), socialStoryMediaVisibleSQL, body.Key, ownerID, userID).Scan(&authorized)
 	}
