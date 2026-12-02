@@ -9,6 +9,13 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
 END;
 $roles$;
+DO $role_safety$
+BEGIN
+  IF (SELECT rolbypassrls FROM pg_roles WHERE rolname='service_role') THEN
+    RAISE EXCEPTION 'Integration fixture must use a NOBYPASSRLS service_role to prove policy enforcement';
+  END IF;
+END;
+$role_safety$;
 DROP SCHEMA IF EXISTS testagram_local CASCADE;
 CREATE SCHEMA testagram_local;
 CREATE TABLE testagram_local.polls(id integer PRIMARY KEY);
@@ -33,6 +40,8 @@ INSERT INTO testagram_local.thread_likes VALUES (1);
 INSERT INTO testagram_local.thread_bookmarks VALUES (1);
 SQL
 
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f migrations/20261202_client_backend_rls_policies.sql
+# Replay proves the migration is safe for an interrupted/retried rollout.
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f migrations/20261202_client_backend_rls_policies.sql
 
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
