@@ -435,10 +435,13 @@ func (s *service) mediaCDNOrigin(w http.ResponseWriter, r *http.Request) {
 		if claimOwner == "" {
 			claimOwner = claims.Subject
 		}
-		if visibility != "private" || claimOwner != ownerID {
+		if visibility != "private" || claimOwner != ownerID || strings.TrimSpace(claims.Subject) == "" {
 			http.Error(w, "media authorization denied", http.StatusNotFound)
 			return
 		}
+		// The Backend has already checked the viewer's post/story relationship.
+		// Preserve the viewer identity for Data Centre audit and owner-scoped grants.
+		requesterID = claims.Subject
 	} else if visibility != "public" {
 		// No viewer assertion is accepted only for a canonical ready public asset.
 		http.Error(w, "viewer assertion required", http.StatusUnauthorized)
@@ -574,13 +577,42 @@ func (s *service) mediaCDNDownloadURL(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_MEDIA_REQUEST", "A valid media key is required", id))
 		return
 	}
-	var visibility, assetStatus, storageProvider string
-	err = s.db.QueryRow(r.Context(), "select visibility, status, storage_provider from testagram_media.assets where object_key=$1 and owner_id=$2", body.Key, userID).Scan(&visibility, &assetStatus, &storageProvider)
+	var ownerID, visibility, assetStatus, storageProvider string
+	err = s.db.QueryRow(r.Context(), "select owner_id::text,visibility,status,storage_provider from testagram_media.assets where object_key=$1", body.Key).Scan(&ownerID, &visibility, &assetStatus, &storageProvider)
 	if err != nil || visibility != "private" || assetStatus != "ready" || storageProvider == "fresh-b2-r2" {
 		writeJSON(w, http.StatusNotFound, errorBody("MEDIA_NOT_FOUND", "Private media was not found for this account", id))
 		return
 	}
-	assertion, expiresAt, err := s.cdnMediaAssertions.Issue(body.Key, userID, time.Now())
+	authorized := ownerID == userID
+	if !authorized {
+		err = s.db.QueryRow(r.Context(), `
+SELECT EXISTS(
+  SELECT 1
+  FROM testagram_local.stories st
+  JOIN testagram_local.accounts author ON author.user_id=st.author_id
+  WHERE st.media_key=$1 AND st.author_id=$2::uuid
+    AND st.status='active' AND st.deleted_at IS NULL AND st.expires_at>now()
+    AND author.account_status='active'
+    AND (
+      st.author_id=$3::uuid
+      OR (st.visibility='public' AND NOT author.protected_account)
+      OR (st.visibility='followers' AND EXISTS(
+        SELECT 1 FROM testagram_local.follows f
+        WHERE f.follower_id=$3::uuid AND f.following_id=st.author_id AND f.status='accepted'
+      ))
+    )
+    AND NOT EXISTS(
+      SELECT 1 FROM testagram_local.blocks b
+      WHERE (b.blocker_id=$3::uuid AND b.blocked_id=st.author_id)
+         OR (b.blocker_id=st.author_id AND b.blocked_id=$3::uuid)
+    )
+)`, body.Key, ownerID, userID).Scan(&authorized)
+	}
+	if err != nil || !authorized {
+		writeJSON(w, http.StatusNotFound, errorBody("MEDIA_NOT_FOUND", "Private media was not found for this account", id))
+		return
+	}
+	assertion, expiresAt, err := s.cdnMediaAssertions.IssueForViewer(body.Key, ownerID, userID, time.Now())
 	if err != nil {
 		writeJSON(w, http.StatusForbidden, errorBody("MEDIA_ACCESS_DENIED", "This private media object cannot be authorized", id))
 		return
