@@ -115,18 +115,29 @@ class ProviderMachineSpecTests(unittest.TestCase):
         self.assertTrue(report["ok"])
         self.assertTrue(report["checks"]["recommended_capacity"]["ok"])
 
-    def test_machine_with_forced_idle_pause_is_rejected(self):
+    def test_native_idle_pause_is_accepted_with_wake_on_use_strategy(self):
         self.machine["autoSuspendAfterSeconds"] = 1800
         report, errors = MACHINE.validate(self.machine, "testagramdb", 4, 8192, 20)
-        self.assertTrue(errors)
-        self.assertFalse(report["ok"])
-        self.assertFalse(report["checks"]["always_on"]["ok"])
+        self.assertFalse(errors)
+        self.assertTrue(report["ok"])
+        self.assertEqual(report["wake_strategy"], "native_wake_on_use")
+        self.assertTrue(report["checks"]["idle_suspend_policy"]["ok"])
 
-    def test_machine_without_provider_idle_policy_field_is_rejected(self):
+    def test_always_on_policy_is_accepted(self):
+        self.machine["autoSuspendAfterSeconds"] = 0
+        report, errors = MACHINE.validate(self.machine, "testagramdb", 4, 8192, 20)
+        self.assertFalse(errors)
+        self.assertEqual(report["wake_strategy"], "always_on")
+
+    def test_missing_or_malformed_provider_idle_policy_is_rejected(self):
         del self.machine["autoSuspendAfterSeconds"]
         report, errors = MACHINE.validate(self.machine, "testagramdb", 4, 8192, 20)
         self.assertTrue(errors)
-        self.assertFalse(report["checks"]["always_on"]["ok"])
+        self.assertFalse(report["checks"]["idle_suspend_policy"]["ok"])
+        self.machine["autoSuspendAfterSeconds"] = -1
+        report, errors = MACHINE.validate(self.machine, "testagramdb", 4, 8192, 20)
+        self.assertTrue(errors)
+        self.assertFalse(report["checks"]["idle_suspend_policy"]["ok"])
 
     def test_machine_with_wrong_name_or_small_spec_is_rejected(self):
         self.machine["name"] = "shared-dev"
