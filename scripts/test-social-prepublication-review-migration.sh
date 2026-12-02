@@ -39,6 +39,8 @@ BEGIN
   INSERT INTO testagram_local.social_prepublication_reviews(author_id,key_hash,request_hash,content,requested_visibility,moderation)
   VALUES(author,repeat('a',64),repeat('b',64),'A pending private review','public','{"action":"review"}'::jsonb)
   RETURNING id INTO review;
+  INSERT INTO testagram_local.social_prepublication_events(review_id,actor_kind,actor_id,event_type,payload)
+    VALUES(review,'author',author,'submitted','{"visibility":"public"}'::jsonb);
   IF NOT EXISTS (SELECT 1 FROM testagram_local.social_prepublication_reviews WHERE id=review AND status='pending') THEN
     RAISE EXCEPTION 'pre-publication submission did not persist as pending';
   END IF;
