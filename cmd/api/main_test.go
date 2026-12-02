@@ -225,14 +225,14 @@ func TestCapabilityDoesNotFallbackToExternalGateway(t *testing.T) {
 	response := httptest.NewRecorder()
 	(&service{upstream: upstream.Client()}).routes().ServeHTTP(response, request)
 
-	if response.Code != http.StatusNotImplemented {
-		t.Fatalf("unsupported capability status = %d, want %d: %s", response.Code, http.StatusNotImplemented, response.Body.String())
+	if response.Code != http.StatusServiceUnavailable {
+		t.Fatalf("write capability without a rate-limit store status = %d, want %d: %s", response.Code, http.StatusServiceUnavailable, response.Body.String())
 	}
 	if upstreamCalls != 0 {
 		t.Fatalf("legacy upstream was called %d times", upstreamCalls)
 	}
-	if !strings.Contains(response.Body.String(), "CAPABILITY_NOT_IMPLEMENTED") {
-		t.Fatalf("expected explicit fail-closed response, got %s", response.Body.String())
+	if !strings.Contains(response.Body.String(), "CAPABILITY_RATE_LIMIT_UNAVAILABLE") {
+		t.Fatalf("expected explicit write-rate-limit fail-closed response, got %s", response.Body.String())
 	}
 }
 
