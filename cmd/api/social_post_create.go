@@ -236,16 +236,16 @@ func (s *service) socialPostCreate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, errorBody("POST_REVIEW_INCONSISTENT", "Approved submission is awaiting its committed post record", requestID))
 		return
 	}
-	moderation := socialModerationResult{Action: "review", Reason: "Native Testagram staff review is required before publication"}
-	if s.moderation != nil {
-		moderationCtx, cancelModeration := context.WithTimeout(r.Context(), 12*time.Second)
-		moderationResult, moderationErr := s.moderation.Analyze(moderationCtx, input.Content)
-		cancelModeration()
-		if moderationErr != nil {
-			writeJSON(w, http.StatusServiceUnavailable, errorBody("POST_MODERATION_UNAVAILABLE", "Content moderation is temporarily unavailable; no post was published", requestID))
-			return
-		}
-		moderation = moderationResult
+	if s.moderation == nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("POST_MODERATION_UNAVAILABLE", "Post publishing is temporarily unavailable because native content moderation is not configured", requestID))
+		return
+	}
+	moderationCtx, cancelModeration := context.WithTimeout(r.Context(), 12*time.Second)
+	moderation, moderationErr := s.moderation.Analyze(moderationCtx, input.Content)
+	cancelModeration()
+	if moderationErr != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("POST_MODERATION_UNAVAILABLE", "Content moderation is temporarily unavailable; no post was published", requestID))
+		return
 	}
 	if moderation.Action != "pass" {
 		reviewID, created, queueErr := s.enqueueSocialPrepublicationReview(r.Context(), userID, keyHash, requestHash, input, moderation, requestID)
