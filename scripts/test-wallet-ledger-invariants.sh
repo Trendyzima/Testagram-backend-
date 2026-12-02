@@ -13,7 +13,8 @@ CREATE TABLE testagram_local.wallet_transfers(
 );
 CREATE TABLE testagram_local.wallet_ledger_entries(
   id BIGSERIAL PRIMARY KEY,
-  transfer_id UUID NOT NULL REFERENCES testagram_local.wallet_transfers(id),
+  transfer_id UUID REFERENCES testagram_local.wallet_transfers(id),
+  topup_id UUID,
   user_id UUID NOT NULL,
   direction TEXT NOT NULL CHECK(direction IN ('debit','credit')),
   amount NUMERIC(20,2) NOT NULL CHECK(amount>0),
@@ -32,6 +33,11 @@ INSERT INTO testagram_local.wallet_ledger_entries(transfer_id,user_id,direction,
 ('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000012','credit',25.00,'KES');
 COMMIT;
 SQL
+
+-- External M-Pesa top-up credits have no peer transfer row and remain valid
+-- when linked to their own verified topup_id.
+INSERT INTO testagram_local.wallet_ledger_entries(transfer_id,topup_id,user_id,direction,amount,currency)
+VALUES(NULL,'00000000-0000-4000-8000-000000000099','00000000-0000-4000-8000-000000000012','credit',100.00,'KES');
 
 if psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
 BEGIN;
