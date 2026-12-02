@@ -540,12 +540,13 @@ func TestNativeSignupCreatesUnverifiedIdentityAndQueuesVerificationEmail(t *test
 	if err := json.Unmarshal(resendPlain, &resent); err != nil {
 		t.Fatal(err)
 	}
-	const otpMarker = `letter-spacing:8px">`
-	resentOTPStart := strings.Index(resent.HTML, otpMarker)
-	if resentOTPStart < 0 || len(resent.HTML) < resentOTPStart+len(otpMarker)+6 {
+	const resentOTPPrefix = "Enter this verification code in Testagram:</p><p>"
+	resentOTPStart := strings.Index(resent.HTML, resentOTPPrefix)
+	if resentOTPStart < 0 || len(resent.HTML) < resentOTPStart+len(resentOTPPrefix)+6 {
 		t.Fatalf("resent verification email is missing its six-digit OTP: %s", resent.HTML)
 	}
-	resentOTP := resent.HTML[resentOTPStart+len(otpMarker) : resentOTPStart+len(otpMarker)+6]
+	resentOTPStart += len(resentOTPPrefix)
+	resentOTP := resent.HTML[resentOTPStart : resentOTPStart+6]
 	if resentOTP == otpAccount.otp {
 		t.Fatal("resend reused the previously consumed OTP")
 	}
