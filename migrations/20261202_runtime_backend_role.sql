@@ -18,7 +18,7 @@ CREATE ROLE testagram_app WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHER
 \endif
 ALTER ROLE testagram_app WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD :'app_password';
 
-SELECT format('GRANT CONNECT ON DATABASE %I TO testagram_app', current_database()) \gexec;
+SELECT format('GRANT CONNECT ON DATABASE %I TO testagram_app', current_database()) \gexec
 
 DO $role_safety$
 DECLARE app_role OID;
