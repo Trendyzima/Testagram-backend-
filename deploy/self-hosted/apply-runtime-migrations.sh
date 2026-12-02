@@ -40,6 +40,7 @@ migrations=(
   20261202_client_backend_rls_policies.sql
   20261201_social_safety_lifecycle.sql
   20261202_social_product_backend_rls.sql
+  20261202_story_idempotency.sql
   20261202_communication_wallet_notification_rls.sql
   20261202_communication_outbox_lease_fencing.sql
   20261202_wallet_ledger_invariants.sql
@@ -81,6 +82,8 @@ SELECT
   AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='testagram_local.wallet_transfers'::regclass AND tgname='wallet_transfers_immutable' AND NOT tgisinternal)
   AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='testagram_local.wallet_ledger_entries'::regclass AND tgname='wallet_ledger_entries_immutable' AND NOT tgisinternal)
   AND (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='testagram_local' AND c.relname IN ('social_lists','social_list_members','social_list_posts','post_drafts','scheduled_posts','stories','story_views','story_reactions','social_reports','social_moderation_actions','social_moderation_appeals','social_safety_events') AND c.relrowsecurity) = 12
+  AND EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname='testagram_local' AND indexname='social_stories_author_client_id_uidx')
+  AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='testagram_local' AND table_name='stories' AND column_name='client_story_id')
   AND to_regclass('testagram_local.messages') IS NOT NULL
   AND to_regclass('testagram_local.call_sessions') IS NOT NULL
   AND to_regclass('testagram_local.communication_outbox') IS NOT NULL
