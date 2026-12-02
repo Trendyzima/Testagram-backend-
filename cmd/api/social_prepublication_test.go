@@ -23,3 +23,28 @@ func TestNormalizeSocialPrepublicationDecision(t *testing.T) {
 		}
 	}
 }
+
+func TestSocialPrepublicationAuthorCanPublish(t *testing.T) {
+	cases := []struct {
+		name      string
+		status    string
+		protected bool
+		visibility string
+		want      bool
+	}{
+		{name: "active public account", status: "active", visibility: "public", want: true},
+		{name: "active followers account", status: "active", protected: true, visibility: "followers", want: true},
+		{name: "active private account", status: "active", protected: true, visibility: "private", want: true},
+		{name: "protected account cannot publish public", status: "active", protected: true, visibility: "public", want: false},
+		{name: "suspended account cannot publish", status: "suspended", visibility: "public", want: false},
+		{name: "disabled account cannot publish", status: "disabled", visibility: "followers", want: false},
+		{name: "unknown status fails closed", status: "unknown", visibility: "private", want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := socialPrepublicationAuthorCanPublish(tc.status, tc.protected, tc.visibility); got != tc.want {
+				t.Fatalf("socialPrepublicationAuthorCanPublish()=%v, want %v", got, tc.want)
+			}
+		})
+	}
+}
