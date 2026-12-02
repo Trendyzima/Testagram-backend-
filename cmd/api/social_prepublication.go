@@ -25,6 +25,10 @@ func normalizeSocialPrepublicationDecision(in *socialPrepublicationDecisionInput
 		utf8.RuneCountInString(in.Reason) >= 8 && utf8.RuneCountInString(in.Reason) <= 2000
 }
 
+func socialPrepublicationAuthorCanPublish(accountStatus string, protectedAccount bool, visibility string) bool {
+	return accountStatus == "active" && !(visibility == "public" && protectedAccount)
+}
+
 func existingSocialPrepublicationReview(ctx context.Context, queryer interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }, authorID, keyHash, requestHash string) (string, string, bool, error) {
@@ -299,7 +303,7 @@ func (s *service) socialPrepublicationDecision(w http.ResponseWriter, r *http.Re
 		writeJSON(w, http.StatusServiceUnavailable, errorBody("REVIEW_AUTHOR_CHECK_FAILED", "The author account could not be revalidated", requestID(r)))
 		return
 	}
-	if input.Decision == "approve" && (accountStatus != "active" || (visibility == "public" && protectedAccount)) {
+	if input.Decision == "approve" && !socialPrepublicationAuthorCanPublish(accountStatus, protectedAccount, visibility) {
 		writeJSON(w, http.StatusConflict, errorBody("REVIEW_AUTHOR_NOT_ELIGIBLE", "The author account is no longer eligible for the requested publication visibility", requestID(r)))
 		return
 	}
