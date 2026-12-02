@@ -1,0 +1,574 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+type socialDraftPayload struct {
+	Content     string         `json:"content"`
+	Visibility  string         `json:"visibility"`
+	MediaKeys   []string       `json:"media_keys"`
+	PollPayload map[string]any `json:"poll_payload"`
+}
+
+type socialDraftCreateInput struct {
+	socialDraftPayload
+	ClientDraftID string `json:"client_draft_id"`
+}
+
+type socialStoryCreateInput struct {
+	MediaKey   string `json:"media_key"`
+	Caption    string `json:"caption"`
+	Visibility string `json:"visibility"`
+}
+
+type socialStoryReactionInput struct {
+	Reaction string `json:"reaction"`
+}
+
+const socialStoryVisibleSQL = `
+SELECT EXISTS(
+  SELECT 1
+  FROM testagram_local.stories st
+  JOIN testagram_local.accounts author ON author.user_id=st.author_id
+  WHERE st.id=$1::uuid AND st.status='active' AND st.deleted_at IS NULL
+    AND st.expires_at>now() AND author.account_status='active'
+    AND (
+      st.author_id=$2::uuid
+      OR (st.visibility='public' AND NOT author.protected_account)
+      OR (st.visibility='followers' AND EXISTS(
+        SELECT 1 FROM testagram_local.follows f
+        WHERE f.follower_id=$2::uuid AND f.following_id=st.author_id AND f.status='accepted'
+      ))
+    )
+    AND NOT EXISTS(
+      SELECT 1 FROM testagram_local.blocks b
+      WHERE (b.blocker_id=$2::uuid AND b.blocked_id=st.author_id)
+         OR (b.blocker_id=st.author_id AND b.blocked_id=$2::uuid)
+    )
+)`
+
+func normalizeSocialDraftPayload(in *socialDraftPayload) bool {
+	in.Content = strings.TrimSpace(in.Content)
+	in.Visibility = strings.ToLower(strings.TrimSpace(in.Visibility))
+	if in.Visibility == "" {
+		in.Visibility = "public"
+	}
+	if len([]rune(in.Content)) > 10000 || len(in.MediaKeys) > 16 {
+		return false
+	}
+	if in.Visibility != "public" && in.Visibility != "followers" && in.Visibility != "private" {
+		return false
+	}
+	if in.PollPayload == nil {
+		in.PollPayload = map[string]any{}
+	}
+	seen := make(map[string]struct{}, len(in.MediaKeys))
+	for i, key := range in.MediaKeys {
+		key = strings.TrimSpace(key)
+		if key == "" || len(key) > 512 {
+			return false
+		}
+		if _, ok := seen[key]; ok {
+			return false
+		}
+		seen[key] = struct{}{}
+		in.MediaKeys[i] = key
+	}
+	return true
+}
+
+func (s *service) validateDraftMediaKeys(ctx context.Context, userID string, keys []string) bool {
+	if len(keys) == 0 {
+		return true
+	}
+	var count int
+	err := s.db.QueryRow(ctx, `
+SELECT count(*) FROM testagram_media.assets
+WHERE object_key=ANY($1::text[]) AND owner_id=$2::uuid AND status='ready'`, keys, userID).Scan(&count)
+	return err == nil && count == len(keys)
+}
+
+func (s *service) socialDraftsList(w http.ResponseWriter, r *http.Request) {
+	uid, rid, ok := s.socialAuth(w, r)
+	if !ok {
+		return
+	}
+	rows, err := s.db.Query(r.Context(), `
+SELECT id::text,content,visibility,media_keys,poll_payload,client_draft_id,created_at,updated_at
+FROM testagram_local.post_drafts
+WHERE author_id=$1::uuid
+ORDER BY updated_at DESC,id DESC
+LIMIT 100`, uid)
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("DRAFTS_UNAVAILABLE", "Drafts could not be loaded", rid))
+		return
+	}
+	defer rows.Close()
+	items := make([]map[string]any, 0)
+	for rows.Next() {
+		var id, content, visibility, clientDraftID string
+		var mediaKeys, pollPayload []byte
+		var createdAt, updatedAt time.Time
+		if err := rows.Scan(&id, &content, &visibility, &mediaKeys, &pollPayload, &clientDraftID, &createdAt, &updatedAt); err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, errorBody("DRAFTS_UNAVAILABLE", "Draft data could not be decoded", rid))
+			return
+		}
+		items = append(items, map[string]any{"id": id, "content": content, "visibility": visibility, "media_keys": json.RawMessage(mediaKeys), "poll_payload": json.RawMessage(pollPayload), "client_draft_id": clientDraftID, "created_at": createdAt, "updated_at": updatedAt})
+	}
+	if err := rows.Err(); err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("DRAFTS_UNAVAILABLE", "Drafts could not be loaded", rid))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"items": items}, "error": nil, "request_id": rid})
+}
+
+func (s *service) socialDraftCreate(w http.ResponseWriter, r *http.Request) {
+	uid, rid, ok := s.socialAuth(w, r)
+	if !ok {
+		return
+	}
+	if !s.socialWriteAllowed(w, r, uid, rid, "social_draft_write", 60) {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	var input socialDraftCreateInput
+	if err := decoder.Decode(&input); err != nil || decoder.Decode(&struct{}{}) != io.EOF {
+		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_DRAFT", "Draft payload is invalid", rid))
+		return
+	}
+	input.ClientDraftID = strings.TrimSpace(input.ClientDraftID)
+	if len(input.ClientDraftID) < 8 || len(input.ClientDraftID) > 128 || !normalizeSocialDraftPayload(&input.socialDraftPayload) {
+		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_DRAFT", "Draft content, visibility or client_draft_id is invalid", rid))
+		return
+	}
+	if !s.validateDraftMediaKeys(r.Context(), uid, input.MediaKeys) {
+		writeJSON(w, http.StatusUnprocessableEntity, errorBody("DRAFT_MEDIA_UNAVAILABLE", "Every draft media object must be ready and owned by the authenticated account", rid))
+		return
+	}
+	mediaJSON, _ := json.Marshal(input.MediaKeys)
+	pollJSON, _ := json.Marshal(input.PollPayload)
+	var id string
+	var createdAt, updatedAt time.Time
+	err := s.db.QueryRow(r.Context(), `
+INSERT INTO testagram_local.post_drafts(author_id,content,visibility,media_keys,poll_payload,client_draft_id)
+VALUES($1::uuid,$2,$3,$4::jsonb,$5::jsonb,$6)
+ON CONFLICT(author_id,client_draft_id) DO UPDATE
+SET content=EXCLUDED.content,visibility=EXCLUDED.visibility,media_keys=EXCLUDED.media_keys,
+    poll_payload=EXCLUDED.poll_payload,updated_at=now()
+RETURNING id::text,created_at,updated_at`,
+		uid, input.Content, input.Visibility, string(mediaJSON), string(pollJSON), input.ClientDraftID,
+	).Scan(&id, &createdAt, &updatedAt)
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("DRAFT_SAVE_FAILED", "Draft could not be saved", rid))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"id": id, "client_draft_id": input.ClientDraftID, "created_at": createdAt, "updated_at": updatedAt}, "error": nil, "request_id": rid})
+}
+
+func (s *service) socialDraftRead(w http.ResponseWriter, r *http.Request) {
+	uid, rid, ok := s.socialAuth(w, r)
+	if !ok {
+		return
+	}
+	id := strings.ToLower(strings.TrimSpace(r.PathValue("draft_id")))
+	if !socialUUIDPattern.MatchString(id) {
+		writeJSON(w, http.StatusNotFound, errorBody("DRAFT_NOT_FOUND", "Draft was not found", rid))
+		return
+	}
+	var content, visibility, clientDraftID string
+	var mediaKeys, pollPayload []byte
+	var createdAt, updatedAt time.Time
+	err := s.db.QueryRow(r.Context(), `
+SELECT content,visibility,media_keys,poll_payload,client_draft_id,created_at,updated_at
+FROM testagram_local.post_drafts
+WHERE id=$1::uuid AND author_id=$2::uuid`, id, uid).Scan(
+		&content, &visibility, &mediaKeys, &pollPayload, &clientDraftID, &createdAt, &updatedAt,
+	)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, errorBody("DRAFT_NOT_FOUND", "Draft was not found", rid))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"id": id, "content": content, "visibility": visibility, "media_keys": json.RawMessage(mediaKeys), "poll_payload": json.RawMessage(pollPayload), "client_draft_id": clientDraftID, "created_at": createdAt, "updated_at": updatedAt}, "error": nil, "request_id": rid})
+}
+
+func (s *service) socialDraftUpdate(w http.ResponseWriter, r *http.Request) {
+	uid, rid, ok := s.socialAuth(w, r)
+	if !ok {
+		return
+	}
+	if !s.socialWriteAllowed(w, r, uid, rid, "social_draft_write", 60) {
+		return
+	}
+	id := strings.ToLower(strings.TrimSpace(r.PathValue("draft_id")))
+	if !socialUUIDPattern.MatchString(id) {
+		writeJSON(w, http.StatusNotFound, errorBody("DRAFT_NOT_FOUND", "Draft was not found", rid))
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	var input socialDraftPayload
+	if err := decoder.Decode(&input); err != nil || decoder.Decode(&struct{}{}) != io.EOF || !normalizeSocialDraftPayload(&input) {
+		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_DRAFT", "Draft payload is invalid", rid))
+		return
+	}
+	if !s.validateDraftMediaKeys(r.Context(), uid, input.MediaKeys) {
+		writeJSON(w, http.StatusUnprocessableEntity, errorBody("DRAFT_MEDIA_UNAVAILABLE", "Every draft media object must be ready and owned by the authenticated account", rid))
+		return
+	}
+	mediaJSON, _ := json.Marshal(input.MediaKeys)
+	pollJSON, _ := json.Marshal(input.PollPayload)
+	tag, err := s.db.Exec(r.Context(), `
+UPDATE testagram_local.post_drafts
+SET content=$3,visibility=$4,media_keys=$5::jsonb,poll_payload=$6::jsonb,updated_at=now()
+WHERE id=$1::uuid AND author_id=$2::uuid`, id, uid, input.Content, input.Visibility, string(mediaJSON), string(pollJSON))
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("DRAFT_SAVE_FAILED", "Draft could not be saved", rid))
+		return
+	}
+	if tag.RowsAffected() != 1 {
+		writeJSON(w, http.StatusNotFound, errorBody("DRAFT_NOT_FOUND", "Draft was not found", rid))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"id": id, "updated": true}, "error": nil, "request_id": rid})
+}
+
+func (s *service) socialDraftDelete(w http.ResponseWriter, r *http.Request) {
+	uid, rid, ok := s.socialAuth(w, r)
+	if !ok {
+		return
+	}
+	if !s.socialWriteAllowed(w, r, uid, rid, "social_draft_write", 60) {
+		return
+	}
+	id := strings.ToLower(strings.TrimSpace(r.PathValue("draft_id")))
+	if !socialUUIDPattern.MatchString(id) {
+		writeJSON(w, http.StatusNotFound, errorBody("DRAFT_NOT_FOUND", "Draft was not found", rid))
+		return
+	}
+	tag, err := s.db.Exec(r.Context(), `DELETE FROM testagram_local.post_drafts WHERE id=$1::uuid AND author_id=$2::uuid`, id, uid)
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("DRAFT_DELETE_FAILED", "Draft could not be deleted", rid))
+		return
+	}
+	if tag.RowsAffected() != 1 {
+		writeJSON(w, http.StatusNotFound, errorBody("DRAFT_NOT_FOUND", "Draft was not found", rid))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"id": id, "deleted": true}, "error": nil, "request_id": rid})
+}
+
+func (s *service) socialStoriesList(w http.ResponseWriter, r *http.Request) {
+	uid, rid, ok := s.socialAuth(w, r)
+	if !ok {
+		return
+	}
+	rows, err := s.db.Query(r.Context(), `
+SELECT st.id::text,st.author_id::text,st.media_key,st.media_type,st.caption,st.visibility,st.created_at,st.expires_at
+FROM testagram_local.stories st
+JOIN testagram_local.accounts author ON author.user_id=st.author_id
+WHERE st.status='active' AND st.deleted_at IS NULL AND st.expires_at>now()
+  AND author.account_status='active'
+  AND (
+    st.author_id=$1::uuid
+    OR (st.visibility='public' AND NOT author.protected_account)
+    OR (st.visibility='followers' AND EXISTS(
+      SELECT 1 FROM testagram_local.follows f
+      WHERE f.follower_id=$1::uuid AND f.following_id=st.author_id AND f.status='accepted'
+    ))
+  )
+  AND NOT EXISTS(
+    SELECT 1 FROM testagram_local.blocks b
+    WHERE (b.blocker_id=$1::uuid AND b.blocked_id=st.author_id)
+       OR (b.blocker_id=st.author_id AND b.blocked_id=$1::uuid)
+  )
+ORDER BY st.created_at DESC,st.id DESC
+LIMIT 100`, uid)
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("STORIES_UNAVAILABLE", "Stories could not be loaded", rid))
+		return
+	}
+	defer rows.Close()
+	items := make([]map[string]any, 0)
+	for rows.Next() {
+		var id, authorID, mediaKey, mediaType, caption, visibility string
+		var createdAt, expiresAt time.Time
+		if err := rows.Scan(&id, &authorID, &mediaKey, &mediaType, &caption, &visibility, &createdAt, &expiresAt); err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, errorBody("STORIES_UNAVAILABLE", "Story data could not be decoded", rid))
+			return
+		}
+		items = append(items, map[string]any{"id": id, "author_id": authorID, "media_key": mediaKey, "media_type": mediaType, "caption": caption, "visibility": visibility, "created_at": createdAt, "expires_at": expiresAt})
+	}
+	if err := rows.Err(); err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("STORIES_UNAVAILABLE", "Stories could not be loaded", rid))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"items": items}, "error": nil, "request_id": rid})
+}
+
+func (s *service) socialStoryCreate(w http.ResponseWriter, r *http.Request) {
+	uid, rid, ok := s.socialAuth(w, r)
+	if !ok {
+		return
+	}
+	if !s.socialWriteAllowed(w, r, uid, rid, "social_story_write", 30) {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	var input socialStoryCreateInput
+	if err := decoder.Decode(&input); err != nil || decoder.Decode(&struct{}{}) != io.EOF {
+		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_STORY", "Story payload is invalid", rid))
+		return
+	}
+	input.MediaKey = strings.TrimSpace(input.MediaKey)
+	input.Caption = strings.TrimSpace(input.Caption)
+	input.Visibility = strings.ToLower(strings.TrimSpace(input.Visibility))
+	if input.Visibility == "" {
+		input.Visibility = "followers"
+	}
+	if input.MediaKey == "" || len(input.MediaKey) > 512 || len([]rune(input.Caption)) > 1000 {
+		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_STORY", "Story media key or caption is invalid", rid))
+		return
+	}
+	if input.Visibility == "close_friends" {
+		writeJSON(w, http.StatusUnprocessableEntity, errorBody("CLOSE_FRIENDS_NOT_CONFIGURED", "Close-friends story visibility is unavailable until close-friends membership is configured", rid))
+		return
+	}
+	if input.Visibility != "public" && input.Visibility != "followers" {
+		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_STORY_VISIBILITY", "Story visibility must be public or followers", rid))
+		return
+	}
+	var mediaVisibility, contentType string
+	err := s.db.QueryRow(r.Context(), `
+SELECT visibility,content_type
+FROM testagram_media.assets
+WHERE object_key=$1 AND owner_id=$2::uuid AND status='ready'`, input.MediaKey, uid).Scan(&mediaVisibility, &contentType)
+	if err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, errorBody("STORY_MEDIA_UNAVAILABLE", "Story media must be a ready object owned by the authenticated account", rid))
+		return
+	}
+	mediaType := ""
+	if strings.HasPrefix(strings.ToLower(contentType), "image/") {
+		mediaType = "image"
+	} else if strings.HasPrefix(strings.ToLower(contentType), "video/") {
+		mediaType = "video"
+	} else {
+		writeJSON(w, http.StatusUnprocessableEntity, errorBody("STORY_MEDIA_TYPE_UNSUPPORTED", "Stories support image and video media only", rid))
+		return
+	}
+	if (input.Visibility == "public" && mediaVisibility != "public") ||
+		(input.Visibility == "followers" && mediaVisibility != "private") {
+		writeJSON(w, http.StatusUnprocessableEntity, errorBody("STORY_MEDIA_VISIBILITY_MISMATCH", "Public stories require public media and follower-only stories require private media", rid))
+		return
+	}
+	var id string
+	var createdAt, expiresAt time.Time
+	err = s.db.QueryRow(r.Context(), `
+INSERT INTO testagram_local.stories(author_id,media_key,media_type,caption,visibility,expires_at)
+VALUES($1::uuid,$2,$3,$4,$5,now()+interval '24 hours')
+RETURNING id::text,created_at,expires_at`, uid, input.MediaKey, mediaType, input.Caption, input.Visibility).Scan(&id, &createdAt, &expiresAt)
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("STORY_CREATE_FAILED", "Story could not be created", rid))
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "data": map[string]any{"id": id, "author_id": uid, "media_key": input.MediaKey, "media_type": mediaType, "caption": input.Caption, "visibility": input.Visibility, "created_at": createdAt, "expires_at": expiresAt}, "error": nil, "request_id": rid})
+}
+
+func (s *service) socialStoryRead(w http.ResponseWriter, r *http.Request) {
+	uid, rid, ok := s.socialAuth(w, r)
+	if !ok {
+		return
+	}
+	id := strings.ToLower(strings.TrimSpace(r.PathValue("story_id")))
+	if !socialUUIDPattern.MatchString(id) {
+		writeJSON(w, http.StatusNotFound, errorBody("STORY_NOT_FOUND", "Story was not found", rid))
+		return
+	}
+	var visible bool
+	if err := s.db.QueryRow(r.Context(), socialStoryVisibleSQL, id, uid).Scan(&visible); err != nil || !visible {
+		writeJSON(w, http.StatusNotFound, errorBody("STORY_NOT_FOUND", "Story was not found", rid))
+		return
+	}
+	var authorID, mediaKey, mediaType, caption, visibility string
+	var createdAt, expiresAt time.Time
+	err := s.db.QueryRow(r.Context(), `
+SELECT author_id::text,media_key,media_type,caption,visibility,created_at,expires_at
+FROM testagram_local.stories
+WHERE id=$1::uuid AND status='active' AND deleted_at IS NULL AND expires_at>now()`, id).Scan(
+		&authorID, &mediaKey, &mediaType, &caption, &visibility, &createdAt, &expiresAt,
+	)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, errorBody("STORY_NOT_FOUND", "Story was not found", rid))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"id": id, "author_id": authorID, "media_key": mediaKey, "media_type": mediaType, "caption": caption, "visibility": visibility, "created_at": createdAt, "expires_at": expiresAt}, "error": nil, "request_id": rid})
+}
+
+func (s *service) socialStoryView(w http.ResponseWriter, r *http.Request) {
+	uid, rid, ok := s.socialAuth(w, r)
+	if !ok {
+		return
+	}
+	id := strings.ToLower(strings.TrimSpace(r.PathValue("story_id")))
+	if !socialUUIDPattern.MatchString(id) {
+		writeJSON(w, http.StatusNotFound, errorBody("STORY_NOT_FOUND", "Story was not found", rid))
+		return
+	}
+	tx, err := s.db.Begin(r.Context())
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("STORY_VIEW_FAILED", "Story view could not be recorded", rid))
+		return
+	}
+	defer tx.Rollback(context.Background())
+	var visible bool
+	if err := tx.QueryRow(r.Context(), socialStoryVisibleSQL, id, uid).Scan(&visible); err != nil || !visible {
+		writeJSON(w, http.StatusNotFound, errorBody("STORY_NOT_FOUND", "Story was not found", rid))
+		return
+	}
+	var authorID string
+	if err := tx.QueryRow(r.Context(), "SELECT author_id::text FROM testagram_local.stories WHERE id=$1::uuid", id).Scan(&authorID); err != nil {
+		writeJSON(w, http.StatusNotFound, errorBody("STORY_NOT_FOUND", "Story was not found", rid))
+		return
+	}
+	if authorID == uid {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"viewed": false, "is_owner": true}, "error": nil, "request_id": rid})
+		return
+	}
+	_, err = tx.Exec(r.Context(), `
+INSERT INTO testagram_local.story_views(story_id,viewer_id)
+VALUES($1::uuid,$2::uuid) ON CONFLICT(story_id,viewer_id) DO NOTHING`, id, uid)
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("STORY_VIEW_FAILED", "Story view could not be recorded", rid))
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("STORY_VIEW_FAILED", "Story view could not be recorded", rid))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"viewed": true}, "error": nil, "request_id": rid})
+}
+
+func (s *service) socialStoryReact(w http.ResponseWriter, r *http.Request) {
+	uid, rid, ok := s.socialAuth(w, r)
+	if !ok {
+		return
+	}
+	if !s.socialWriteAllowed(w, r, uid, rid, "social_story_reaction", 60) {
+		return
+	}
+	id := strings.ToLower(strings.TrimSpace(r.PathValue("story_id")))
+	if !socialUUIDPattern.MatchString(id) {
+		writeJSON(w, http.StatusNotFound, errorBody("STORY_NOT_FOUND", "Story was not found", rid))
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 2<<10)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	var input socialStoryReactionInput
+	if err := decoder.Decode(&input); err != nil || decoder.Decode(&struct{}{}) != io.EOF {
+		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_STORY_REACTION", "Story reaction is invalid", rid))
+		return
+	}
+	input.Reaction = strings.TrimSpace(input.Reaction)
+	if len([]rune(input.Reaction)) < 1 || len([]rune(input.Reaction)) > 32 {
+		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_STORY_REACTION", "Story reaction is invalid", rid))
+		return
+	}
+	tx, err := s.db.Begin(r.Context())
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("STORY_REACTION_FAILED", "Story reaction could not be saved", rid))
+		return
+	}
+	defer tx.Rollback(context.Background())
+	var visible bool
+	if err := tx.QueryRow(r.Context(), socialStoryVisibleSQL, id, uid).Scan(&visible); err != nil || !visible {
+		writeJSON(w, http.StatusNotFound, errorBody("STORY_NOT_FOUND", "Story was not found", rid))
+		return
+	}
+	var authorID string
+	if err := tx.QueryRow(r.Context(), "SELECT author_id::text FROM testagram_local.stories WHERE id=$1::uuid", id).Scan(&authorID); err != nil {
+		writeJSON(w, http.StatusNotFound, errorBody("STORY_NOT_FOUND", "Story was not found", rid))
+		return
+	}
+	if authorID == uid {
+		writeJSON(w, http.StatusBadRequest, errorBody("STORY_SELF_REACTION", "You cannot react to your own story", rid))
+		return
+	}
+	_, err = tx.Exec(r.Context(), `
+INSERT INTO testagram_local.story_reactions(story_id,user_id,reaction)
+VALUES($1::uuid,$2::uuid,$3)
+ON CONFLICT(story_id,user_id) DO UPDATE SET reaction=EXCLUDED.reaction,created_at=now()`, id, uid, input.Reaction)
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("STORY_REACTION_FAILED", "Story reaction could not be saved", rid))
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("STORY_REACTION_FAILED", "Story reaction could not be saved", rid))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"story_id": id, "reaction": input.Reaction}, "error": nil, "request_id": rid})
+}
+
+func (s *service) socialStoryUnreact(w http.ResponseWriter, r *http.Request) {
+	uid, rid, ok := s.socialAuth(w, r)
+	if !ok {
+		return
+	}
+	id := strings.ToLower(strings.TrimSpace(r.PathValue("story_id")))
+	if !socialUUIDPattern.MatchString(id) {
+		writeJSON(w, http.StatusNotFound, errorBody("STORY_NOT_FOUND", "Story was not found", rid))
+		return
+	}
+	tag, err := s.db.Exec(r.Context(), `
+DELETE FROM testagram_local.story_reactions
+WHERE story_id=$1::uuid AND user_id=$2::uuid
+  AND EXISTS(SELECT 1 FROM testagram_local.stories st
+    WHERE st.id=$1::uuid AND st.status='active' AND st.deleted_at IS NULL AND st.expires_at>now())`, id, uid)
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("STORY_REACTION_FAILED", "Story reaction could not be removed", rid))
+		return
+	}
+	if tag.RowsAffected() == 0 {
+		writeJSON(w, http.StatusNotFound, errorBody("STORY_REACTION_NOT_FOUND", "Story reaction was not found", rid))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"story_id": id, "removed": true}, "error": nil, "request_id": rid})
+}
+
+func (s *service) socialStoryDelete(w http.ResponseWriter, r *http.Request) {
+	uid, rid, ok := s.socialAuth(w, r)
+	if !ok {
+		return
+	}
+	if !s.socialWriteAllowed(w, r, uid, rid, "social_story_delete", 30) {
+		return
+	}
+	id := strings.ToLower(strings.TrimSpace(r.PathValue("story_id")))
+	if !socialUUIDPattern.MatchString(id) {
+		writeJSON(w, http.StatusNotFound, errorBody("STORY_NOT_FOUND", "Story was not found", rid))
+		return
+	}
+	tag, err := s.db.Exec(r.Context(), `
+UPDATE testagram_local.stories
+SET status='deleted',deleted_at=now()
+WHERE id=$1::uuid AND author_id=$2::uuid AND status='active' AND deleted_at IS NULL`, id, uid)
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("STORY_DELETE_FAILED", "Story could not be deleted", rid))
+		return
+	}
+	if tag.RowsAffected() != 1 {
+		writeJSON(w, http.StatusNotFound, errorBody("STORY_NOT_FOUND", "Story was not found", rid))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"id": id, "deleted": true}, "error": nil, "request_id": rid})
+}
