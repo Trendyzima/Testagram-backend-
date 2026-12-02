@@ -206,6 +206,10 @@ func (s *service) socialDraftCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	mediaJSON, _ := json.Marshal(payload.MediaKeys)
 	pollJSON, _ := json.Marshal(payload.PollPayload)
+	if len(mediaJSON) > 16384 || len(pollJSON) > 8192 {
+		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_DRAFT", "Draft media or poll data exceeds its storage limit", rid))
+		return
+	}
 	var id string
 	var createdAt, updatedAt time.Time
 	err := s.db.QueryRow(r.Context(), `
@@ -277,6 +281,10 @@ func (s *service) socialDraftUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	mediaJSON, _ := json.Marshal(input.MediaKeys)
 	pollJSON, _ := json.Marshal(input.PollPayload)
+	if len(mediaJSON) > 16384 || len(pollJSON) > 8192 {
+		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_DRAFT", "Draft media or poll data exceeds its storage limit", rid))
+		return
+	}
 	tag, err := s.db.Exec(r.Context(), `
 UPDATE testagram_local.post_drafts
 SET content=$3,visibility=$4,media_keys=$5::jsonb,poll_payload=$6::jsonb,updated_at=now()
