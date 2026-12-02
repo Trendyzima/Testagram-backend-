@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 type socialDraftPayload struct {
@@ -55,6 +57,47 @@ SELECT EXISTS(
          OR (b.blocker_id=st.author_id AND b.blocked_id=$2::uuid)
     )
 )`
+
+func socialStoryVisibleWithLock(ctx context.Context, tx pgx.Tx, storyID, viewerID string) (bool, string, error) {
+	var authorID string
+	if err := tx.QueryRow(ctx, `SELECT author_id::text FROM testagram_local.stories
+		WHERE id=$1::uuid AND status='active' AND deleted_at IS NULL AND expires_at>now()`, storyID).Scan(&authorID); err != nil {
+		return false, "", err
+	}
+	rows, err := tx.Query(ctx, `SELECT user_id::text,account_status
+		FROM testagram_local.accounts
+		WHERE user_id IN ($1::uuid,$2::uuid)
+		ORDER BY user_id FOR SHARE`, viewerID, authorID)
+	if err != nil {
+		return false, authorID, err
+	}
+	locked := 0
+	for rows.Next() {
+		var userID, accountStatus string
+		if err := rows.Scan(&userID, &accountStatus); err != nil {
+			rows.Close()
+			return false, authorID, err
+		}
+		if accountStatus != "active" {
+			rows.Close()
+			return false, authorID, nil
+		}
+		locked++
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return false, authorID, err
+	}
+	rows.Close()
+	if locked != 2 {
+		return false, authorID, nil
+	}
+	var visible bool
+	if err := tx.QueryRow(ctx, socialStoryVisibleSQL, storyID, viewerID).Scan(&visible); err != nil {
+		return false, authorID, err
+	}
+	return visible, authorID, nil
+}
 
 func normalizeSocialDraftPayload(in *socialDraftPayload) bool {
 	in.Content = strings.TrimSpace(in.Content)
@@ -397,17 +440,27 @@ func (s *service) socialStoryRead(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, errorBody("STORY_NOT_FOUND", "Story was not found", rid))
 		return
 	}
-	var visible bool
-	if err := s.db.QueryRow(r.Context(), socialStoryVisibleSQL, id, uid).Scan(&visible); err != nil || !visible {
-		writeJSON(w, http.StatusNotFound, errorBody("STORY_NOT_FOUND", "Story was not found", rid))
-		return
-	}
 	var authorID, mediaKey, mediaType, caption, visibility string
 	var createdAt, expiresAt time.Time
 	err := s.db.QueryRow(r.Context(), `
-SELECT author_id::text,media_key,media_type,caption,visibility,created_at,expires_at
-FROM testagram_local.stories
-WHERE id=$1::uuid AND status='active' AND deleted_at IS NULL AND expires_at>now()`, id).Scan(
+SELECT st.author_id::text,st.media_key,st.media_type,st.caption,st.visibility,st.created_at,st.expires_at
+FROM testagram_local.stories st
+JOIN testagram_local.accounts author ON author.user_id=st.author_id
+WHERE st.id=$1::uuid AND st.status='active' AND st.deleted_at IS NULL AND st.expires_at>now()
+  AND author.account_status='active'
+  AND (
+    st.author_id=$2::uuid
+    OR (st.visibility='public' AND NOT author.protected_account)
+    OR (st.visibility='followers' AND EXISTS(
+      SELECT 1 FROM testagram_local.follows f
+      WHERE f.follower_id=$2::uuid AND f.following_id=st.author_id AND f.status='accepted'
+    ))
+  )
+  AND NOT EXISTS(
+    SELECT 1 FROM testagram_local.blocks b
+    WHERE (b.blocker_id=$2::uuid AND b.blocked_id=st.author_id)
+       OR (b.blocker_id=st.author_id AND b.blocked_id=$2::uuid)
+  )`, id, uid).Scan(
 		&authorID, &mediaKey, &mediaType, &caption, &visibility, &createdAt, &expiresAt,
 	)
 	if err != nil {
@@ -433,13 +486,8 @@ func (s *service) socialStoryView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(context.Background())
-	var visible bool
-	if err := tx.QueryRow(r.Context(), socialStoryVisibleSQL, id, uid).Scan(&visible); err != nil || !visible {
-		writeJSON(w, http.StatusNotFound, errorBody("STORY_NOT_FOUND", "Story was not found", rid))
-		return
-	}
-	var authorID string
-	if err := tx.QueryRow(r.Context(), "SELECT author_id::text FROM testagram_local.stories WHERE id=$1::uuid", id).Scan(&authorID); err != nil {
+	visible, authorID, visibilityErr := socialStoryVisibleWithLock(r.Context(), tx, id, uid)
+	if visibilityErr != nil || !visible {
 		writeJSON(w, http.StatusNotFound, errorBody("STORY_NOT_FOUND", "Story was not found", rid))
 		return
 	}
@@ -493,13 +541,8 @@ func (s *service) socialStoryReact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(context.Background())
-	var visible bool
-	if err := tx.QueryRow(r.Context(), socialStoryVisibleSQL, id, uid).Scan(&visible); err != nil || !visible {
-		writeJSON(w, http.StatusNotFound, errorBody("STORY_NOT_FOUND", "Story was not found", rid))
-		return
-	}
-	var authorID string
-	if err := tx.QueryRow(r.Context(), "SELECT author_id::text FROM testagram_local.stories WHERE id=$1::uuid", id).Scan(&authorID); err != nil {
+	visible, authorID, visibilityErr := socialStoryVisibleWithLock(r.Context(), tx, id, uid)
+	if visibilityErr != nil || !visible {
 		writeJSON(w, http.StatusNotFound, errorBody("STORY_NOT_FOUND", "Story was not found", rid))
 		return
 	}
@@ -532,17 +575,30 @@ func (s *service) socialStoryUnreact(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, errorBody("STORY_NOT_FOUND", "Story was not found", rid))
 		return
 	}
-	tag, err := s.db.Exec(r.Context(), `
+	tx, err := s.db.Begin(r.Context())
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("STORY_REACTION_FAILED", "Story reaction could not be removed", rid))
+		return
+	}
+	defer tx.Rollback(context.Background())
+	visible, _, visibilityErr := socialStoryVisibleWithLock(r.Context(), tx, id, uid)
+	if visibilityErr != nil || !visible {
+		writeJSON(w, http.StatusNotFound, errorBody("STORY_NOT_FOUND", "Story was not found", rid))
+		return
+	}
+	tag, err := tx.Exec(r.Context(), `
 DELETE FROM testagram_local.story_reactions
-WHERE story_id=$1::uuid AND user_id=$2::uuid
-  AND EXISTS(SELECT 1 FROM testagram_local.stories st
-    WHERE st.id=$1::uuid AND st.status='active' AND st.deleted_at IS NULL AND st.expires_at>now())`, id, uid)
+WHERE story_id=$1::uuid AND user_id=$2::uuid`, id, uid)
 	if err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, errorBody("STORY_REACTION_FAILED", "Story reaction could not be removed", rid))
 		return
 	}
 	if tag.RowsAffected() == 0 {
 		writeJSON(w, http.StatusNotFound, errorBody("STORY_REACTION_NOT_FOUND", "Story reaction was not found", rid))
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("STORY_REACTION_FAILED", "Story reaction could not be removed", rid))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"story_id": id, "removed": true}, "error": nil, "request_id": rid})
