@@ -619,8 +619,10 @@ func (s *service) socialModerationTriage(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	defer tx.Rollback(context.Background())
-	var previousStatus string
-	err = tx.QueryRow(ctx, `SELECT status FROM testagram_local.social_reports WHERE id=$1::uuid FOR UPDATE`, reportID).Scan(&previousStatus)
+	var previousStatus, reporterID, targetType, targetID string
+	err = tx.QueryRow(ctx, `SELECT status,reporter_id::text,target_type,target_id::text
+		FROM testagram_local.social_reports WHERE id=$1::uuid FOR UPDATE`, reportID).
+		Scan(&previousStatus, &reporterID, &targetType, &targetID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeJSON(w, http.StatusNotFound, errorBody("REPORT_NOT_FOUND", "Report was not found", requestID(r)))
 		return
@@ -631,6 +633,19 @@ func (s *service) socialModerationTriage(w http.ResponseWriter, r *http.Request)
 	}
 	if previousStatus != "open" && previousStatus != "triaged" {
 		writeJSON(w, http.StatusConflict, errorBody("REPORT_NOT_TRIAGEABLE", "Only open or already triaged reports can be assigned", requestID(r)))
+		return
+	}
+	if reporterID == reviewer.ID {
+		writeJSON(w, http.StatusForbidden, errorBody("MODERATION_CONFLICT_OF_INTEREST", "A reviewer cannot triage their own report", requestID(r)))
+		return
+	}
+	ownsTarget, ownershipErr := socialModerationReviewerOwnsTarget(ctx, tx, reviewer.ID, targetType, targetID)
+	if ownershipErr != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("MODERATION_CONFLICT_CHECK_FAILED", "Reviewer conflict-of-interest could not be checked", requestID(r)))
+		return
+	}
+	if ownsTarget {
+		writeJSON(w, http.StatusForbidden, errorBody("MODERATION_CONFLICT_OF_INTEREST", "A reviewer cannot triage a report about their own account or content", requestID(r)))
 		return
 	}
 	_, err = tx.Exec(ctx, `
