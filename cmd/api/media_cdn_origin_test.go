@@ -150,8 +150,9 @@ func TestMediaCDNOriginPostgresIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open media-origin PostgreSQL pool: %v", err)
 	}
-	ownerID := fmt.Sprintf("cdnci-%x", time.Now().UnixNano())
-	viewerID := "cdn_viewer_" + strings.TrimPrefix(ownerID, "cdnci-")
+	suffix := time.Now().UnixNano() % 0xffffffffffff
+	ownerID := fmt.Sprintf("00000000-0000-4000-8000-%012x", suffix)
+	viewerID := fmt.Sprintf("10000000-0000-4000-8000-%012x", suffix)
 	publicKey := "users/" + ownerID + "/" + strings.Repeat("1", 32)
 	privateKey := "users/" + ownerID + "/" + strings.Repeat("2", 32)
 	quarantinedKey := "users/" + ownerID + "/" + strings.Repeat("3", 32)
@@ -168,12 +169,54 @@ VALUES ($1,$2,$3,'image/webp',3,'ci-etag',$4,'legacy-media','default','')`, key,
 			t.Fatalf("insert CDN origin asset %s: %v", key, insertErr)
 		}
 	}
+	if _, err := db.Exec(ctx, `
+CREATE SCHEMA IF NOT EXISTS testagram_local;
+CREATE TABLE IF NOT EXISTS testagram_local.accounts (
+  user_id UUID PRIMARY KEY,
+  account_status TEXT NOT NULL DEFAULT 'active',
+  protected_account BOOLEAN NOT NULL DEFAULT false
+);
+CREATE TABLE IF NOT EXISTS testagram_local.stories (
+  id UUID PRIMARY KEY,
+  author_id UUID NOT NULL,
+  media_key TEXT NOT NULL,
+  status TEXT NOT NULL,
+  deleted_at TIMESTAMPTZ,
+  expires_at TIMESTAMPTZ NOT NULL,
+  visibility TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS testagram_local.follows (
+  follower_id UUID NOT NULL,
+  following_id UUID NOT NULL,
+  status TEXT NOT NULL,
+  PRIMARY KEY (follower_id,following_id)
+);
+CREATE TABLE IF NOT EXISTS testagram_local.blocks (
+  blocker_id UUID NOT NULL,
+  blocked_id UUID NOT NULL,
+  PRIMARY KEY (blocker_id,blocked_id)
+);`); err != nil {
+		t.Fatalf("prepare isolated story visibility fixtures: %v", err)
+	}
+	if _, err := db.Exec(ctx, `INSERT INTO testagram_local.accounts(user_id,account_status,protected_account)
+		VALUES($1::uuid,'active',false),($2::uuid,'active',false)`, ownerID, viewerID); err != nil {
+		t.Fatalf("insert CDN story accounts: %v", err)
+	}
+	storyID := fmt.Sprintf("20000000-0000-4000-8000-%012x", suffix)
+	if _, err := db.Exec(ctx, `INSERT INTO testagram_local.stories
+		(id,author_id,media_key,status,deleted_at,expires_at,visibility)
+		VALUES($1::uuid,$2::uuid,$3,'active',NULL,now()+interval '1 hour','public')`, storyID, ownerID, privateKey); err != nil {
+		t.Fatalf("insert CDN story visibility fixture: %v", err)
+	}
 	insertAsset(publicKey, ownerID, "public", "ready")
 	insertAsset(privateKey, ownerID, "private", "ready")
 	insertAsset(quarantinedKey, ownerID, "public", "quarantined")
 	insertAsset(deletedKey, ownerID, "public", "deleted")
 	insertAsset(mismatchedKey, ownerID, "public", "ready")
 	defer func() {
+		_, _ = db.Exec(context.Background(), "DELETE FROM testagram_local.stories WHERE author_id=$1::uuid", ownerID)
+		_, _ = db.Exec(context.Background(), "DELETE FROM testagram_local.accounts WHERE user_id IN ($1::uuid,$2::uuid)", ownerID, viewerID)
 		_, _ = db.Exec(context.Background(), "DELETE FROM testagram_media.assets WHERE owner_id=$1", ownerID)
 		db.Close()
 	}()
@@ -284,6 +327,30 @@ VALUES ($1,$2,$3,'image/webp',3,'ci-etag',$4,'legacy-media','default','')`, key,
 	}
 	if privateResponse.Header().Get("X-Testagram-Visibility") != "private" || privateResponse.Header().Get("Cache-Control") != "private, no-store" {
 		t.Fatalf("private response was not isolated from shared caches: %v", privateResponse.Header())
+	}
+
+	// A previously minted assertion must not survive a newly committed block.
+	if _, err := db.Exec(ctx, `INSERT INTO testagram_local.blocks(blocker_id,blocked_id)
+		VALUES($1::uuid,$2::uuid)`, viewerID, ownerID); err != nil {
+		t.Fatalf("insert viewer block: %v", err)
+	}
+	if got := call(http.MethodGet, privateKey, originToken, assertion, ""); got.Code != http.StatusNotFound {
+		t.Fatalf("stale story assertion after block status=%d, want 404", got.Code)
+	}
+	if _, err := db.Exec(ctx, `DELETE FROM testagram_local.blocks WHERE blocker_id=$1::uuid AND blocked_id=$2::uuid`, viewerID, ownerID); err != nil {
+		t.Fatalf("remove viewer block: %v", err)
+	}
+	if _, err := db.Exec(ctx, `UPDATE testagram_local.stories SET expires_at=now()-interval '1 second' WHERE id=$1::uuid`, storyID); err != nil {
+		t.Fatalf("expire story fixture: %v", err)
+	}
+	if got := call(http.MethodGet, privateKey, originToken, assertion, ""); got.Code != http.StatusNotFound {
+		t.Fatalf("stale story assertion after expiry status=%d, want 404", got.Code)
+	}
+	if _, err := db.Exec(ctx, `UPDATE testagram_local.stories SET expires_at=now()+interval '1 hour',status='deleted',deleted_at=now() WHERE id=$1::uuid`, storyID); err != nil {
+		t.Fatalf("delete story fixture: %v", err)
+	}
+	if got := call(http.MethodGet, privateKey, originToken, assertion, ""); got.Code != http.StatusNotFound {
+		t.Fatalf("stale story assertion after deletion status=%d, want 404", got.Code)
 	}
 
 	publicResponse := call(http.MethodGet, publicKey, originToken, "", "")
