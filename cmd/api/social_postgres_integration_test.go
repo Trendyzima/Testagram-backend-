@@ -520,13 +520,13 @@ func TestSocialStoriesAndDraftsEnforceOwnerVisibilityAndBlocks(t *testing.T) {
 
 	var publicStoryID, followerStoryID, closeFriendsStoryID string
 	storyMediaKeys := map[string]string{
-		"public": "users/" + ownerID + "/" + strings.Repeat("a", 32),
-		"followers": "users/" + ownerID + "/" + strings.Repeat("b", 32),
+		"public":        "users/" + ownerID + "/" + strings.Repeat("a", 32),
+		"followers":     "users/" + ownerID + "/" + strings.Repeat("b", 32),
 		"close_friends": "users/" + ownerID + "/" + strings.Repeat("c", 32),
 	}
 	for _, fixture := range []struct {
 		visibility string
-		target      *string
+		target     *string
 	}{
 		{"public", &publicStoryID},
 		{"followers", &followerStoryID},
