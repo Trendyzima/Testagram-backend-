@@ -10,6 +10,12 @@ BEGIN
      OR to_regclass('testagram_local.wallet_ledger_entries') IS NULL THEN
     RAISE EXCEPTION 'wallet_transfers and wallet_ledger_entries must exist before ledger invariant migration';
   END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema='testagram_local' AND table_name='wallet_ledger_entries' AND column_name='topup_id'
+  ) THEN
+    RAISE EXCEPTION 'wallet_ledger_entries.topup_id is required to distinguish external top-up credits from internal transfers';
+  END IF;
 END;
 $preflight$;
 
@@ -48,6 +54,16 @@ BEGIN
   IF TG_TABLE_NAME = 'wallet_transfers' THEN
     transfer_id_value := NEW.id;
   ELSE
+    -- Safaricom/provider top-ups are external settlement credits, not
+    -- peer-to-peer transfers. Their nullable transfer_id is paired with
+    -- topup_id and is intentionally excluded from this two-sided invariant.
+    IF NEW.transfer_id IS NULL THEN
+      IF NEW.topup_id IS NOT NULL THEN
+        RETURN NULL;
+      END IF;
+      RAISE EXCEPTION 'wallet ledger entry must reference a transfer or a verified top-up'
+        USING ERRCODE='23514';
+    END IF;
     transfer_id_value := NEW.transfer_id;
   END IF;
 
