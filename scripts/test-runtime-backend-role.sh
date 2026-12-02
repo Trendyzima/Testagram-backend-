@@ -15,9 +15,33 @@ CREATE SCHEMA testagram_local;
 CREATE TABLE testagram_local.role_probe(id integer PRIMARY KEY);
 ALTER TABLE testagram_local.role_probe ENABLE ROW LEVEL SECURITY;
 INSERT INTO testagram_local.role_probe VALUES (1);
+CREATE TABLE testagram_local.social_moderation_actions (
+  id uuid PRIMARY KEY, report_id uuid, target_type text NOT NULL, target_id uuid NOT NULL,
+  action text NOT NULL, reason text NOT NULL DEFAULT '', reviewer_user_id uuid NOT NULL,
+  expires_at timestamptz, created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE testagram_local.social_reports (
+  id uuid PRIMARY KEY, reporter_id uuid NOT NULL, target_type text NOT NULL,
+  target_id uuid NOT NULL, reason_code text NOT NULL, details text NOT NULL,
+  status text NOT NULL, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL
+);
+CREATE TABLE testagram_local.social_moderation_appeals (
+  id uuid PRIMARY KEY, action_id uuid NOT NULL, appellant_id uuid NOT NULL,
+  reason text NOT NULL, status text NOT NULL, decided_by uuid,
+  decision_reason text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now(),
+  decided_at timestamptz
+);
+CREATE TABLE testagram_local.social_safety_events (
+  id uuid PRIMARY KEY, report_id uuid, moderation_action_id uuid, appeal_id uuid,
+  actor_kind text NOT NULL, actor_id uuid NOT NULL, event_type text NOT NULL,
+  payload jsonb NOT NULL DEFAULT '{}'::jsonb, request_id text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
 GRANT USAGE ON SCHEMA testagram_local TO anon,authenticated;
 SQL
 
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f migrations/20261202_social_moderation_visibility_guard.sql
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f migrations/20261202_social_moderation_audit_immutability.sql
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f migrations/20261202_runtime_backend_role.sql
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f migrations/20261202_runtime_backend_role.sql
 
