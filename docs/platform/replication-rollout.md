@@ -1,74 +1,42 @@
-# Dual-backend replication rollout (implementation status)
+# Testagram internal replication rollout
 
-This branch now contains an executable, opt-in replication path for **public account-profile and post projections**. It is still not a complete mirror of every product domain, a production failover system, or proof of disaster recovery.
+Testagram's canonical product authority is the Testagram Backend and its PostgreSQL data model. The internal replication mechanism described here is an optional projection/transport facility for explicitly approved Testagram-owned services. It is not a second product backend and is not a runtime dependency for normal account, feed, post, media or messaging operations.
 
-## Implemented in code
+## Implemented foundation
 
-- Shared versioned event envelope and privacy validation in Go and TypeScript.
-- Transactional XClone outbox producers attached to `public.profiles` and `public.posts` writes.
-- Per-entity source versions, advisory-lock serialization, destination version ledger, and deletion/privacy tombstones.
-- Bounded idempotent snapshot seeding for existing eligible public profiles/posts.
-- HMAC-authenticated receiver, replay-window checks, body-size limits, lease-token acknowledgements, bounded retries, and terminal dead-letter handling.
-- Durable inbox projection workers on both backends. They write to a separate allowlisted public-data mirror, not authoritative product tables.
-- Testagram backlog/age/dead-letter metrics, an authenticated XClone projector function, and an opt-in scheduled workflow gated off by default.
-- Contract validation and focused Go tests.
+- Versioned, bounded event envelopes with strict JSON decoding and sensitive-field rejection.
+- HMAC-authenticated peer transport with timestamp skew limits, body-size limits and exact-byte signatures.
+- Durable outbox/inbox tables, per-entity source versions, destination version ledger, advisory-lock serialization, idempotency, leases, bounded retries and dead-letter handling.
+- Tombstones prevent delayed create/update events from resurrecting deleted or private entities.
+- A separate allowlisted public-data projection table; the projector never writes authoritative product tables.
+- A public projection read route with no-store responses.
+- Optional media-metadata outbox producers. These do not replicate media bytes or authorize CDN delivery.
+
+## Non-negotiable boundaries
+
+- Origin identifiers must use the Testagram-owned testagram-... namespace. Non-Testagram origins are rejected by the Go event validator and receiver.
+- Testagram API remains a build-time contract/governance repository, not a runtime hop.
+- Backend remains the authority for identity, account status, privacy, moderation, feed eligibility and post visibility.
+- Data Centre owns private media/storage/realtime platform functions; CDN delivery remains separately authorized by Backend-issued viewer assertions.
+- Algorithm ranks candidate IDs only; Backend rehydrates and reauthorizes canonical records.
+- Federation remains a separate protocol boundary with its own credentials and acceptance gates.
+- No private post bodies, credentials, bearer tokens, signed media URLs or private media metadata may enter public projection events.
 
 ## Still incomplete
 
-- Media metadata and binary/object replication are not wired; neither are polls, communities, follows, messages, notifications, moderation, and other product domains.
-- Testagram's current capability gateway still forwards product reads/writes to Supabase. Its local Go outbox helper is available for future local transactional writes, but Testagram is not yet an independent authoritative source for all product data.
-- The projection mirror is not yet used as a replacement for the existing product query paths. Do not switch user-facing reads to it until schema-specific integration and authorization tests pass.
-- Production migrations have not been applied here; no live synchronization, stop-one-backend test, restore drill, or measured RPO/RTO has been verified.
+- The generic projection mirror is not a replacement for canonical product query paths.
+- The transport does not establish public media delivery or private media authorization.
+- It does not prove coordinated backup/restore, peer failover, measured RPO/RTO, or production cutover.
+- Every additional product domain requires a schema-specific producer, consumer, privacy policy, replay semantics and reconciliation test.
 
 ## Safe rollout sequence
 
-1. Take off-host backups and perform a restore drill before touching production.
-2. Review and apply the additive Testagram migration and both XClone migrations using the normal deployment pipeline.
-3. Run `seed_platform_replication_public_snapshot(100)` repeatedly with service-role credentials until it returns zero; inspect counts and verify no private/community content is included.
-4. Configure the HMAC peer secret and the separate relay/projector tokens through the secret manager. Keep `REPLICATION_WORKERS_ENABLED` disabled until endpoint and database checks pass.
-5. Run duplicate/reordered/stale/tombstone tests, invalid-signature and expired-timestamp tests, media authorization checks, retry/dead-letter recovery, and source/destination reconciliation.
-6. Enable the scheduled worker only after those gates pass, then alert on pending age, backlog growth, and terminal failures.
-7. Wire each remaining domain through an atomic source outbox producer and schema-specific destination projector before claiming full parity.
+1. Take off-host backups and verify an isolated restore.
+2. Review and apply only the required additive Testagram replication migrations.
+3. Configure a unique origin and independent peer key for an explicitly approved Testagram service.
+4. Keep REPLICATION_APPLY_ENABLED disabled until endpoint, schema, network and authorization checks pass.
+5. Run duplicate/reordered/stale/tombstone tests, invalid-signature and expired-timestamp tests, retry/dead-letter recovery, and source/destination reconciliation.
+6. Enable the relay only after the provider and consumer commits are pinned and all privacy tests pass.
+7. Wire each remaining domain through an atomic source outbox producer and schema-specific destination projector before claiming parity.
 
-The code preserves existing product tables and legacy media routes. No production migration or runtime cutover is performed by these pull requests.
-
-
-## Testagram public media producer (follow-up implementation)
-
-The additive migration `migrations/20261019_testagram_media_replication_producers.sql` adds a transactional source producer for `testagram_media.assets`. Apply it only after reviewing a current backup and confirming the dual-backend replication foundation migration has been applied.
-
-- Public media is eligible only when status is `ready`, visibility is `public`, checksum is a 64-character SHA-256 hex digest, the content type is allowlisted, and size is within 500 MiB.
-- The media completion handler now persists the checksum only for virtual-storage objects after provider-side checksum verification. It does not persist signed URLs or provider credentials.
-- Private media never emits a payload. A previously public asset becoming private, quarantined, deleted, or otherwise ineligible emits a tombstone.
-- Event entity IDs are stable MD5 identifiers of the object key so the path-like storage key is not used as a protocol identifier; the projection payload separately carries the relative object key.
-- The migration creates `platform_replication_health`, a count/age-only view for pending outbox/inbox work, dead letters, and rejected inbox events. It intentionally does not expose event payloads.
-
-This closes only the Testagram media-metadata producer path. It does **not** copy media bytes, establish public CDN access on the receiving backend, or implement account/post authoritative writes. Account and post product writes still need schema-specific local authoritative stores and handlers; the existing capability gateway's Supabase forwarding must not be bypassed until those routes have been migrated with compatibility tests.
-
-Suggested alert thresholds for an exporter polling the health view:
-- pending outbox or inbox oldest age above 120 seconds for 5 minutes;
-- any increase in outbox dead letters;
-- any increase in rejected inbox events;
-- persistent nonzero pending counts with no successful delivery/application progress.
-
-Do not enable cross-backend production relay solely because this migration is deployed. First test trigger behavior on a disposable database, validate a public create/update/tombstone end-to-end, confirm private media produces no event, and test a peer outage followed by recovery.
-
-
-## Public projection read route
-
-The API now exposes `GET /api/replication/public/{origin}/{entity_type}/{entity_id}` for the public mirror only. It accepts the two configured protocol origins and the `account`, `post`, and `media` projection types; it returns 404 for absent or tombstoned records and 503 if the projection database is unavailable. Responses use `Cache-Control: no-store` until public-cache invalidation is integrated. Existing product routes are unchanged, so this is a safe read surface for incremental client integration—not yet a replacement for legacy feed/profile/media queries.
-
-
-## Local Testagram account/post authority (feature-gated)
-
-The additive migration `migrations/20261019_testagram_local_accounts_posts.sql` creates `testagram_local.accounts` and `testagram_local.posts`. These are real local PostgreSQL tables, and row triggers append versioned account/post events to `platform_replication_outbox` in the same transaction as each write. Account protection/deactivation also causes public post tombstones; private profiles do not emit public account events.
-
-The existing `/api/capability` gateway can route these capability names to the local store when `TESTAGRAM_LOCAL_PRODUCT_WRITES_ENABLED=true`:
-- `testagram.profile.update` (full profile payload, including username);
-- `testagram.posts.create`;
-- `testagram.posts.update` (full post payload, including ID and visibility);
-- `testagram.posts.delete` (post ID).
-
-**The feature flag defaults to false and must remain false until validation and client compatibility tests pass.** Local writes require a PostgreSQL connection and an HS256 bearer token that can be verified with `SUPABASE_JWT_SECRET`; asymmetric JWTs are deliberately rejected by this first implementation. If the deployment uses an asymmetric Supabase signing key, do not enable the flag until a proper JWKS verifier is implemented. A local profile must be created before that account can create local posts. These new local tables are not automatically backfilled from Supabase; do not switch existing users over without a verified, resumable migration and conflict policy.
-
-CI now includes an isolated PostgreSQL test that applies the migrations and verifies account/post outbox writes, privacy tombstones, and exclusion of private accounts. This validates schema behavior in CI only; it does not establish production migration, historical backfill, client cutover, or peer-outage recovery.
+No production migration, service activation or runtime cutover is performed by source changes alone.

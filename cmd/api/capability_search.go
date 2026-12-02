@@ -116,7 +116,7 @@ func (s *service) nativeUnifiedSearch(w http.ResponseWriter, r *http.Request, re
 		rows.Close()
 	}
 	// This initial Neon search slice deliberately reports unsupported indexed
-	// categories as empty rather than querying legacy Supabase tables.
+	// categories as empty rather than querying unowned legacy tables.
 	writeJSON(w,http.StatusOK,map[string]any{"ok":true,"data":map[string]any{"users":users,"posts":posts,"hashtags":[]any{},"threads":[]any{},"communities":[]any{},"replies":[]any{},"fediverse":[]any{},"instances":[]any{},"next_cursor":nil,"partial":kind!="all" && kind!="people" && kind!="posts" && kind!="latest" && kind!="top" && kind!="media"},"error":nil,"request_id":requestID})
 	return true
 }

@@ -912,7 +912,7 @@ func (s *service) publicReplicationProjection(w http.ResponseWriter, r *http.Req
 	origin := r.PathValue("origin")
 	entityType := r.PathValue("entity_type")
 	entityID := r.PathValue("entity_id")
-	if (origin != "xclone" && origin != "testagram-vps") ||
+	if !replication.ValidOrigin(origin) ||
 		(entityType != "account" && entityType != "post" && entityType != "media") ||
 		!replicationReadIdentity.MatchString(entityID) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid public projection identity"})
@@ -1187,8 +1187,8 @@ func (s *service) capability(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Fresh-mode capability dispatch is Backend-owned. Never proxy unknown
-	// capabilities to the retired Supabase RPC gateway.
+	// Fresh-mode capability dispatch is Backend-owned. Unknown capabilities
+	// remain explicitly unimplemented until a Testagram-owned handler exists.
 	writeJSON(w, http.StatusNotImplemented, errorBody("CAPABILITY_NOT_IMPLEMENTED", "This capability has not yet been migrated to the Testagram Backend", id))
 	return
 }
@@ -1525,6 +1525,9 @@ func main() {
 		if replicationPeerURL != "" {
 			if replicationOrigin == "" {
 				log.Fatal("REPLICATION_ORIGIN is required when REPLICATION_PEER_URL is set")
+			}
+			if !replication.ValidOrigin(replicationOrigin) {
+				log.Fatal("REPLICATION_ORIGIN must use the Testagram-owned origin namespace")
 			}
 			if !strings.HasPrefix(replicationPeerURL, "https://") {
 				log.Fatal("REPLICATION_PEER_URL must use HTTPS")

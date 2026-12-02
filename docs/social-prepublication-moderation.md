@@ -14,10 +14,12 @@ The current native-rules-v1 ruleset covers direct threats, explicit self-harm in
 
 The private queue is accessible only to an enabled native staff principal with moderation.manage, a live staff session and a fresh WebAuthn-backed MFA assertion. Reviewers cannot decide their own submissions. Approval creates the canonical post, idempotency record, eligible federation work, consented notifications and decision audit in one PostgreSQL transaction. Rejection leaves the content unpublished. Both outcomes generate a deduplicated author notification in the same transaction.
 
-The Control Room proxies the queue through the native staff session and MFA step-up. The Backend independently revalidates staff authorization and MFA; the browser is not trusted to enforce access.
+The Control Room proxies the queue through the native staff session and MFA step-up. The Backend independently revalidates staff authorization and MFA; the browser is not trusted to enforce access. Review-event rows have restricted runtime privileges and database triggers reject UPDATE, DELETE and TRUNCATE. Benign idioms are removed only from the threat-analysis view, so they cannot mask a separate threat in the same submission.
 
 ## Known limitations
 
-The private queue uses bounded keyset pagination in stable oldest-first order; author review-status responses and staff queue responses are marked no-store.\n\nThis ruleset is intentionally a conservative first-party baseline, not a general-purpose language model. It is not a guarantee that all harmful content is detected. It currently analyzes text only; it does not inspect image pixels, video frames, audio, multilingual context or sophisticated obfuscation. Some phrases may be ambiguous. A match therefore requests human review instead of imposing an automatic penalty. Rules and test fixtures must be versioned and expanded before broad public launch, with particular attention to broader Swahili and other languages used by Testagram communities.
+The private queue uses bounded keyset pagination in stable oldest-first order; author review-status responses and staff queue responses are marked no-store.
+
+This ruleset is intentionally a conservative first-party baseline, not a general-purpose language model. It is not a guarantee that all harmful content is detected. It currently analyzes text only; it does not inspect image pixels, video frames, audio, multilingual context or sophisticated obfuscation. Some phrases may be ambiguous. A match therefore requests human review instead of imposing an automatic penalty. Rules and test fixtures must be versioned and expanded before broad public launch, with particular attention to broader Swahili and other languages used by Testagram communities.
 
 Do not describe this ruleset as AI moderation or as complete safety coverage. Do not disable the fail-closed behavior when the engine or durable review queue is unavailable.

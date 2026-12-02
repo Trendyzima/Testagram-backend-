@@ -14,7 +14,7 @@ import (
 
 // publicHomeFeed is the anonymous discovery surface. It can return only
 // published public posts from active, non-protected accounts. It deliberately
-// has no viewer-specific relationship state and never queries Supabase.
+// has no viewer-specific relationship state and reads canonical Testagram tables only.
 func (s *service) publicHomeFeed(w http.ResponseWriter, r *http.Request) {
 	requestID := requestID(r)
 	w.Header().Set("Cache-Control", "public, max-age=10, stale-while-revalidate=30")

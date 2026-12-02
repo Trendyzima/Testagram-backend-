@@ -98,11 +98,11 @@ func TestPublicReplicationProjectionValidatesIdentityAndRequiresDatabase(t *test
 	}
 
 	unavailable := httptest.NewRecorder()
-	handler.ServeHTTP(unavailable, httptest.NewRequest(http.MethodGet, "/api/replication/public/xclone/post/post-123", nil))
+	handler.ServeHTTP(unavailable, httptest.NewRequest(http.MethodGet, "/api/replication/public/testagram-vps/post/post-123", nil))
 	if unavailable.Code != http.StatusServiceUnavailable {
 		t.Fatalf("projection read without database status = %d, want %d", unavailable.Code, http.StatusServiceUnavailable)
 	}
-	if got := normalizedRoute("/api/replication/public/xclone/post/post-123"); got != "/api/replication/public/{origin}/{entity_type}/{entity_id}" {
+	if got := normalizedRoute("/api/replication/public/testagram-vps/post/post-123"); got != "/api/replication/public/{origin}/{entity_type}/{entity_id}" {
 		t.Fatalf("projection route metric label = %q", got)
 	}
 }

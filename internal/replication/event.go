@@ -1,5 +1,5 @@
-// Package replication defines the versioned event envelope shared by the
-// independently operated Testagram and XClone backends.
+// Package replication defines the versioned event envelope used between
+// Testagram-owned services.
 package replication
 
 import (
@@ -18,8 +18,9 @@ const (
 )
 
 var (
-	uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$`)
-	identityPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
+	uuidPattern                  = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$`)
+	identityPattern              = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
+	testagramOriginPattern       = regexp.MustCompile(`^testagram-[a-z0-9][a-z0-9-]{0,63}$`)
 	sensitiveKeyCamelCasePattern = regexp.MustCompile(`([a-z0-9])([A-Z])`)
 	sensitiveKeySeparatorPattern = regexp.MustCompile(`[^A-Za-z0-9]+`)
 )
@@ -39,9 +40,18 @@ type Event struct {
 	LeaseToken    string          `json:"-"`
 }
 
+func ValidOrigin(origin string) bool {
+	return testagramOriginPattern.MatchString(origin)
+}
+
+func validOrigin(origin string) bool { return ValidOrigin(origin) }
+
 func (e Event) Validate() error {
 	if !uuidPattern.MatchString(e.ID) {
 		return errors.New("event id must be a UUID")
+	}
+	if !validOrigin(e.Origin) {
+		return errors.New("origin must identify a Testagram-owned service")
 	}
 	for label, value := range map[string]string{
 		"origin": e.Origin, "entity_type": e.EntityType,

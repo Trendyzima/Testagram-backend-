@@ -1,16 +1,9 @@
-# Testagram Platform Documentation
+# Testagram platform documentation
 
-This repository owns the canonical product API, PostgreSQL schemas/migrations,
-media authorization and hosting control-plane API.
+This repository owns the canonical Testagram product API, PostgreSQL schemas and migrations, media authorization, and hosting control-plane API.
 
-The Data Centre repository owns the internal platform API, video/notification
-services, storage nodes and platform operations. Its internal platform
-contract is documented in
-[Data Centre OpenAPI](https://github.com/Trendyzima/Testagram-data-centre-/blob/main/docs/platform/openapi/internal-platform.yaml).
+The Testagram Data Centre repository owns the private platform API, storage nodes, video/notification services and platform operations. Its internal platform contract is documented in the Data Centre OpenAPI at https://github.com/Trendyzima/Testagram-data-centre-/blob/main/docs/platform/openapi/internal-platform.yaml.
 
-See the [five-repository integration contract](../five-repository-integration.md),
-[hosting control-plane API](openapi/hosting-control-plane.yaml), and
-[virtual storage foundation](virtual-storage.md).
+The coordinated architecture spans six backend/governance repositories plus the Flutter client. See the six-repository runtime integration contract, hosting control-plane API, and virtual storage foundation.
 
-Supabase/PostgREST/Edge Functions and Redis/Valkey/Upstash are not retained
-runtime dependencies.
+Testagram remains a unified product with explicit, versioned service boundaries. Contract and governance repositories do not become runtime services; specialist services do not become alternate product authorities.

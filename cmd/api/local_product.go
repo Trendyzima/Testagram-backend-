@@ -3,8 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"github.com/jackc/pgx/v5"
 	"net/http"
 	"regexp"
 	"strings"
@@ -22,20 +20,13 @@ type localProfileInput struct {
 	Discoverable *bool  `json:"discoverable_by_username"`
 	Protected    *bool  `json:"protected_account"`
 }
-type localPostInput struct {
-	ID         string   `json:"id"`
-	Text       string   `json:"text"`
-	Visibility string   `json:"visibility"`
-	MediaIDs   []string `json:"media_ids"`
-	Language   string   `json:"language"`
-}
 
 func localProductEnabled() bool {
 	return strings.EqualFold(env("TESTAGRAM_LOCAL_PRODUCT_WRITES_ENABLED", "false"), "true")
 }
 func localCapabilityName(name string) bool {
 	switch name {
-	case "testagram.profile.update", "testagram.posts.create", "testagram.posts.update", "testagram.posts.delete":
+	case "testagram.profile.update":
 		return true
 	}
 	return false
@@ -82,65 +73,6 @@ func (s *service) localProductCapability(w http.ResponseWriter, r *http.Request,
 			return true
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"user_id": saved, "username": in.Username}})
-		return true
-	case "testagram.posts.create":
-		raw, _ := json.Marshal(body.Input)
-		var in localPostInput
-		if json.Unmarshal(raw, &in) != nil || len(in.Text) > 10000 || (in.Visibility != "" && in.Visibility != "public" && in.Visibility != "followers" && in.Visibility != "private") || len(in.MediaIDs) > 20 || len(in.Language) > 32 || (strings.TrimSpace(in.Text) == "" && len(in.MediaIDs) == 0) {
-			writeJSON(w, http.StatusBadRequest, errorBody("INVALID_POST", "Post fields are invalid", requestID))
-			return true
-		}
-		if in.Visibility == "" {
-			in.Visibility = "public"
-		}
-		media, _ := json.Marshal(in.MediaIDs)
-		var id string
-		err = s.db.QueryRow(ctx, "INSERT INTO testagram_local.posts(author_id,text,visibility,media_ids,language) VALUES($1::uuid,$2,$3,$4::jsonb,$5) RETURNING id::text", userID, in.Text, in.Visibility, string(media), in.Language).Scan(&id)
-		if err != nil {
-			writeJSON(w, http.StatusConflict, errorBody("POST_WRITE_FAILED", "Post could not be saved locally; create a local profile first", requestID))
-			return true
-		}
-		writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "data": map[string]any{"id": id, "author_id": userID, "text": in.Text, "visibility": in.Visibility}})
-		return true
-	case "testagram.posts.update":
-		raw, _ := json.Marshal(body.Input)
-		var in localPostInput
-		if json.Unmarshal(raw, &in) != nil || !localUUIDPattern.MatchString(in.ID) || len(in.Text) > 10000 || (in.Visibility != "public" && in.Visibility != "followers" && in.Visibility != "private") || len(in.MediaIDs) > 20 || len(in.Language) > 32 {
-			writeJSON(w, http.StatusBadRequest, errorBody("INVALID_POST", "Post fields are invalid", requestID))
-			return true
-		}
-		if in.MediaIDs == nil {
-			in.MediaIDs = []string{}
-		}
-		media, _ := json.Marshal(in.MediaIDs)
-		var id string
-		err = s.db.QueryRow(ctx, "UPDATE testagram_local.posts SET text=$3,visibility=$4,media_ids=$5::jsonb,language=$6,updated_at=now() WHERE id=$1::uuid AND author_id=$2::uuid AND deleted_at IS NULL RETURNING id::text", in.ID, userID, in.Text, in.Visibility, string(media), in.Language).Scan(&id)
-		if errors.Is(err, pgx.ErrNoRows) {
-			http.NotFound(w, r)
-			return true
-		}
-		if err != nil {
-			writeJSON(w, http.StatusServiceUnavailable, errorBody("POST_WRITE_FAILED", "Post could not be updated locally", requestID))
-			return true
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"id": id}})
-		return true
-	case "testagram.posts.delete":
-		postID, _ := body.Input["id"].(string)
-		if !localUUIDPattern.MatchString(postID) {
-			writeJSON(w, http.StatusBadRequest, errorBody("INVALID_POST_ID", "Post ID is invalid", requestID))
-			return true
-		}
-		tag, execErr := s.db.Exec(ctx, "UPDATE testagram_local.posts SET deleted_at=now(),updated_at=now() WHERE id=$1::uuid AND author_id=$2::uuid AND deleted_at IS NULL", postID, userID)
-		if execErr != nil {
-			writeJSON(w, http.StatusServiceUnavailable, errorBody("POST_DELETE_FAILED", "Post could not be deleted locally", requestID))
-			return true
-		}
-		if tag.RowsAffected() == 0 {
-			http.NotFound(w, r)
-			return true
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"id": postID, "deleted": true}})
 		return true
 	}
 	return false
