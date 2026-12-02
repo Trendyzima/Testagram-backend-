@@ -101,14 +101,22 @@ services:
       - ../../migrations/20261108_wallet_mpesa_topups.sql:/docker-entrypoint-initdb.d/075_wallet_mpesa_topups.sql:ro
       - ../../migrations/20261201_social_safety_lifecycle.sql:/docker-entrypoint-initdb.d/076_social_safety_lifecycle.sql:ro
       - ../../migrations/20261202_client_backend_rls_policies.sql:/docker-entrypoint-initdb.d/077_client_backend_rls_policies.sql:ro
-      - ../../migrations/20261202_social_moderation_visibility_guard.sql:/docker-entrypoint-initdb.d/078_social_moderation_visibility_guard.sql:ro
-      - ../../migrations/20261202_social_moderation_audit_immutability.sql:/docker-entrypoint-initdb.d/079_social_moderation_audit_immutability.sql:ro
       - ../../migrations/20261202_social_product_backend_rls.sql:/docker-entrypoint-initdb.d/078_social_product_backend_rls.sql:ro
       - ../../migrations/20261202_story_idempotency.sql:/docker-entrypoint-initdb.d/079_story_idempotency.sql:ro
-      - ../../migrations/20261202_communication_wallet_notification_rls.sql:/docker-entrypoint-initdb.d/079_communication_wallet_notification_rls.sql:ro
-      - ../../migrations/20261202_communication_outbox_lease_fencing.sql:/docker-entrypoint-initdb.d/080_communication_outbox_lease_fencing.sql:ro
-      - ../../migrations/20261202_wallet_ledger_invariants.sql:/docker-entrypoint-initdb.d/081_wallet_ledger_invariants.sql:ro
-      - ../../migrations/20261202_runtime_backend_role.sql:/docker-entrypoint-initdb.d/082_runtime_backend_role.sql:ro
+      - ../../migrations/20261202_communication_wallet_notification_rls.sql:/docker-entrypoint-initdb.d/080_communication_wallet_notification_rls.sql:ro
+      - ../../migrations/20261202_communication_outbox_lease_fencing.sql:/docker-entrypoint-initdb.d/081_communication_outbox_lease_fencing.sql:ro
+      - ../../migrations/20261202_wallet_ledger_invariants.sql:/docker-entrypoint-initdb.d/082_wallet_ledger_invariants.sql:ro
+      - ../../migrations/20261202_social_moderation_visibility_guard.sql:/docker-entrypoint-initdb.d/083_social_moderation_visibility_guard.sql:ro
+      - ../../migrations/20261202_social_moderation_audit_immutability.sql:/docker-entrypoint-initdb.d/084_social_moderation_audit_immutability.sql:ro
+      - ../../migrations/20261202_runtime_backend_role.sql:/docker-entrypoint-initdb.d/085_runtime_backend_role.sql:ro
+
+
+
+
+
+
+
+
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-testagram} -d ${POSTGRES_DB:-testagram}"]
       interval: 5s
