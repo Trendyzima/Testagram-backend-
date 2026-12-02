@@ -100,6 +100,7 @@ services:
       - ../../migrations/20261108_wallet_mpesa_topups.sql:/docker-entrypoint-initdb.d/075_wallet_mpesa_topups.sql:ro
       - ../../migrations/20261201_social_safety_lifecycle.sql:/docker-entrypoint-initdb.d/076_social_safety_lifecycle.sql:ro
       - ../../migrations/20261202_client_backend_rls_policies.sql:/docker-entrypoint-initdb.d/077_client_backend_rls_policies.sql:ro
+      - ../../migrations/20261202_social_product_backend_rls.sql:/docker-entrypoint-initdb.d/078_social_product_backend_rls.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-testagram} -d ${POSTGRES_DB:-testagram}"]
       interval: 5s
