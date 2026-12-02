@@ -475,6 +475,9 @@ func (s *service) socialStoryView(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !s.socialWriteAllowed(w, r, uid, rid, "social_story_view", 120) {
+		return
+	}
 	id := strings.ToLower(strings.TrimSpace(r.PathValue("story_id")))
 	if !socialUUIDPattern.MatchString(id) {
 		writeJSON(w, http.StatusNotFound, errorBody("STORY_NOT_FOUND", "Story was not found", rid))
@@ -568,6 +571,9 @@ ON CONFLICT(story_id,user_id) DO UPDATE SET reaction=EXCLUDED.reaction,created_a
 func (s *service) socialStoryUnreact(w http.ResponseWriter, r *http.Request) {
 	uid, rid, ok := s.socialAuth(w, r)
 	if !ok {
+		return
+	}
+	if !s.socialWriteAllowed(w, r, uid, rid, "social_story_reaction", 60) {
 		return
 	}
 	id := strings.ToLower(strings.TrimSpace(r.PathValue("story_id")))
