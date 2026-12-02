@@ -281,6 +281,28 @@ func (s *service) socialPrepublicationDecision(w http.ResponseWriter, r *http.Re
 		writeJSON(w, http.StatusConflict, errorBody("REVIEW_ALREADY_DECIDED", "This submission has already been decided", requestID(r)))
 		return
 	}
+	// A review can remain pending while an account is suspended or made
+	// private. Revalidate publication eligibility under a row lock so an
+	// approval cannot publish on behalf of an account whose state changed
+	// after submission. The lock serializes this decision with account-state
+	// changes until the post and review decision commit together.
+	var accountStatus string
+	var protectedAccount bool
+	err = tx.QueryRow(ctx, `SELECT account_status,protected_account
+		FROM testagram_local.accounts WHERE user_id=$1::uuid FOR SHARE`, authorID).
+		Scan(&accountStatus, &protectedAccount)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeJSON(w, http.StatusConflict, errorBody("REVIEW_AUTHOR_UNAVAILABLE", "The author account is no longer available for publication", requestID(r)))
+		return
+	}
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("REVIEW_AUTHOR_CHECK_FAILED", "The author account could not be revalidated", requestID(r)))
+		return
+	}
+	if input.Decision == "approve" && (accountStatus != "active" || (visibility == "public" && protectedAccount)) {
+		writeJSON(w, http.StatusConflict, errorBody("REVIEW_AUTHOR_NOT_ELIGIBLE", "The author account is no longer eligible for the requested publication visibility", requestID(r)))
+		return
+	}
 	var postID string
 	if input.Decision == "approve" {
 		var createdAt time.Time
