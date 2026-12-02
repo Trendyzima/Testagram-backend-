@@ -430,11 +430,11 @@ func (s *service) socialStoryCreate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_STORY_VISIBILITY", "Story visibility must be public or followers", rid))
 		return
 	}
-	var mediaVisibility, contentType string
+	var mediaVisibility, contentType, storageProvider string
 	err := s.db.QueryRow(r.Context(), `
-SELECT visibility,content_type
+SELECT visibility,content_type,storage_provider
 FROM testagram_media.assets
-WHERE object_key=$1 AND owner_id=$2::uuid AND status='ready'`, input.MediaKey, uid).Scan(&mediaVisibility, &contentType)
+WHERE object_key=$1 AND owner_id=$2::uuid AND status='ready'`, input.MediaKey, uid).Scan(&mediaVisibility, &contentType, &storageProvider)
 	if err != nil {
 		writeJSON(w, http.StatusUnprocessableEntity, errorBody("STORY_MEDIA_UNAVAILABLE", "Story media must be a ready object owned by the authenticated account", rid))
 		return
@@ -450,6 +450,10 @@ WHERE object_key=$1 AND owner_id=$2::uuid AND status='ready'`, input.MediaKey, u
 	}
 	if mediaVisibility != "private" {
 		writeJSON(w, http.StatusUnprocessableEntity, errorBody("STORY_MEDIA_VISIBILITY_MISMATCH", "Story media must remain private so story expiry and audience visibility cannot be bypassed by a public object URL", rid))
+		return
+	}
+	if storageProvider != "data-centre" {
+		writeJSON(w, http.StatusUnprocessableEntity, errorBody("STORY_MEDIA_PROVIDER_UNSUPPORTED", "Story media must use the Data Centre private delivery path so viewer authorization can be enforced", rid))
 		return
 	}
 	var id string
