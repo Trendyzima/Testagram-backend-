@@ -12,7 +12,7 @@ import (
 
 const advancedSearchVideoOnlyPredicate = `NOT $9::boolean OR EXISTS (
 				SELECT 1
-				FROM jsonb_array_elements_text(COALESCE(p.media_ids,'[]'::jsonb)) AS media_key(object_key)
+				FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(p.media_ids)='array' THEN p.media_ids ELSE '[]'::jsonb END) AS media_key(object_key)
 				JOIN testagram_media.assets ma
 				  ON ma.object_key=media_key.object_key
 				 AND ma.owner_id=p.author_id::text

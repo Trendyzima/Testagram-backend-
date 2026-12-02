@@ -102,6 +102,14 @@ func TestSocialSearchSchemaReadinessPostgresIntegration(t *testing.T) {
 	if !predicateResult {
 		t.Fatal("video-only predicate must be true when video_only is disabled")
 	}
+	malformedVideoSQL := "SELECT " + strings.ReplaceAll(advancedSearchVideoOnlyPredicate, "$9", "$1") +
+		" FROM (SELECT gen_random_uuid() AS author_id, '{}'::jsonb AS media_ids) p"
+	if err := tx.QueryRow(ctx, malformedVideoSQL, true).Scan(&predicateResult); err != nil {
+		t.Fatalf("video-only predicate must safely handle non-array legacy media JSON: %v", err)
+	}
+	if predicateResult {
+		t.Fatal("non-array media metadata must not match video-only search")
+	}
 
 	if _, err := tx.Exec(ctx, `ALTER TABLE testagram_media.assets ALTER COLUMN owner_id TYPE uuid USING NULL::uuid`); err != nil {
 		t.Fatalf("temporarily change media owner_id to UUID: %v", err)
