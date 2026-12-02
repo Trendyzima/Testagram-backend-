@@ -127,9 +127,11 @@ func (s *service) socialPrepublicationReviewStatus(w http.ResponseWriter, r *htt
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 	defer cancel()
-	var status string
+	var status, publishedPostID, requestedVisibility string
 	var createdAt, updatedAt time.Time
-	err := s.db.QueryRow(ctx, `SELECT status,created_at,updated_at FROM testagram_local.social_prepublication_reviews WHERE id=$1::uuid AND author_id=$2::uuid`, reviewID, authorID).Scan(&status, &createdAt, &updatedAt)
+	err := s.db.QueryRow(ctx, `SELECT status,created_at,updated_at,COALESCE(published_post_id::text,''),requested_visibility
+		FROM testagram_local.social_prepublication_reviews WHERE id=$1::uuid AND author_id=$2::uuid`, reviewID, authorID).
+		Scan(&status, &createdAt, &updatedAt, &publishedPostID, &requestedVisibility)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeJSON(w, http.StatusNotFound, errorBody("REVIEW_NOT_FOUND", "Review was not found", rid))
 		return
@@ -138,7 +140,7 @@ func (s *service) socialPrepublicationReviewStatus(w http.ResponseWriter, r *htt
 		writeJSON(w, http.StatusServiceUnavailable, errorBody("REVIEW_STATUS_UNAVAILABLE", "Review status is unavailable", rid))
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"id": reviewID, "status": status, "created_at": createdAt.UTC(), "updated_at": updatedAt.UTC()}, "error": nil, "request_id": rid})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"id": reviewID, "status": status, "post_id": publishedPostID, "visibility": requestedVisibility, "created_at": createdAt.UTC(), "updated_at": updatedAt.UTC()}, "error": nil, "request_id": rid})
 }
 
 func cursorTime(cursor *socialCursor) any {
