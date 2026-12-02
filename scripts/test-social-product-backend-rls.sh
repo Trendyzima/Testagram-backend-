@@ -36,7 +36,7 @@ BEGIN
 END;
 $tables$;
 GRANT USAGE ON SCHEMA testagram_local TO service_role,testagram_app,anon,authenticated;
-GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA testagram_local TO service_role,testagram_app;
+GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA testagram_local TO service_role;
 SQL
 
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f migrations/20261202_social_product_backend_rls.sql
