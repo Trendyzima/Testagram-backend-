@@ -71,6 +71,10 @@ func socialStoryVisibleWithLock(ctx context.Context, tx pgx.Tx, storyID, viewerI
 	if err != nil {
 		return false, authorID, err
 	}
+	expectedLocked := 2
+	if viewerID == authorID {
+		expectedLocked = 1
+	}
 	locked := 0
 	for rows.Next() {
 		var userID, accountStatus string
@@ -89,7 +93,7 @@ func socialStoryVisibleWithLock(ctx context.Context, tx pgx.Tx, storyID, viewerI
 		return false, authorID, err
 	}
 	rows.Close()
-	if locked != 2 {
+	if locked != expectedLocked {
 		return false, authorID, nil
 	}
 	var visible bool
