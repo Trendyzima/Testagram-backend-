@@ -536,8 +536,8 @@ func TestSocialStoriesAndDraftsEnforceOwnerVisibilityAndBlocks(t *testing.T) {
 		"close_friends": "users/" + ownerID + "/" + strings.Repeat("c", 32),
 	}
 	storyClientIDs := map[string]string{
-		"public": "story-client-public-" + suffix,
-		"followers": "story-client-followers-" + suffix,
+		"public":        "story-client-public-" + suffix,
+		"followers":     "story-client-followers-" + suffix,
 		"close_friends": "story-client-closefriends-" + suffix,
 	}
 	for _, fixture := range []struct {
