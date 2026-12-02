@@ -62,6 +62,7 @@ migrations=(
   20261202_client_backend_rls_policies.sql
   20261202_social_moderation_visibility_guard.sql
   20261202_social_moderation_audit_immutability.sql
+  20261202_social_moderation_audit_immutability.sql
   20261202_social_product_backend_rls.sql
   20261202_story_idempotency.sql
   20261202_communication_wallet_notification_rls.sql
