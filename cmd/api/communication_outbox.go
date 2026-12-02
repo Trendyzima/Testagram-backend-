@@ -30,6 +30,7 @@ type communicationOutboxRow struct {
 	Payload        []byte
 	CreatedAt      time.Time
 	Attempts       int
+	LeaseToken     string
 }
 
 func (s *service) runCommunicationOutbox(ctx context.Context) {
@@ -60,9 +61,9 @@ func (s *service) runCommunicationOutbox(ctx context.Context) {
 			}
 			for _, row := range rows {
 				if err := s.publishCommunicationEvent(batchCtx, client, base, secret, row); err != nil {
-					s.failCommunicationOutbox(batchCtx, workerID, row.ID, row.Attempts)
+					s.failCommunicationOutbox(batchCtx, workerID, row.ID, row.Attempts, row.LeaseToken)
 				} else {
-					s.completeCommunicationOutbox(batchCtx, workerID, row.ID)
+					s.completeCommunicationOutbox(batchCtx, workerID, row.ID, row.LeaseToken)
 				}
 			}
 			cancel()
@@ -73,14 +74,15 @@ func (s *service) runCommunicationOutbox(ctx context.Context) {
 func (s *service) claimCommunicationOutbox(ctx context.Context, workerID string, limit int) ([]communicationOutboxRow, error) {
 	rows, err := s.db.Query(ctx, `WITH due AS (
 		SELECT id FROM testagram_local.communication_outbox
-		WHERE status IN ('pending','failed') AND next_attempt_at<=now()
-		  AND (lease_until IS NULL OR lease_until<now())
+		WHERE ((status IN ('pending','failed') AND next_attempt_at<=now())
+		   OR (status='processing' AND lease_until<now()))
 		ORDER BY next_attempt_at,created_at FOR UPDATE SKIP LOCKED LIMIT $2
 	)
 	UPDATE testagram_local.communication_outbox o
-	SET status='processing',claimed_by=$1,lease_until=now()+interval '30 seconds',attempts=o.attempts+1
+	SET status='processing',claimed_by=$1,lease_token=gen_random_uuid()::text,
+		lease_until=now()+interval '30 seconds',attempts=o.attempts+1
 	FROM due WHERE o.id=due.id
-	RETURNING o.id,o.event_key,o.event_type,o.conversation_id::text,o.payload::text,o.created_at,o.attempts`, workerID, limit)
+	RETURNING o.id,o.event_key,o.event_type,o.conversation_id::text,o.payload::text,o.created_at,o.attempts,o.lease_token`, workerID, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +91,7 @@ func (s *service) claimCommunicationOutbox(ctx context.Context, workerID string,
 	for rows.Next() {
 		var row communicationOutboxRow
 		var payload string
-		if err := rows.Scan(&row.ID, &row.EventKey, &row.EventType, &row.ConversationID, &payload, &row.CreatedAt, &row.Attempts); err != nil {
+		if err := rows.Scan(&row.ID, &row.EventKey, &row.EventType, &row.ConversationID, &payload, &row.CreatedAt, &row.Attempts, &row.LeaseToken); err != nil {
 			return nil, err
 		}
 		row.Payload = []byte(payload)
@@ -134,21 +136,21 @@ func (s *service) publishCommunicationEvent(ctx context.Context, client *http.Cl
 	return nil
 }
 
-func (s *service) completeCommunicationOutbox(ctx context.Context, workerID string, id int64) {
+func (s *service) completeCommunicationOutbox(ctx context.Context, workerID string, id int64, leaseToken string) {
 	_, err := s.db.Exec(ctx, `UPDATE testagram_local.communication_outbox
-		SET status='sent',sent_at=now(),claimed_by=NULL,lease_until=NULL,last_error=''
-		WHERE id=$1 AND status='processing' AND claimed_by=$2`, id, workerID)
+		SET status='sent',sent_at=now(),claimed_by=NULL,lease_token=NULL,lease_until=NULL,last_error=''
+		WHERE id=$1 AND status='processing' AND claimed_by=$2 AND lease_token=$3`, id, workerID, leaseToken)
 	if err != nil {
 		log.Printf("communication outbox acknowledgement failed")
 	}
 }
 
-func (s *service) failCommunicationOutbox(ctx context.Context, workerID string, id int64, attempts int) {
+func (s *service) failCommunicationOutbox(ctx context.Context, workerID string, id int64, attempts int, leaseToken string) {
 	_, err := s.db.Exec(ctx, `UPDATE testagram_local.communication_outbox
 		SET status=CASE WHEN attempts>=10 THEN 'dead' ELSE 'failed' END,
 			next_attempt_at=now()+make_interval(secs=>LEAST(300,power(2,LEAST(attempts,8))::integer)),
-			claimed_by=NULL,lease_until=NULL,last_error='realtime publish failed'
-		WHERE id=$1 AND status='processing' AND claimed_by=$2`, id, workerID)
+			claimed_by=NULL,lease_token=NULL,lease_until=NULL,last_error='realtime publish failed'
+		WHERE id=$1 AND status='processing' AND claimed_by=$2 AND lease_token=$3`, id, workerID, leaseToken)
 	if err != nil {
 		log.Printf("communication outbox retry scheduling failed")
 	}
