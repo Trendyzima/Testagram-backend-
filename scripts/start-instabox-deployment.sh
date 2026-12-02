@@ -681,12 +681,12 @@ if [[ "$postgres_ready" != "true" ]]; then
   exit 1
 fi
 echo "PostgreSQL is accepting authenticated connections; checking the least-privilege Backend runtime role."
-runtime_role_ready="$(sudo docker compose --env-file "$BASE_ENV" -f "$BASE_COMPOSE" exec -T postgres sh -ec 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atqc "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='''testagram_app''' AND rolcanlogin AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolinherit) AND NOT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE c.relkind IN ('''r''','''p''') AND c.relrowsecurity AND n.nspname NOT IN ('''pg_catalog''','''information_schema''') AND n.nspname NOT LIKE '''pg_toast%''' AND n.nspname NOT LIKE '''pg_temp_%''' AND NOT EXISTS (SELECT 1 FROM pg_policies p WHERE p.schemaname=n.nspname AND p.tablename=c.relname AND p.roles @> ARRAY['''testagram_app''']::name[]))"')" 
+runtime_role_ready="$(sudo docker compose --env-file "$BASE_ENV" -f "$BASE_COMPOSE" exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atqc "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='testagram_app' AND rolcanlogin AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolinherit) AND NOT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE c.relkind IN ('r','p') AND c.relrowsecurity AND n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg_toast%' AND n.nspname NOT LIKE 'pg_temp_%' AND NOT EXISTS (SELECT 1 FROM pg_policies p WHERE p.schemaname=n.nspname AND p.tablename=c.relname AND p.roles @> ARRAY['testagram_app']::name[]))")"
 if [[ "$runtime_role_ready" != "t" ]]; then
   echo "::error::The existing PostgreSQL volume is missing the verified testagram_app runtime role or one or more Backend RLS policies. Run deploy/self-hosted/apply-runtime-migrations.sh with its backup and explicit confirmation before restarting services."
   exit 1
 fi
-app_login_ready="$(sudo docker compose --env-file "$BASE_ENV" -f "$BASE_COMPOSE" exec -T postgres sh -ec 'PGPASSWORD="$TESTAGRAM_APP_PASSWORD" psql -h 127.0.0.1 -U testagram_app -d "$POSTGRES_DB" -Atqc "SELECT 1"')"
+app_login_ready="$(sudo docker compose --env-file "$BASE_ENV" -f "$BASE_COMPOSE" exec -T postgres env PGPASSWORD="$TESTAGRAM_APP_PASSWORD" psql -h 127.0.0.1 -U testagram_app -d "$POSTGRES_DB" -Atqc "SELECT 1")"
 if [[ "$app_login_ready" != "1" ]]; then
   echo "::error::testagram_app cannot authenticate with TESTAGRAM_APP_PASSWORD. Run the backup-first runtime migration to synchronize the role secret before deployment."
   exit 1
