@@ -91,8 +91,9 @@ export async function validateWebhookRequest(request, secret, nowSeconds = Math.
   if (!event || typeof event !== "object" || Array.isArray(event) || typeof event.type !== "string") {
     return { ok: false, status: 400, error: "webhook event has an invalid shape" };
   }
-  if (event.type === "sandbox.stopped" && !event.data?.sandbox?.id) {
-    return { ok: false, status: 400, error: "stopped event is missing its sandbox identity" };
+  if (["sandbox.stopped", "sandbox.suspended", "sandbox.started"].includes(event.type)
+      && !event.data?.sandbox?.id) {
+    return { ok: false, status: 400, error: "machine lifecycle event is missing its sandbox identity" };
   }
   if (event.id && event.id !== deliveryId) {
     return { ok: false, status: 400, error: "webhook event ID does not match delivery header" };
@@ -294,6 +295,63 @@ async function resolveMachine(env, expectedMachineId) {
   return matches[0];
 }
 
+async function verifyLifecycleEventMachine(env, event) {
+  const sandbox = event?.data?.sandbox;
+  if (!sandbox?.id) throw new Error("Lifecycle event is missing its machine identity");
+  const machine = await resolveMachine(env, sandbox.id);
+  if (sandbox.name && sandbox.name !== (env.INSTABOX_MACHINE_NAME || "testagramdb")) {
+    throw new Error("Lifecycle event machine name does not match the configured Testagram VPS");
+  }
+  return machine;
+}
+
+export function reconcileSuspendedEvent(event, deliveryId) {
+  if (event.type !== "sandbox.suspended") {
+    return { action: "ignored", reason: "event is not sandbox.suspended" };
+  }
+  const reason = String(event.data?.reason || "unknown");
+  if (reason === "idle") {
+    // InstaBox natively wakes an auto-suspended machine on the next genuine
+    // public-port request. Do not force-resume here: that would defeat idle
+    // suspension and create a resume -> idle-pause -> resume loop.
+    return {
+      action: "native_wake_on_request",
+      reason: "idle",
+      machineId: String(event.data.sandbox.id),
+      eventId: deliveryId,
+      automaticResumeRequested: false,
+    };
+  }
+  if (reason === "user") {
+    return {
+      action: "operator_suspension_respected",
+      reason,
+      machineId: String(event.data.sandbox.id),
+      eventId: deliveryId,
+      automaticResumeRequested: false,
+    };
+  }
+  return {
+    action: "suspension_recorded_no_automatic_resume",
+    reason,
+    machineId: String(event.data.sandbox.id),
+    eventId: deliveryId,
+    automaticResumeRequested: false,
+  };
+}
+
+export function reconcileStartedEvent(event, deliveryId) {
+  if (event.type !== "sandbox.started") {
+    return { action: "ignored", reason: "event is not sandbox.started" };
+  }
+  return {
+    action: "provider_started",
+    machineId: String(event.data.sandbox.id),
+    eventId: deliveryId,
+    wakeReason: "provider lifecycle event; application readiness must be checked separately",
+  };
+}
+
 export async function reconcileStoppedEvent(env, event, deliveryId) {
   if (event.type !== "sandbox.stopped") return { action: "ignored", reason: "event is not sandbox.stopped" };
   const eventMachine = event.data.sandbox;
@@ -485,7 +543,16 @@ export class EventLedger {
             continue;
           }
 
-          const result = await reconcileStoppedEvent(this.env, record.event, record.deliveryId);
+          let result;
+          if (record.event?.type === "sandbox.suspended") {
+            await verifyLifecycleEventMachine(this.env, record.event);
+            result = reconcileSuspendedEvent(record.event, record.deliveryId);
+          } else if (record.event?.type === "sandbox.started") {
+            await verifyLifecycleEventMachine(this.env, record.event);
+            result = reconcileStartedEvent(record.event, record.deliveryId);
+          } else {
+            result = await reconcileStoppedEvent(this.env, record.event, record.deliveryId);
+          }
           if (result.action === "start_requested") {
             await this.state.storage.put(key, {
               ...record,
@@ -586,7 +653,9 @@ export default {
 
     const verified = await validateWebhookRequest(request, env.INSTABOX_WEBHOOK_SECRET);
     if (!verified.ok) return json({ error: verified.error }, verified.status);
-    if (verified.event.type !== "sandbox.stopped") return json({ accepted: true, action: "ignored" }, 202);
+    if (!["sandbox.stopped", "sandbox.suspended", "sandbox.started"].includes(verified.event.type)) {
+      return json({ accepted: true, action: "ignored" }, 202);
+    }
     if (verified.event.data.sandbox.name &&
         verified.event.data.sandbox.name !== (env.INSTABOX_MACHINE_NAME || "testagramdb")) {
       return json({ accepted: true, action: "ignored", reason: "machine name does not match" }, 202);
