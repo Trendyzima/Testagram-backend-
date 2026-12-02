@@ -15,7 +15,9 @@ func (s *service) nativeUnifiedSearch(w http.ResponseWriter, r *http.Request, re
 	userID, status, err := s.authenticatedMediaUser(r)
 	if err != nil {
 		message := "A valid authenticated session is required"
-		if status >= 500 { message = "Authentication service is temporarily unavailable" }
+		if status >= 500 {
+			message = "Authentication service is temporarily unavailable"
+		}
 		writeJSON(w, status, errorBody("AUTH_REQUIRED", message, requestID))
 		return true
 	}
@@ -26,7 +28,9 @@ func (s *service) nativeUnifiedSearch(w http.ResponseWriter, r *http.Request, re
 		return true
 	}
 	kind, _ := input["kind"].(string)
-	if kind == "" { kind = "all" }
+	if kind == "" {
+		kind = "all"
+	}
 	switch kind {
 	case "all", "people", "posts", "hashtags", "threads", "communities", "fediverse", "media", "latest", "top", "instances":
 	default:
@@ -35,9 +39,13 @@ func (s *service) nativeUnifiedSearch(w http.ResponseWriter, r *http.Request, re
 	}
 	readInt := func(key string, fallback, min, max int) int {
 		value, ok := input[key]
-		if !ok || value == nil { return fallback }
+		if !ok || value == nil {
+			return fallback
+		}
 		parsed, parseErr := strconv.Atoi(strings.TrimSpace(toString(value)))
-		if parseErr != nil || parsed < min || parsed > max { return -1 }
+		if parseErr != nil || parsed < min || parsed > max {
+			return -1
+		}
 		return parsed
 	}
 	limit := readInt("limit", 40, 1, 100)
@@ -47,7 +55,9 @@ func (s *service) nativeUnifiedSearch(w http.ResponseWriter, r *http.Request, re
 		return true
 	}
 	sortMode, _ := input["sort"].(string)
-	if sortMode == "" { sortMode = "relevance" }
+	if sortMode == "" {
+		sortMode = "relevance"
+	}
 	switch sortMode {
 	case "relevance", "latest", "most_liked", "most_viewed":
 	default:
@@ -78,17 +88,25 @@ func (s *service) nativeUnifiedSearch(w http.ResponseWriter, r *http.Request, re
 		for rows.Next() {
 			var id, username, displayName, bio, avatar string
 			var followers int64
-			if scanErr := rows.Scan(&id,&username,&displayName,&bio,&avatar,&followers); scanErr != nil {
-				rows.Close(); writeJSON(w,http.StatusServiceUnavailable,errorBody("SEARCH_UNAVAILABLE","People search is temporarily unavailable",requestID)); return true
+			if scanErr := rows.Scan(&id, &username, &displayName, &bio, &avatar, &followers); scanErr != nil {
+				rows.Close()
+				writeJSON(w, http.StatusServiceUnavailable, errorBody("SEARCH_UNAVAILABLE", "People search is temporarily unavailable", requestID))
+				return true
 			}
-			users = append(users,map[string]any{"id":id,"user_id":id,"username":username,"display_name":displayName,"bio":bio,"avatar_key":avatar,"followers_count":followers,"follower_count":followers})
+			users = append(users, map[string]any{"id": id, "user_id": id, "username": username, "display_name": displayName, "bio": bio, "avatar_key": avatar, "followers_count": followers, "follower_count": followers})
 		}
-		if rows.Err() != nil { rows.Close(); writeJSON(w,http.StatusServiceUnavailable,errorBody("SEARCH_UNAVAILABLE","People search is temporarily unavailable",requestID)); return true }
+		if rows.Err() != nil {
+			rows.Close()
+			writeJSON(w, http.StatusServiceUnavailable, errorBody("SEARCH_UNAVAILABLE", "People search is temporarily unavailable", requestID))
+			return true
+		}
 		rows.Close()
 	}
 	if q != "" && (kind == "all" || kind == "posts" || kind == "latest" || kind == "top" || kind == "media") {
 		order := "p.created_at DESC,p.id DESC"
-		if sortMode == "most_liked" || kind == "top" { order = "p.likes_count DESC,p.created_at DESC,p.id DESC" }
+		if sortMode == "most_liked" || kind == "top" {
+			order = "p.likes_count DESC,p.created_at DESC,p.id DESC"
+		}
 		// The order expression is selected from fixed constants; all user input remains parameterized.
 		query := `SELECT p.id::text,p.author_id::text,p.text,p.visibility,p.media_ids,p.language,p.created_at,
 			a.username,a.display_name,a.avatar_key,p.likes_count,p.replies_count,p.reposts_count
@@ -100,23 +118,31 @@ func (s *service) nativeUnifiedSearch(w http.ResponseWriter, r *http.Request, re
 			ORDER BY ` + order + ` OFFSET $3 LIMIT $4`
 		rows, queryErr := s.db.Query(ctx, query, "%"+q+"%", userID, offset, limit)
 		if queryErr != nil {
-			writeJSON(w,http.StatusServiceUnavailable,errorBody("SEARCH_UNAVAILABLE","Post search is temporarily unavailable",requestID)); return true
+			writeJSON(w, http.StatusServiceUnavailable, errorBody("SEARCH_UNAVAILABLE", "Post search is temporarily unavailable", requestID))
+			return true
 		}
 		for rows.Next() {
 			var id, authorID, body, visibility, language, username, displayName, avatar string
 			var media []byte
 			var createdAt time.Time
-			var likes,replies,reposts int64
-			if scanErr := rows.Scan(&id,&authorID,&body,&visibility,&media,&language,&createdAt,&username,&displayName,&avatar,&likes,&replies,&reposts); scanErr != nil {
-				rows.Close(); writeJSON(w,http.StatusServiceUnavailable,errorBody("SEARCH_UNAVAILABLE","Post search is temporarily unavailable",requestID)); return true
+			var likes, replies, reposts int64
+			if scanErr := rows.Scan(&id, &authorID, &body, &visibility, &media, &language, &createdAt, &username, &displayName, &avatar, &likes, &replies, &reposts); scanErr != nil {
+				rows.Close()
+				writeJSON(w, http.StatusServiceUnavailable, errorBody("SEARCH_UNAVAILABLE", "Post search is temporarily unavailable", requestID))
+				return true
 			}
-			posts=append(posts,map[string]any{"id":id,"post_id":id,"author_id":authorID,"content":body,"text":body,"visibility":visibility,"media_ids":media,"language":language,"created_at":createdAt,"author":map[string]any{"id":authorID,"username":username,"display_name":displayName,"avatar_key":avatar},"likes_count":likes,"replies_count":replies,"reposts_count":reposts})
+			posts = append(posts, map[string]any{"id": id, "post_id": id, "author_id": authorID, "content": body, "text": body, "visibility": visibility, "media_ids": media, "language": language, "created_at": createdAt, "author": map[string]any{"id": authorID, "username": username, "display_name": displayName, "avatar_key": avatar}, "likes_count": likes, "replies_count": replies, "reposts_count": reposts})
 		}
-		if rows.Err()!=nil { rows.Close(); writeJSON(w,http.StatusServiceUnavailable,errorBody("SEARCH_UNAVAILABLE","Post search is temporarily unavailable",requestID)); return true }
+		if rows.Err() != nil {
+			rows.Close()
+			writeJSON(w, http.StatusServiceUnavailable, errorBody("SEARCH_UNAVAILABLE", "Post search is temporarily unavailable", requestID))
+			return true
+		}
 		rows.Close()
 	}
 	// This initial Neon search slice deliberately reports unsupported indexed
 	// categories as empty rather than querying unowned legacy tables.
-	writeJSON(w,http.StatusOK,map[string]any{"ok":true,"data":map[string]any{"users":users,"posts":posts,"hashtags":[]any{},"threads":[]any{},"communities":[]any{},"replies":[]any{},"fediverse":[]any{},"instances":[]any{},"next_cursor":nil,"partial":kind!="all" && kind!="people" && kind!="posts" && kind!="latest" && kind!="top" && kind!="media"},"error":nil,"request_id":requestID})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"users": users, "posts": posts, "hashtags": []any{}, "threads": []any{}, "communities": []any{}, "replies": []any{}, "fediverse": []any{}, "instances": []any{}, "next_cursor": nil, "partial": kind != "all" && kind != "people" && kind != "posts" && kind != "latest" && kind != "top" && kind != "media"}, "error": nil, "request_id": requestID})
 	return true
 }
+
