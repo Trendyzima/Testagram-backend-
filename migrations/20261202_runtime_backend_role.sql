@@ -39,8 +39,6 @@ BEGIN
 END;
 $role_safety$;
 
-SELECT format('GRANT CONNECT ON DATABASE %I TO testagram_app', current_database()) \gexec;
-
 DO $grants$
 DECLARE schema_name TEXT;
 BEGIN
