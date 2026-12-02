@@ -66,6 +66,9 @@ func (s *service) enqueueSocialPrepublicationReview(ctx context.Context, authorI
 		if status == "rejected" || status == "cancelled" {
 			return reviewID, false, errors.New("pre-publication review was rejected")
 		}
+		if status == "approved" {
+			return reviewID, false, errors.New("approved review is missing its committed post idempotency record")
+		}
 		if err := tx.Commit(ctx); err != nil {
 			return "", false, err
 		}
@@ -116,7 +119,6 @@ func (s *service) socialPrepublicationReviewStatus(w http.ResponseWriter, r *htt
 		writeJSON(w, http.StatusServiceUnavailable, errorBody("REVIEW_STATUS_UNAVAILABLE", "Review status is unavailable", rid))
 		return
 	}
-	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"id": reviewID, "status": status, "created_at": createdAt.UTC(), "updated_at": updatedAt.UTC()}, "error": nil, "request_id": rid})
 }
 
@@ -125,6 +127,7 @@ func (s *service) socialPrepublicationQueue(w http.ResponseWriter, r *http.Reque
 		writeJSON(w, http.StatusForbidden, errorBody("ORIGIN_NOT_ALLOWED", "Origin is not allowed", requestID(r)))
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	if r.Method != http.MethodGet {
 		writeJSON(w, http.StatusMethodNotAllowed, errorBody("METHOD_NOT_ALLOWED", "GET required", requestID(r)))
 		return
@@ -180,6 +183,7 @@ func (s *service) socialPrepublicationDecision(w http.ResponseWriter, r *http.Re
 		writeJSON(w, http.StatusForbidden, errorBody("ORIGIN_NOT_ALLOWED", "Origin is not allowed", requestID(r)))
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	if r.Method != http.MethodPost {
 		writeJSON(w, http.StatusMethodNotAllowed, errorBody("METHOD_NOT_ALLOWED", "POST required", requestID(r)))
 		return
