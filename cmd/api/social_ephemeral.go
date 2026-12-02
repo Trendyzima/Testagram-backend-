@@ -28,9 +28,9 @@ type socialDraftCreateInput struct {
 
 type socialStoryCreateInput struct {
 	ClientStoryID string `json:"client_story_id"`
-	MediaKey   string `json:"media_key"`
-	Caption    string `json:"caption"`
-	Visibility string `json:"visibility"`
+	MediaKey      string `json:"media_key"`
+	Caption       string `json:"caption"`
+	Visibility    string `json:"visibility"`
 }
 
 type socialStoryReactionInput struct {
