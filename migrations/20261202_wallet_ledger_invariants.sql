@@ -13,6 +13,24 @@ BEGIN
 END;
 $preflight$;
 
+DO $historical$
+DECLARE invalid_transfers BIGINT;
+BEGIN
+  SELECT count(*) INTO invalid_transfers
+  FROM testagram_local.wallet_transfers t
+  LEFT JOIN LATERAL (
+    SELECT count(*) AS entry_count,
+      count(*) FILTER (WHERE direction='debit' AND user_id=t.sender_id AND amount=t.amount AND currency=t.currency) AS debit_count,
+      count(*) FILTER (WHERE direction='credit' AND user_id=t.recipient_id AND amount=t.amount AND currency=t.currency) AS credit_count
+    FROM testagram_local.wallet_ledger_entries l WHERE l.transfer_id=t.id
+  ) ledger ON TRUE
+  WHERE ledger.entry_count<>2 OR ledger.debit_count<>1 OR ledger.credit_count<>1;
+  IF invalid_transfers<>0 THEN
+    RAISE EXCEPTION 'wallet ledger invariant migration blocked: % historical transfers are not balanced',invalid_transfers;
+  END IF;
+END;
+$historical$;
+
 CREATE OR REPLACE FUNCTION testagram_local.assert_wallet_transfer_ledger_pair()
 RETURNS trigger
 LANGUAGE plpgsql
