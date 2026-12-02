@@ -54,15 +54,17 @@ func (nativeSocialContentModeration) Analyze(ctx context.Context, content string
 	}
 	normalized := strings.ToLower(strings.TrimSpace(content))
 	categories := make(map[string]int)
+	// Remove only the benign idiom from the threat-analysis view. Do not
+	// suppress a separate threat elsewhere in the same submission.
+	threatAnalysisText := nativeBenignShootMessagePattern.ReplaceAllString(normalized, "")
 	for _, rule := range nativeModerationRules {
-		if !rule.pattern.MatchString(normalized) {
-			continue
+		analysisText := normalized
+		if rule.category == "threats" {
+			analysisText = threatAnalysisText
 		}
-		// "Shoot you a message" is a common benign idiom, not a threat.
-		if rule.category == "threats" && nativeBenignShootMessagePattern.MatchString(normalized) {
-			continue
+		if rule.pattern.MatchString(analysisText) {
+			categories[rule.category] = rule.score
 		}
-		categories[rule.category] = rule.score
 	}
 	if len(nativeURLPattern.FindAllString(normalized, 4)) >= 4 {
 		categories["spam"] = 65

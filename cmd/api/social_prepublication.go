@@ -97,6 +97,7 @@ func (s *service) enqueueSocialPrepublicationReview(ctx context.Context, authorI
 }
 
 func (s *service) socialPrepublicationReviewStatus(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	authorID, rid, ok := s.socialAuth(w, r)
 	if !ok {
 		return
@@ -120,6 +121,20 @@ func (s *service) socialPrepublicationReviewStatus(w http.ResponseWriter, r *htt
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"id": reviewID, "status": status, "created_at": createdAt.UTC(), "updated_at": updatedAt.UTC()}, "error": nil, "request_id": rid})
+}
+
+func cursorTime(cursor *socialCursor) any {
+	if cursor == nil {
+		return nil
+	}
+	return cursor.CreatedAt
+}
+
+func cursorID(cursor *socialCursor) any {
+	if cursor == nil {
+		return nil
+	}
+	return cursor.ID
 }
 
 func (s *service) socialPrepublicationQueue(w http.ResponseWriter, r *http.Request) {
@@ -146,15 +161,27 @@ func (s *service) socialPrepublicationQueue(w http.ResponseWriter, r *http.Reque
 		}
 		limit = parsed
 	}
+	var cursor *socialCursor
+	if raw := strings.TrimSpace(r.URL.Query().Get("cursor")); raw != "" {
+		parsed, parseErr := decodeSocialCursor(raw)
+		if parseErr != nil {
+			writeJSON(w, http.StatusBadRequest, errorBody("INVALID_CURSOR", "Queue cursor is invalid", requestID(r)))
+			return
+		}
+		cursor = &parsed
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
 	defer cancel()
-	rows, err := s.db.Query(ctx, `SELECT id::text,author_id::text,content,requested_visibility,moderation,created_at FROM testagram_local.social_prepublication_reviews WHERE status='pending' ORDER BY created_at,id LIMIT $1`, limit)
+	rows, err := s.db.Query(ctx, `SELECT id::text,author_id::text,content,requested_visibility,moderation,created_at
+		FROM testagram_local.social_prepublication_reviews
+		WHERE status='pending' AND ($2::timestamptz IS NULL OR (created_at,id)>($2::timestamptz,$3::uuid))
+		ORDER BY created_at,id LIMIT $1`, limit+1, cursorTime(cursor), cursorID(cursor))
 	if err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, errorBody("MODERATION_QUEUE_UNAVAILABLE", "Pre-publication queue is unavailable", requestID(r)))
 		return
 	}
 	defer rows.Close()
-	items := make([]map[string]any, 0)
+	items := make([]map[string]any, 0, limit+1)
 	for rows.Next() {
 		var id, author, content, visibility string
 		var moderationJSON []byte
@@ -174,8 +201,17 @@ func (s *service) socialPrepublicationQueue(w http.ResponseWriter, r *http.Reque
 		writeJSON(w, http.StatusServiceUnavailable, errorBody("MODERATION_QUEUE_UNAVAILABLE", "Queue could not be read", requestID(r)))
 		return
 	}
+	hasMore := len(items) > limit
+	if hasMore {
+		items = items[:limit]
+	}
+	nextCursor := ""
+	if hasMore && len(items) > 0 {
+		last := items[len(items)-1]
+		nextCursor = encodeSocialCursor(socialCursor{CreatedAt: last["created_at"].(time.Time), ID: last["id"].(string)})
+	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"items": items, "count": len(items), "reviewer_id": reviewer.ID}, "error": nil, "request_id": requestID(r)})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"items": items, "count": len(items), "has_more": hasMore, "next_cursor": nextCursor, "reviewer_id": reviewer.ID}, "error": nil, "request_id": requestID(r)})
 }
 
 func (s *service) socialPrepublicationDecision(w http.ResponseWriter, r *http.Request) {

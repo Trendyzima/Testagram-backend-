@@ -39,6 +39,32 @@ CREATE TABLE IF NOT EXISTS testagram_local.social_prepublication_events (
 CREATE INDEX IF NOT EXISTS testagram_local_prepublication_events_idx
   ON testagram_local.social_prepublication_events(review_id,created_at,id);
 
+-- Privilege revocation is the primary control; database triggers add a second
+-- line of defence against accidental or over-broad runtime grants.
+CREATE OR REPLACE FUNCTION testagram_local.reject_social_prepublication_event_mutation()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog
+AS $function$
+BEGIN
+  RAISE EXCEPTION 'social pre-publication audit events are immutable'
+    USING ERRCODE = '55000';
+END;
+$function$;
+REVOKE ALL ON FUNCTION testagram_local.reject_social_prepublication_event_mutation() FROM PUBLIC;
+
+DROP TRIGGER IF EXISTS social_prepublication_events_no_row_mutation
+  ON testagram_local.social_prepublication_events;
+CREATE TRIGGER social_prepublication_events_no_row_mutation
+  BEFORE UPDATE OR DELETE ON testagram_local.social_prepublication_events
+  FOR EACH ROW EXECUTE FUNCTION testagram_local.reject_social_prepublication_event_mutation();
+
+DROP TRIGGER IF EXISTS social_prepublication_events_no_truncate
+  ON testagram_local.social_prepublication_events;
+CREATE TRIGGER social_prepublication_events_no_truncate
+  BEFORE TRUNCATE ON testagram_local.social_prepublication_events
+  FOR EACH STATEMENT EXECUTE FUNCTION testagram_local.reject_social_prepublication_event_mutation();
+
 CREATE INDEX IF NOT EXISTS testagram_local_prepublication_queue_idx
   ON testagram_local.social_prepublication_reviews(created_at,id)
   WHERE status='pending';

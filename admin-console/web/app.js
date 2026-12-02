@@ -620,20 +620,27 @@ async function loadIdentityReviewQueue() {
 }
 byId("identity-review-refresh").addEventListener("click", loadIdentityReviewQueue);
 
-async function loadPrepublicationQueue() {
+let prepublicationNextCursor = "";
+
+async function loadPrepublicationQueue(cursor = "", append = false) {
   const list = byId("prepublication-review-list");
+  const more = byId("prepublication-load-more");
   if (!list) return;
-  list.replaceChildren();
+  if (!append) {
+    prepublicationNextCursor = "";
+    list.replaceChildren();
+  }
+  if (more) more.disabled = true;
   try {
-    const response = await api("/api/admin/moderation/prepublication");
+    const query = cursor ? "?cursor=" + encodeURIComponent(cursor) : "";
+    const response = await api("/api/admin/moderation/prepublication" + query);
     const data = response.data && typeof response.data === "object" ? response.data : response;
     const items = Array.isArray(data.items) ? data.items : [];
-    if (!items.length) {
+    if (!items.length && !append) {
       const empty = document.createElement("p");
       empty.className = "field-help";
       empty.textContent = "No submissions are currently waiting for pre-publication review.";
       list.appendChild(empty);
-      return;
     }
     for (const item of items) {
       const card = document.createElement("article");
@@ -692,14 +699,23 @@ async function loadPrepublicationQueue() {
       card.append(heading, detail, content, moderation, created, form);
       list.appendChild(card);
     }
+    prepublicationNextCursor = typeof data.next_cursor === "string" ? data.next_cursor : "";
+    if (more) {
+      more.hidden = !data.has_more || !prepublicationNextCursor;
+      more.disabled = false;
+    }
   } catch (error) {
     const failed = document.createElement("p");
     failed.className = "field-help";
     failed.textContent = error.message;
     list.appendChild(failed);
+    if (more) more.disabled = false;
   }
 }
-byId("prepublication-refresh").addEventListener("click", loadPrepublicationQueue);
+byId("prepublication-refresh").addEventListener("click", () => loadPrepublicationQueue());
+byId("prepublication-load-more").addEventListener("click", () => {
+  if (prepublicationNextCursor) loadPrepublicationQueue(prepublicationNextCursor, true);
+});
 
 async function loadAuditHistory() {
   const list = byId("audit-list");

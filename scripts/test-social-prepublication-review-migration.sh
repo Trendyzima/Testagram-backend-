@@ -33,6 +33,10 @@ DECLARE
   staff uuid := gen_random_uuid();
   review uuid;
   post uuid;
+  page_one_count integer;
+  page_two_count integer;
+  cursor_created_at timestamptz;
+  cursor_id uuid;
 BEGIN
   INSERT INTO testagram_local.accounts(user_id) VALUES(author);
   INSERT INTO testagram_auth.staff_principals(user_id) VALUES(staff);
@@ -41,6 +45,26 @@ BEGIN
   RETURNING id INTO review;
   INSERT INTO testagram_local.social_prepublication_events(review_id,actor_kind,actor_id,event_type,payload)
     VALUES(review,'author',author,'submitted','{"visibility":"public"}'::jsonb);
+  INSERT INTO testagram_local.social_prepublication_reviews(author_id,key_hash,request_hash,content,requested_visibility,moderation,created_at)
+  VALUES
+    (author,repeat('c',64),repeat('d',64),'Older queue item','public','{"action":"review"}'::jsonb,now()-interval '3 minutes'),
+    (author,repeat('e',64),repeat('f',64),'Middle queue item','public','{"action":"review"}'::jsonb,now()-interval '2 minutes'),
+    (author,repeat('1',64),repeat('2',64),'Newer queue item','public','{"action":"review"}'::jsonb,now()-interval '1 minute');
+  SELECT count(*) INTO page_one_count FROM (
+    SELECT id FROM testagram_local.social_prepublication_reviews
+    WHERE status='pending' ORDER BY created_at,id LIMIT 2
+  ) first_page;
+  SELECT created_at,id INTO cursor_created_at,cursor_id
+    FROM testagram_local.social_prepublication_reviews
+    WHERE status='pending' ORDER BY created_at,id LIMIT 1 OFFSET 1;
+  SELECT count(*) INTO page_two_count FROM (
+    SELECT id FROM testagram_local.social_prepublication_reviews
+    WHERE status='pending' AND (created_at,id)>(cursor_created_at,cursor_id)
+    ORDER BY created_at,id LIMIT 2
+  ) second_page;
+  IF page_one_count<>2 OR page_two_count<>2 THEN
+    RAISE EXCEPTION 'keyset pagination did not return stable two-item pages: %, %',page_one_count,page_two_count;
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM testagram_local.social_prepublication_reviews WHERE id=review AND status='pending') THEN
     RAISE EXCEPTION 'pre-publication submission did not persist as pending';
   END IF;
@@ -61,6 +85,24 @@ BEGIN
      OR has_table_privilege('testagram_app','testagram_local.social_prepublication_events','UPDATE')
      OR has_table_privilege('testagram_app','testagram_local.social_prepublication_events','DELETE') THEN
     RAISE EXCEPTION 'pre-publication events must be append-only';
+  END IF;
+  BEGIN
+    UPDATE testagram_local.social_prepublication_events SET payload='{}'::jsonb WHERE review_id=review;
+    RAISE EXCEPTION 'audit event UPDATE unexpectedly succeeded';
+  EXCEPTION WHEN SQLSTATE '55000' THEN NULL;
+  END;
+  BEGIN
+    DELETE FROM testagram_local.social_prepublication_events WHERE review_id=review;
+    RAISE EXCEPTION 'audit event DELETE unexpectedly succeeded';
+  EXCEPTION WHEN SQLSTATE '55000' THEN NULL;
+  END;
+  BEGIN
+    TRUNCATE testagram_local.social_prepublication_events;
+    RAISE EXCEPTION 'audit event TRUNCATE unexpectedly succeeded';
+  EXCEPTION WHEN SQLSTATE '55000' THEN NULL;
+  END;
+  IF NOT EXISTS (SELECT 1 FROM testagram_local.social_prepublication_events WHERE review_id=review AND event_type='submitted') THEN
+    RAISE EXCEPTION 'immutable audit event was changed or removed';
   END IF;
   INSERT INTO testagram_local.posts(author_id,text,visibility) VALUES(author,'approved post','public') RETURNING id INTO post;
   BEGIN

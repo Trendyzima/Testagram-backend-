@@ -52,6 +52,20 @@ func TestNativeSocialContentModerationRoutesHighConfidenceRiskToReview(t *testin
 	}
 }
 
+func TestNativeSocialContentModerationDoesNotMaskSeparateThreat(t *testing.T) {
+	content := "I will shoot you a message after the meeting. Separately, I will kill you tonight."
+	result, err := (nativeSocialContentModeration{}).Analyze(context.Background(), content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Action != "review" {
+		t.Fatalf("benign phrase masked a separate threat: %#v", result)
+	}
+	if _, ok := result.Categories["threats"]; !ok {
+		t.Fatalf("separate threat category missing: %#v", result.Categories)
+	}
+}
+
 func TestNativeSocialContentModerationAvoidsCommonBenignFalsePositive(t *testing.T) {
 	result, err := (nativeSocialContentModeration{}).Analyze(context.Background(), "I will shoot you a message after the meeting.")
 	if err != nil {
