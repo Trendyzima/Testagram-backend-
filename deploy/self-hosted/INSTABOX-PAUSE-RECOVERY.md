@@ -164,7 +164,7 @@ Stop automated recovery and escalate if:
 
 ## 10. Production eligibility
 
-Wake-on-request improves cold-start behavior; it does not provide continuous availability or an uptime SLA. Free-plan runtime and maximum-run limits still apply. Production must move to a paid InstaBox tier with idle auto-suspend disabled or another explicitly approved always-on host, with external monitoring, encrypted off-machine backups, restore drills, and measured RPO/RTO.
+Wake-on-request improves cold-start behavior; it does not provide continuous availability or an uptime SLA. Free-plan runtime and maximum-run limits still apply and must be monitored against the account's actual limits. A paid always-on tier is an optional availability/capacity choice, not a prerequisite for native idle-pause recovery. For a production deployment using auto-pause, the published public application ingress, bounded cold-start retries, persistent /data storage, external monitoring, encrypted off-machine backups, restore drills, and measured RPO/RTO are mandatory acceptance items.
 
 Do not use scheduled pings, busy loops, activity leases, or pause/resume cycling to evade Free-plan limits. A paid InstaBox machine is still a hosted microVM, not proof of dedicated physical hardware or high availability.
 

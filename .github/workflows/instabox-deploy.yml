@@ -565,9 +565,11 @@ jobs:
             echo "::error::Refusing to deploy to machine '$actual_machine_name'; expected '$EXPECTED_MACHINE_NAME'. Check the configured machine name."
             exit 1
           fi
-          # Require a ready, correctly sized VM with provider auto-suspend disabled.
+          # Require the expected machine identity/capacity and an explicit,
+          # valid idle policy. InstaBox native wake-on-use supports idle pause;
+          # do not reject it as though it were an operator stop.
           if ! python3 scripts/verify-instabox-machine-spec.py --name "$EXPECTED_MACHINE_NAME" <<<"$machine"; then
-            echo "::error::InstaBox machine does not meet Testagram's dedicated production VM policy. Upgrade/resize the existing machine and disable auto-suspend before dispatching deployment again."
+            echo "::error::InstaBox machine identity, capacity, or idle-suspend policy does not meet Testagram's deployment requirements."
             exit 1
           fi
           state="$(jq -r '.state // empty' <<<"$machine")"

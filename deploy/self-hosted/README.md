@@ -231,9 +231,14 @@ The production machine is the single Testagram-owned InstaBox machine named
 `testagramdb`. InstaBox provides an isolated Firecracker microVM per machine;
 this is dedicated VM isolation, not a promise of bare-metal CPU or a physical
 server. The deployment gate requires at least 4 vCPUs, 8 GiB RAM, a persistent
-`/data` disk, at least 20 GiB provisioned disk, and provider auto-suspend
-disabled. An 8 vCPU / 16 GiB VM and 100 GiB persistent disk are recommended for
-the full multi-service platform.
+`/data` disk, at least 20 GiB provisioned disk, and an explicit valid
+`autoSuspendAfterSeconds` policy. Idle auto-suspend is supported: InstaBox wakes
+a machine paused by its own idle policy when a request reaches a published
+public application port. This is distinct from a machine manually stopped or
+suspended by an operator, which does not wake on ordinary traffic. Application
+ingress must use the published port and clients must handle the bounded
+cold-start response. An 8 vCPU / 16 GiB VM and 100 GiB persistent disk are
+recommended for the full multi-service platform.
 
 Before Compose starts, the approved deployment runs
 `configure-instabox-docker-data-root.sh --confirm`. This performs a one-time
@@ -246,9 +251,12 @@ RAM, the separate persistent `/data` mount, free disk space and Docker's data
 root.
 
 InstaBox Free machines have a fixed 30-minute idle auto-pause and a maximum
-run duration. That is not an always-on production configuration. The production
-machine must be on a paid plan that allows `autoSuspendAfterSeconds=0`; the
-workflow refuses to deploy if provider metadata shows an idle-pause policy.
+run duration. The native wake-on-use path supports this intentional pause
+behavior; it does not promise zero cold-start latency or bypass plan runtime
+limits. A paid plan with `autoSuspendAfterSeconds=0` is an optional always-on
+availability choice, not a prerequisite for the supported idle-pause recovery
+mode. The workflow rejects missing or malformed provider idle-policy metadata,
+not a valid positive auto-suspend interval.
 
 The deployment health acceptance also runs
 `scripts/audit-postgres-runtime.py` against the live PostgreSQL 17 container.
