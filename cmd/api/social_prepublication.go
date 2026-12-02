@@ -140,7 +140,11 @@ func (s *service) socialPrepublicationReviewStatus(w http.ResponseWriter, r *htt
 		writeJSON(w, http.StatusServiceUnavailable, errorBody("REVIEW_STATUS_UNAVAILABLE", "Review status is unavailable", rid))
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"id": reviewID, "status": status, "post_id": publishedPostID, "visibility": requestedVisibility, "created_at": createdAt.UTC(), "updated_at": updatedAt.UTC()}, "error": nil, "request_id": rid})
+	var postID any
+	if publishedPostID != "" {
+		postID = publishedPostID
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"id": reviewID, "status": status, "post_id": postID, "visibility": requestedVisibility, "created_at": createdAt.UTC(), "updated_at": updatedAt.UTC()}, "error": nil, "request_id": rid})
 }
 
 func cursorTime(cursor *socialCursor) any {
