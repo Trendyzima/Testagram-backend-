@@ -18,7 +18,7 @@ The Control Room proxies the queue through the native staff session and MFA step
 
 ## Known limitations
 
-The private queue uses bounded keyset pagination in stable oldest-first order; author review-status responses and staff queue responses are marked no-store.
+The private queue uses bounded keyset pagination in stable oldest-first order; author review-status responses and staff queue responses are marked no-store. The authenticated author status response includes the published post ID only after approval and the original requested visibility. Flutter stores that reference in account-scoped secure storage and can resume media attachment to the approved post after the author reselects the files; selected media bytes are never uploaded while the review is pending.
 
 This ruleset is intentionally a conservative first-party baseline, not a general-purpose language model. It is not a guarantee that all harmful content is detected. It currently analyzes text only; it does not inspect image pixels, video frames, audio, multilingual context or sophisticated obfuscation. Some phrases may be ambiguous. A match therefore requests human review instead of imposing an automatic penalty. Rules and test fixtures must be versioned and expanded before broad public launch, with particular attention to broader Swahili and other languages used by Testagram communities.
 
