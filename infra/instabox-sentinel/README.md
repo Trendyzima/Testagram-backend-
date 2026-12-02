@@ -4,12 +4,14 @@ An external Cloudflare Worker that receives signed InstaBox lifecycle webhooks a
 
 ## Safety contract
 
-- Only `sandbox.stopped` is actionable. Suspended/idle, error, deleted, started and unrelated events are acknowledged but never force-woken.
+- `sandbox.stopped` may request a start only after the provider snapshot confirms the exact machine is stopped, `desiredState=running`, and no lifecycle operation is active.
+- `sandbox.suspended`, `sandbox.started` and unrelated lifecycle events are durably recorded. An idle suspension is classified as `native_wake_on_request`: the next genuine public-port request wakes it. The canonical CDN Worker handles that request through InstaBox's `/wake` endpoint, waits for provider runtime and private application readiness, then replays only explicitly replay-safe requests. The Sentinel does not create a second wake coordinator or force-resume idle pauses, which would create a resume/idle-pause loop and defeat the Free-plan policy.
+- A user-requested suspension is explicitly respected. Other suspension reasons (including provider cooldowns) are recorded for diagnosis, not automatically resumed; the canonical CDN recovery path preserves provider `Retry-After` when a wake is refused.
 - The Worker verifies the raw request body with InstaBox's HMAC-SHA256 signature, rejects timestamps outside five minutes, and checks delivery/event IDs.
 - The event machine ID must match the unique InstaBox machine named `testagramdb`.
 - Before starting, it fetches the current machine snapshot and requires `state=stopped`, `desiredState=running`, and no active `operationId`.
 - Every start uses a deterministic `Idempotency-Key` based on the webhook delivery ID. A Durable Object serializes deliveries and stores event outcomes; failed provider calls are retried with exponential backoff for up to eight attempts, then marked failed and logged without exposing credentials.
-- It never stops a machine, resumes an idle-suspended machine, changes storage, runs migrations, or touches database volumes.
+- It never stops a machine, force-resumes an idle-suspended machine, changes storage, runs migrations, or touches database volumes. A separate, explicit operator recovery may resume a manually suspended machine after intent and cooldown are checked.
 - The InstaBox public webhook responds quickly with HTTP 202; provider recovery runs asynchronously. GitHub failure webhooks are durably queued for triage and never trigger production mutations.
 - No credential values are written to source, repository variables, logs, or test fixtures.
 
@@ -24,11 +26,11 @@ The GitHub Actions workflow `.github/workflows/deploy-instabox-sentinel.yml` dep
 
 The workflow uploads the existing `INSTABOX_WATCHDOG_API_KEY` as an encrypted Worker secret during deployment. Reuse that same restricted key; it must have `machines:read` and `machines:write` for the workspace containing `testagramdb`. Do not create a second provider key solely for this Worker.
 
-The one-time bootstrap registers or finds the exact endpoint `https://testagram.site/webhooks/instabox`, enforces the single `sandbox.stopped` subscription, rotates the signing secret, uploads the fresh value directly to Cloudflare, and sends a test delivery. Subsequent deployments preserve the Worker signing secret and do not rotate it. The signing secret is never printed or committed. Never paste credentials into chat, source code, issues, or repository variables.
+The one-time bootstrap registers or finds the exact endpoint `https://testagram.site/webhooks/instabox`, enforces the `sandbox.stopped`, `sandbox.suspended`, and `sandbox.started` subscriptions, rotates the signing secret, uploads the fresh value directly to Cloudflare, and sends a test delivery. Subsequent deployments preserve the Worker signing secret and do not rotate it. The signing secret is never printed or committed. Never paste credentials into chat, source code, issues, or repository variables.
 
 ## Register the InstaBox webhook
 
-The production endpoint is `https://testagram.site/webhooks/instabox`. The one-time bootstrap is performed by a push whose commit message begins with `ops(sentinel)`. It finds an existing endpoint at that exact URL or creates one, restricts it to `sandbox.stopped`, rotates the signing secret to invalidate any previously exposed value, stores the new secret directly in Cloudflare, and verifies a `webhook.test` delivery. Do not subscribe to `sandbox.suspended` as a wake trigger.
+The production endpoint is `https://testagram.site/webhooks/instabox`. The one-time bootstrap is performed by the Sentinel deployment workflow. It finds an existing endpoint at that exact URL or creates one, restricts it to `sandbox.stopped`, `sandbox.suspended`, and `sandbox.started`, rotates the signing secret to invalidate any previously exposed value, stores the new secret directly in Cloudflare, and verifies a `webhook.test` delivery. Suspension events are telemetry, not a force-resume trigger.
 
 Use the dashboard/CLI delivery test and confirm a valid test delivery receives HTTP 202. Then verify the Worker logs show only safe event/action metadata. Do not stop the production VPS to test recovery; use InstaBox's webhook test or a non-production machine first.
 

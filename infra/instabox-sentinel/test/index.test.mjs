@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
-import worker, { validateWebhookRequest, validateGitHubWebhookRequest, classifyGitHubFailure, reconcileStoppedEvent, verifyStartOperation, EventLedger } from "../src/index.mjs";
+import worker, { validateWebhookRequest, validateGitHubWebhookRequest, classifyGitHubFailure, reconcileStoppedEvent, reconcileSuspendedEvent, reconcileStartedEvent, verifyStartOperation, EventLedger } from "../src/index.mjs";
 
 const secretBytes = Buffer.from("test-only-webhook-signing-key");
 const secret = `whsec_${secretBytes.toString("base64")}`;
@@ -99,6 +99,50 @@ async function withMockInstaBox(machine, callback) {
 
 const stoppedEvent = { type: "sandbox.stopped", data: { sandbox: { id: "machine-123", name: "testagramdb" }, state: "stopped" } };
 
+const suspendedIdleEvent = {
+  type: "sandbox.suspended",
+  data: { sandbox: { id: "machine-123", name: "testagramdb" }, previousState: "suspending", state: "suspended", reason: "idle" },
+};
+const suspendedUserEvent = {
+  type: "sandbox.suspended",
+  data: { sandbox: { id: "machine-123", name: "testagramdb" }, previousState: "suspending", state: "suspended", reason: "user" },
+};
+
+test("idle suspension is recorded for native wake-on-request and never force-resumed", () => {
+  const result = reconcileSuspendedEvent(suspendedIdleEvent, "evt_idle_pause");
+  assert.equal(result.action, "native_wake_on_request");
+  assert.equal(result.automaticResumeRequested, false);
+  assert.equal(result.reason, "idle");
+});
+
+test("operator-requested suspension is respected and never resumed", () => {
+  const result = reconcileSuspendedEvent(suspendedUserEvent, "evt_user_pause");
+  assert.equal(result.action, "operator_suspension_respected");
+  assert.equal(result.automaticResumeRequested, false);
+});
+
+test("started lifecycle event records provider wake without claiming app readiness", () => {
+  const result = reconcileStartedEvent({
+    type: "sandbox.started",
+    data: { sandbox: { id: "machine-123", name: "testagramdb" } },
+  }, "evt_started");
+  assert.equal(result.action, "provider_started");
+  assert.match(result.wakeReason, /readiness must be checked separately/);
+});
+
+test("signed suspended and started webhook events require machine identity", async () => {
+  for (const type of ["sandbox.suspended", "sandbox.started"]) {
+    const body = JSON.stringify({ id: "evt_lifecycle", type, data: { sandbox: { id: "machine-123" } } });
+    const result = await validateWebhookRequest(signedRequest({ body, deliveryId: "evt_lifecycle" }), secret, now);
+    assert.equal(result.ok, true);
+    assert.equal(result.event.type, type);
+  }
+  const missing = JSON.stringify({ id: "evt_missing", type: "sandbox.suspended", data: {} });
+  const rejected = await validateWebhookRequest(signedRequest({ body: missing, deliveryId: "evt_missing" }), secret, now);
+  assert.equal(rejected.ok, false);
+  assert.equal(rejected.status, 400);
+});
+
 test("starts only the exact VPS when stopped and desiredState remains running", async () => {
   await withMockInstaBox({ id: "machine-123", name: "testagramdb", state: "stopped", desiredState: "running", operationId: null }, async (calls) => {
     const result = await reconcileStoppedEvent({ INSTABOX_API_KEY: "unit-test-only", INSTABOX_MACHINE_NAME: "testagramdb" }, stoppedEvent, "evt_start_123");
@@ -148,6 +192,42 @@ test("rejects stopped events without a sandbox identity", async () => {
 });
 
 
+test("signed idle-suspension webhook is durably queued for native wake telemetry", async () => {
+  const records = new Map();
+  let alarmAt = null;
+  const state = {
+    storage: {
+      get: async (key) => records.get(key),
+      put: async (key, value) => records.set(key, value),
+      setAlarm: async (value) => { alarmAt = value; },
+      list: async () => records,
+      delete: async (key) => records.delete(key),
+    },
+    blockConcurrencyWhile: async (callback) => callback(),
+  };
+  const ledger = new EventLedger(state, {});
+  const namespace = {
+    idFromName: (name) => name,
+    get: () => ({ fetch: (url, init) => ledger.fetch(new Request(url, init)) }),
+  };
+  const body = JSON.stringify({
+    id: "evt_idle_route",
+    type: "sandbox.suspended",
+    data: { sandbox: { id: "machine-123", name: "testagramdb" }, state: "suspended", reason: "idle" },
+  });
+  const request = signedRequest({ body, deliveryId: "evt_idle_route", timestamp: String(Math.floor(Date.now() / 1000)) });
+  const response = await worker.fetch(request, {
+    INSTABOX_WEBHOOK_SECRET: secret,
+    INSTABOX_MACHINE_NAME: "testagramdb",
+    EVENT_LEDGER: namespace,
+  });
+  assert.equal(response.status, 202);
+  assert.deepEqual(await response.json(), { accepted: true, action: "queued" });
+  assert.equal(records.get("event:evt_idle_route").status, "pending");
+  assert.equal(records.get("event:evt_idle_route").event.type, "sandbox.suspended");
+  assert.ok(Number.isFinite(alarmAt));
+});
+
 test("persists a verified delivery before acknowledging InstaBox", async () => {
   const records = new Map();
   let alarmAt = null;
@@ -174,6 +254,76 @@ test("persists a verified delivery before acknowledging InstaBox", async () => {
     assert.equal(records.get("event:evt_durable_123").status, "pending");
     assert.equal(records.get("event:evt_durable_123").attempts, 0);
     assert.ok(Number.isFinite(alarmAt));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Durable Object records idle suspension after verifying exact machine identity and never calls resume", async () => {
+  const records = new Map([["event:evt_idle_durable", {
+    status: "pending", deliveryId: "evt_idle_durable", event: suspendedIdleEvent, attempts: 0, updatedAt: now,
+  }]]);
+  let alarmAt = null;
+  const state = {
+    storage: {
+      get: async (key) => records.get(key),
+      put: async (key, value) => records.set(key, value),
+      setAlarm: async (value) => { alarmAt = value; },
+      list: async () => records,
+      delete: async (key) => records.delete(key),
+    },
+    blockConcurrencyWhile: async (callback) => callback(),
+  };
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    calls.push({ path: url.pathname, method: init.method || "GET" });
+    if (url.pathname === "/v1/machines") {
+      return Response.json({ machines: [{ id: "machine-123", name: "testagramdb" }], nextCursor: null });
+    }
+    throw new Error("Idle suspension telemetry must not call lifecycle APIs: " + url.pathname);
+  };
+  try {
+    const ledger = new EventLedger(state, { INSTABOX_API_KEY: "unit-test-only", INSTABOX_MACHINE_NAME: "testagramdb" });
+    await ledger.alarm();
+    const record = records.get("event:evt_idle_durable");
+    assert.equal(record.status, "complete");
+    assert.equal(record.result.action, "native_wake_on_request");
+    assert.equal(record.result.automaticResumeRequested, false);
+    assert.deepEqual(calls.map((call) => call.path), ["/v1/machines"]);
+    assert.equal(alarmAt, null);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Durable Object refuses lifecycle telemetry from a different machine", async () => {
+  const records = new Map([["event:evt_other_machine", {
+    status: "pending", deliveryId: "evt_other_machine", event: suspendedIdleEvent, attempts: 0, updatedAt: now,
+  }]]);
+  const state = {
+    storage: {
+      get: async (key) => records.get(key),
+      put: async (key, value) => records.set(key, value),
+      setAlarm: async () => {},
+      list: async () => records,
+      delete: async (key) => records.delete(key),
+    },
+    blockConcurrencyWhile: async (callback) => callback(),
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({
+    machines: [{ id: "another-machine", name: "testagramdb" }],
+    nextCursor: null,
+  });
+  try {
+    const ledger = new EventLedger(state, { INSTABOX_API_KEY: "unit-test-only", INSTABOX_MACHINE_NAME: "testagramdb" });
+    await ledger.alarm();
+    const record = records.get("event:evt_other_machine");
+    assert.equal(record.status, "pending");
+    assert.match(record.lastError, /machine ID does not match/);
+    assert.equal(record.attempts, 1);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -590,4 +740,6 @@ test("Sentinel production deployment always verifies the InstaBox webhook after 
   assert.doesNotMatch(workflow, /startsWith\(github\.event\.head_commit\.message,\s*'ops\(sentinel\)'\)/);
   assert.match(workflow, /Register or rotate the Testagram InstaBox webhook and verify delivery/);
   assert.match(workflow, /received a successful 2xx response/);
+  assert.match(workflow, /sandbox\.suspended/);
+  assert.match(workflow, /sandbox\.started/);
 });
