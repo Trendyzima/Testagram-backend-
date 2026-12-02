@@ -12,25 +12,19 @@ import (
 type IntentConfig struct {
 	MaxImageBytes int64
 	MaxVideoBytes int64
-	UploadTTL     time.Duration
+	UploadTTL time.Duration
 }
 
 type IntentFactory struct {
 	maxImageBytes int64
 	maxVideoBytes int64
-	uploadTTL     time.Duration
+	uploadTTL time.Duration
 }
 
 func NewIntentFactory(cfg IntentConfig) (*IntentFactory, error) {
-	if cfg.MaxImageBytes == 0 {
-		cfg.MaxImageBytes = 25 << 20
-	}
-	if cfg.MaxVideoBytes == 0 {
-		cfg.MaxVideoBytes = 500 << 20
-	}
-	if cfg.UploadTTL == 0 {
-		cfg.UploadTTL = 10 * time.Minute
-	}
+	if cfg.MaxImageBytes == 0 { cfg.MaxImageBytes = 25 << 20 }
+	if cfg.MaxVideoBytes == 0 { cfg.MaxVideoBytes = 500 << 20 }
+	if cfg.UploadTTL == 0 { cfg.UploadTTL = 10 * time.Minute }
 	if cfg.MaxImageBytes < 1 || cfg.MaxImageBytes > 5<<30 || cfg.MaxVideoBytes < 1 || cfg.MaxVideoBytes > 5<<30 {
 		return nil, errors.New("media intent size limits must be between 1 byte and 5 GiB")
 	}
@@ -42,12 +36,8 @@ func NewIntentFactory(cfg IntentConfig) (*IntentFactory, error) {
 
 func (f *IntentFactory) MaxBytesForContentType(contentType string) (int64, bool) {
 	kind, ok := allowedTypes[contentType]
-	if !ok {
-		return 0, false
-	}
-	if kind == "image" {
-		return f.maxImageBytes, true
-	}
+	if !ok { return 0, false }
+	if kind == "image" { return f.maxImageBytes, true }
 	return f.maxVideoBytes, true
 }
 
@@ -62,23 +52,19 @@ func (f *IntentFactory) CreateUploadIntent(userID, contentType, visibility strin
 	if visibility != "private" && visibility != "public" {
 		return UploadIntent{}, errors.New("visibility must be private or public")
 	}
-	if now.IsZero() {
-		now = time.Now().UTC()
-	}
+	if now.IsZero() { now = time.Now().UTC() }
 	var raw [16]byte
 	if _, err := rand.Read(raw[:]); err != nil {
 		return UploadIntent{}, errors.New("could not generate an opaque media object key")
 	}
 	namespace := "media-private"
-	if visibility == "public" {
-		namespace = "media-public"
-	}
+	if visibility == "public" { namespace = "media-public" }
 	return UploadIntent{
-		Bucket:         namespace,
-		Key:            "users/" + userID + "/" + hex.EncodeToString(raw[:]),
-		Method:         "PUT",
-		Fields:         map[string]string{},
-		ExpiresAt:      now.UTC().Add(f.uploadTTL),
+		Bucket: namespace,
+		Key: "users/" + userID + "/" + hex.EncodeToString(raw[:]),
+		Method: "PUT",
+		Fields: map[string]string{},
+		ExpiresAt: now.UTC().Add(f.uploadTTL),
 		MaxUploadBytes: size,
 	}, nil
 }

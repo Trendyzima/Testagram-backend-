@@ -20,18 +20,18 @@ type federationPreferenceRequest struct {
 }
 
 type federationRemoteFollowRequest struct {
-	LocalUserID      string `json:"local_user_id"`
-	RemoteActorURI   string `json:"remote_actor_uri"`
-	ActivityID       string `json:"activity_id"`
-	FollowActivityID string `json:"follow_activity_id,omitempty"`
+	LocalUserID       string `json:"local_user_id"`
+	RemoteActorURI    string `json:"remote_actor_uri"`
+	ActivityID        string `json:"activity_id"`
+	FollowActivityID  string `json:"follow_activity_id,omitempty"`
 }
 
 type federationActorProfile struct {
 	UserID            string `json:"user_id"`
-	Handle            string `json:"handle"`
-	DisplayName       string `json:"display_name"`
-	Summary           string `json:"summary"`
-	FederationEnabled bool   `json:"federation_enabled"`
+	Handle             string `json:"handle"`
+	DisplayName        string `json:"display_name"`
+	Summary            string `json:"summary"`
+	FederationEnabled  bool   `json:"federation_enabled"`
 }
 
 func federationBackendTokenFromEnv() string {

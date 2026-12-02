@@ -23,11 +23,11 @@ func liveRequiredEnv(t *testing.T, name string) string {
 func liveS3Provider(t *testing.T, prefix string) *S3Provider {
 	t.Helper()
 	provider, err := NewS3Provider(S3Config{
-		Endpoint:  liveRequiredEnv(t, prefix+"_ENDPOINT"),
-		Region:    liveRequiredEnv(t, prefix+"_REGION"),
+		Endpoint: liveRequiredEnv(t, prefix+"_ENDPOINT"),
+		Region: liveRequiredEnv(t, prefix+"_REGION"),
 		AccessKey: liveRequiredEnv(t, prefix+"_ACCESS_KEY_ID"),
 		SecretKey: liveRequiredEnv(t, prefix+"_SECRET_ACCESS_KEY"),
-		Client:    &http.Client{Timeout: 30 * time.Second},
+		Client: &http.Client{Timeout: 30 * time.Second},
 	})
 	if err != nil {
 		t.Fatalf("configure %s provider: %v", prefix, err)
@@ -62,3 +62,4 @@ func livePutObject(t *testing.T, provider *S3Provider, bucket, key, contentType 
 		t.Fatalf("upload to %s returned HTTP %d: %s", bucket, response.StatusCode, strings.TrimSpace(string(detail)))
 	}
 }
+

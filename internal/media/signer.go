@@ -19,54 +19,54 @@ import (
 )
 
 const (
-	defaultRegion    = "us-east-1"
+	defaultRegion = "us-east-1"
 	defaultUploadTTL = 10 * time.Minute
 )
 
 var (
-	userIDPattern    = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
+	userIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 	objectKeyPattern = regexp.MustCompile(`^users/[A-Za-z0-9._-]{1,128}/[a-f0-9]{32}$`)
-	allowedTypes     = map[string]string{
+	allowedTypes = map[string]string{
 		"image/jpeg": "image", "image/png": "image", "image/webp": "image", "image/gif": "image", "image/avif": "image",
 		"video/mp4": "video", "video/webm": "video",
 	}
 )
 
 type Config struct {
-	Endpoint      string
-	SigningHost   string
-	AccessKey     string
-	SecretKey     string
-	Region        string
+	Endpoint string
+	SigningHost string
+	AccessKey string
+	SecretKey string
+	Region string
 	PrivateBucket string
-	PublicBucket  string
+	PublicBucket string
 	MaxImageBytes int64
 	MaxVideoBytes int64
-	UploadTTL     time.Duration
+	UploadTTL time.Duration
 }
 
 type Signer struct {
-	endpoint      *url.URL
-	signingHost   string
-	accessKey     string
-	secretKey     string
-	region        string
+	endpoint *url.URL
+	signingHost string
+	accessKey string
+	secretKey string
+	region string
 	privateBucket string
-	publicBucket  string
+	publicBucket string
 	maxImageBytes int64
 	maxVideoBytes int64
-	uploadTTL     time.Duration
+	uploadTTL time.Duration
 }
 
 type UploadIntent struct {
-	Bucket         string            `json:"bucket"`
-	Key            string            `json:"key"`
-	Method         string            `json:"method"`
-	URL            string            `json:"url"`
-	Fields         map[string]string `json:"fields"`
-	ExpiresAt      time.Time         `json:"expires_at"`
-	MaxUploadBytes int64             `json:"max_upload_bytes"`
-	PublicURL      string            `json:"public_url,omitempty"`
+	Bucket string `json:"bucket"`
+	Key string `json:"key"`
+	Method string `json:"method"`
+	URL string `json:"url"`
+	Fields map[string]string `json:"fields"`
+	ExpiresAt time.Time `json:"expires_at"`
+	MaxUploadBytes int64 `json:"max_upload_bytes"`
+	PublicURL string `json:"public_url,omitempty"`
 }
 
 func NewSigner(cfg Config) (*Signer, error) {
@@ -77,36 +77,22 @@ func NewSigner(cfg Config) (*Signer, error) {
 	if cfg.AccessKey == "" || cfg.SecretKey == "" {
 		return nil, errors.New("media signing credentials are required")
 	}
-	if strings.TrimSpace(cfg.SigningHost) == "" {
-		cfg.SigningHost = endpoint.Host
-	}
+	if strings.TrimSpace(cfg.SigningHost) == "" { cfg.SigningHost = endpoint.Host }
 	if strings.ContainsAny(cfg.SigningHost, "/?#\r\n@ ") {
 		return nil, errors.New("media signing host is invalid")
 	}
-	if cfg.Region == "" {
-		cfg.Region = defaultRegion
-	}
-	if cfg.PrivateBucket == "" {
-		cfg.PrivateBucket = "testagram-private-media"
-	}
-	if cfg.PublicBucket == "" {
-		cfg.PublicBucket = "testagram-public-media"
-	}
+	if cfg.Region == "" { cfg.Region = defaultRegion }
+	if cfg.PrivateBucket == "" { cfg.PrivateBucket = "testagram-private-media" }
+	if cfg.PublicBucket == "" { cfg.PublicBucket = "testagram-public-media" }
 	if !validBucket(cfg.PrivateBucket) || !validBucket(cfg.PublicBucket) || cfg.PrivateBucket == cfg.PublicBucket {
 		return nil, errors.New("private and public media buckets must be valid and distinct")
 	}
-	if cfg.MaxImageBytes == 0 {
-		cfg.MaxImageBytes = 25 << 20
-	}
-	if cfg.MaxVideoBytes == 0 {
-		cfg.MaxVideoBytes = 500 << 20
-	}
+	if cfg.MaxImageBytes == 0 { cfg.MaxImageBytes = 25 << 20 }
+	if cfg.MaxVideoBytes == 0 { cfg.MaxVideoBytes = 500 << 20 }
 	if cfg.MaxImageBytes < 1 || cfg.MaxVideoBytes < 1 || cfg.MaxImageBytes > 5<<30 || cfg.MaxVideoBytes > 5<<30 {
 		return nil, errors.New("media size limits must be between 1 byte and 5 GiB")
 	}
-	if cfg.UploadTTL == 0 {
-		cfg.UploadTTL = defaultUploadTTL
-	}
+	if cfg.UploadTTL == 0 { cfg.UploadTTL = defaultUploadTTL }
 	if cfg.UploadTTL < time.Minute || cfg.UploadTTL > time.Hour {
 		return nil, errors.New("media upload URL lifetime must be between 1 minute and 1 hour")
 	}
@@ -121,18 +107,12 @@ func NewSigner(cfg Config) (*Signer, error) {
 // existing browser uploader. Object size is verified against the persisted intent
 // on completion; invalid objects are deleted or queued for durable cleanup.
 func (s *Signer) CreateUploadIntent(userID, contentType, visibility string, requestedBytes int64, now time.Time) (UploadIntent, error) {
-	if !userIDPattern.MatchString(userID) {
-		return UploadIntent{}, errors.New("invalid authenticated user ID")
-	}
+	if !userIDPattern.MatchString(userID) { return UploadIntent{}, errors.New("invalid authenticated user ID") }
 	contentType = strings.ToLower(strings.TrimSpace(contentType))
 	kind, ok := allowedTypes[contentType]
-	if !ok {
-		return UploadIntent{}, errors.New("unsupported media content type")
-	}
+	if !ok { return UploadIntent{}, errors.New("unsupported media content type") }
 	limit := s.maxImageBytes
-	if kind == "video" {
-		limit = s.maxVideoBytes
-	}
+	if kind == "video" { limit = s.maxVideoBytes }
 	if requestedBytes < 1 || requestedBytes > limit {
 		return UploadIntent{}, fmt.Errorf("upload size must be between 1 and %d bytes for %s", limit, kind)
 	}
@@ -140,20 +120,14 @@ func (s *Signer) CreateUploadIntent(userID, contentType, visibility string, requ
 		return UploadIntent{}, errors.New("visibility must be private or public")
 	}
 	randomID := make([]byte, 16)
-	if _, err := rand.Read(randomID); err != nil {
-		return UploadIntent{}, errors.New("could not allocate media object key")
-	}
+	if _, err := rand.Read(randomID); err != nil { return UploadIntent{}, errors.New("could not allocate media object key") }
 	key := "users/" + userID + "/" + hex.EncodeToString(randomID)
 	bucket := s.privateBucket
-	if visibility == "public" {
-		bucket = s.publicBucket
-	}
+	if visibility == "public" { bucket = s.publicBucket }
 	now = now.UTC()
 	expiresAt := now.Add(s.uploadTTL)
 	uploadURL, err := s.presignObjectPut(userID, key, visibility, contentType, s.uploadTTL, now)
-	if err != nil {
-		return UploadIntent{}, err
-	}
+	if err != nil { return UploadIntent{}, err }
 	result := UploadIntent{Bucket: bucket, Key: key, Method: "PUT", URL: uploadURL, Fields: map[string]string{}, ExpiresAt: expiresAt, MaxUploadBytes: requestedBytes}
 	return result, nil
 }
@@ -162,20 +136,12 @@ func (s *Signer) presignObjectPut(userID, key, visibility, contentType string, l
 	if !userIDPattern.MatchString(userID) || !objectKeyPattern.MatchString(key) || !strings.HasPrefix(key, "users/"+userID+"/") {
 		return "", errors.New("media object does not belong to authenticated user")
 	}
-	if visibility != "private" && visibility != "public" {
-		return "", errors.New("invalid media visibility")
-	}
-	if lifetime < time.Minute || lifetime > time.Hour {
-		return "", errors.New("upload URL lifetime must be between 1 minute and 1 hour")
-	}
+	if visibility != "private" && visibility != "public" { return "", errors.New("invalid media visibility") }
+	if lifetime < time.Minute || lifetime > time.Hour { return "", errors.New("upload URL lifetime must be between 1 minute and 1 hour") }
 	contentType = strings.ToLower(strings.TrimSpace(contentType))
-	if _, ok := allowedTypes[contentType]; !ok {
-		return "", errors.New("unsupported media content type")
-	}
+	if _, ok := allowedTypes[contentType]; !ok { return "", errors.New("unsupported media content type") }
 	bucket := s.privateBucket
-	if visibility == "public" {
-		bucket = s.publicBucket
-	}
+	if visibility == "public" { bucket = s.publicBucket }
 	now = now.UTC()
 	date := now.Format("20060102")
 	amzDate := now.Format("20060102T150405Z")
@@ -209,12 +175,8 @@ func (s *Signer) PresignObjectPut(userID, key, visibility, contentType string, l
 // MaxBytesForContentType returns the configured maximum for an accepted MIME type.
 func (s *Signer) MaxBytesForContentType(contentType string) (int64, bool) {
 	kind, ok := allowedTypes[strings.ToLower(strings.TrimSpace(contentType))]
-	if !ok {
-		return 0, false
-	}
-	if kind == "video" {
-		return s.maxVideoBytes, true
-	}
+	if !ok { return 0, false }
+	if kind == "video" { return s.maxVideoBytes, true }
 	return s.maxImageBytes, true
 }
 
@@ -223,16 +185,10 @@ func (s *Signer) PresignObjectHead(userID, key, visibility string, lifetime time
 	if !userIDPattern.MatchString(userID) || !objectKeyPattern.MatchString(key) || !strings.HasPrefix(key, "users/"+userID+"/") {
 		return "", errors.New("media object does not belong to authenticated user")
 	}
-	if visibility != "private" && visibility != "public" {
-		return "", errors.New("invalid media visibility")
-	}
-	if lifetime < time.Minute || lifetime > time.Hour {
-		return "", errors.New("verification URL lifetime must be between 1 minute and 1 hour")
-	}
+	if visibility != "private" && visibility != "public" { return "", errors.New("invalid media visibility") }
+	if lifetime < time.Minute || lifetime > time.Hour { return "", errors.New("verification URL lifetime must be between 1 minute and 1 hour") }
 	bucket := s.privateBucket
-	if visibility == "public" {
-		bucket = s.publicBucket
-	}
+	if visibility == "public" { bucket = s.publicBucket }
 	now = now.UTC()
 	date := now.Format("20060102")
 	amzDate := now.Format("20060102T150405Z")
@@ -245,7 +201,7 @@ func (s *Signer) PresignObjectHead(userID, key, visibility string, lifetime time
 	q.Set("X-Amz-Expires", strconv.FormatInt(int64(lifetime/time.Second), 10))
 	q.Set("X-Amz-SignedHeaders", "host")
 	u.RawQuery = q.Encode()
-	canonicalRequest := strings.Join([]string{"HEAD", u.EscapedPath(), u.RawQuery, "host:" + s.signingHost, "host", "UNSIGNED-PAYLOAD"}, "\n")
+	canonicalRequest := strings.Join([]string{"HEAD", u.EscapedPath(), u.RawQuery, "host:"+s.signingHost, "host", "UNSIGNED-PAYLOAD"}, "\n")
 	requestHash := sha256.Sum256([]byte(canonicalRequest))
 	stringToSign := "AWS4-HMAC-SHA256\n" + amzDate + "\n" + scope + "\n" + hex.EncodeToString(requestHash[:])
 	signature := hex.EncodeToString(hmacSHA256(signingKey(s.secretKey, date, s.region), []byte(stringToSign)))
@@ -261,9 +217,7 @@ func (s *Signer) PresignPrivateDownload(userID, key string, lifetime time.Durati
 	if !userIDPattern.MatchString(userID) || !objectKeyPattern.MatchString(key) || !strings.HasPrefix(key, "users/"+userID+"/") {
 		return "", errors.New("media object does not belong to authenticated user")
 	}
-	if lifetime < time.Minute || lifetime > time.Hour {
-		return "", errors.New("download URL lifetime must be between 1 minute and 1 hour")
-	}
+	if lifetime < time.Minute || lifetime > time.Hour { return "", errors.New("download URL lifetime must be between 1 minute and 1 hour") }
 	now = now.UTC()
 	date := now.Format("20060102")
 	amzDate := now.Format("20060102T150405Z")
@@ -276,7 +230,7 @@ func (s *Signer) PresignPrivateDownload(userID, key string, lifetime time.Durati
 	q.Set("X-Amz-Expires", strconv.FormatInt(int64(lifetime/time.Second), 10))
 	q.Set("X-Amz-SignedHeaders", "host")
 	u.RawQuery = q.Encode()
-	canonicalRequest := strings.Join([]string{"GET", u.EscapedPath(), u.RawQuery, "host:" + s.signingHost, "host", "UNSIGNED-PAYLOAD"}, "\n")
+	canonicalRequest := strings.Join([]string{"GET", u.EscapedPath(), u.RawQuery, "host:"+s.signingHost, "host", "UNSIGNED-PAYLOAD"}, "\n")
 	requestHash := sha256.Sum256([]byte(canonicalRequest))
 	stringToSign := "AWS4-HMAC-SHA256\n" + amzDate + "\n" + scope + "\n" + hex.EncodeToString(requestHash[:])
 	signature := hex.EncodeToString(hmacSHA256(signingKey(s.secretKey, date, s.region), []byte(stringToSign)))
@@ -291,16 +245,10 @@ func (s *Signer) PresignObjectGet(userID, key, visibility string, lifetime time.
 	if !userIDPattern.MatchString(userID) || !objectKeyPattern.MatchString(key) || !strings.HasPrefix(key, "users/"+userID+"/") {
 		return "", errors.New("media object does not belong to authenticated user")
 	}
-	if visibility != "private" && visibility != "public" {
-		return "", errors.New("invalid media visibility")
-	}
-	if lifetime < time.Minute || lifetime > time.Hour {
-		return "", errors.New("download URL lifetime must be between 1 minute and 1 hour")
-	}
+	if visibility != "private" && visibility != "public" { return "", errors.New("invalid media visibility") }
+	if lifetime < time.Minute || lifetime > time.Hour { return "", errors.New("download URL lifetime must be between 1 minute and 1 hour") }
 	bucket := s.privateBucket
-	if visibility == "public" {
-		bucket = s.publicBucket
-	}
+	if visibility == "public" { bucket = s.publicBucket }
 	now = now.UTC()
 	date := now.Format("20060102")
 	amzDate := now.Format("20060102T150405Z")
@@ -313,7 +261,7 @@ func (s *Signer) PresignObjectGet(userID, key, visibility string, lifetime time.
 	q.Set("X-Amz-Expires", strconv.FormatInt(int64(lifetime/time.Second), 10))
 	q.Set("X-Amz-SignedHeaders", "host")
 	u.RawQuery = q.Encode()
-	canonicalRequest := strings.Join([]string{"GET", u.EscapedPath(), u.RawQuery, "host:" + s.signingHost, "host", "UNSIGNED-PAYLOAD"}, "\n")
+	canonicalRequest := strings.Join([]string{"GET", u.EscapedPath(), u.RawQuery, "host:"+s.signingHost, "host", "UNSIGNED-PAYLOAD"}, "\n")
 	requestHash := sha256.Sum256([]byte(canonicalRequest))
 	stringToSign := "AWS4-HMAC-SHA256\n" + amzDate + "\n" + scope + "\n" + hex.EncodeToString(requestHash[:])
 	signature := hex.EncodeToString(hmacSHA256(signingKey(s.secretKey, date, s.region), []byte(stringToSign)))
@@ -326,22 +274,16 @@ func (s *Signer) PresignObjectGet(userID, key, visibility string, lifetime time.
 func (s *Signer) objectURL(bucket, key string) *url.URL {
 	u := *s.endpoint
 	joined := strings.TrimRight(u.Path, "/") + "/" + bucket
-	if key != "" {
-		joined += "/" + path.Clean("/" + key)[1:]
-	}
+	if key != "" { joined += "/" + path.Clean("/"+key)[1:] }
 	u.Path = joined
 	u.RawPath = ""
 	return &u
 }
 
 func validBucket(bucket string) bool {
-	if len(bucket) < 3 || len(bucket) > 63 || strings.HasPrefix(bucket, ".") || strings.HasSuffix(bucket, ".") || strings.HasPrefix(bucket, "-") || strings.HasSuffix(bucket, "-") || strings.Contains(bucket, "..") || strings.Contains(bucket, ".-") || strings.Contains(bucket, "-.") {
-		return false
-	}
+	if len(bucket) < 3 || len(bucket) > 63 || strings.HasPrefix(bucket, ".") || strings.HasSuffix(bucket, ".") || strings.HasPrefix(bucket, "-") || strings.HasSuffix(bucket, "-") || strings.Contains(bucket, "..") || strings.Contains(bucket, ".-") || strings.Contains(bucket, "-.") { return false }
 	for _, c := range bucket {
-		if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '.') {
-			return false
-		}
+		if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '.') { return false }
 	}
 	return true
 }
@@ -358,6 +300,7 @@ func hmacSHA256(key, value []byte) []byte {
 	_, _ = mac.Write(value)
 	return mac.Sum(nil)
 }
+
 
 // PresignObjectDelete creates a short-lived DELETE URL for a caller-owned object.
 // The URL is only a capability: never return the signing credentials to clients.
@@ -387,7 +330,7 @@ func (s *Signer) PresignObjectDelete(userID, key, visibility string, lifetime ti
 	q.Set("X-Amz-Expires", strconv.FormatInt(int64(lifetime/time.Second), 10))
 	q.Set("X-Amz-SignedHeaders", "host")
 	u.RawQuery = q.Encode()
-	canonicalRequest := strings.Join([]string{"DELETE", u.EscapedPath(), u.RawQuery, "host:" + s.signingHost, "host", "UNSIGNED-PAYLOAD"}, "\n")
+	canonicalRequest := strings.Join([]string{"DELETE", u.EscapedPath(), u.RawQuery, "host:"+s.signingHost, "host", "UNSIGNED-PAYLOAD"}, "\n")
 	requestHash := sha256.Sum256([]byte(canonicalRequest))
 	stringToSign := "AWS4-HMAC-SHA256\n" + amzDate + "\n" + scope + "\n" + hex.EncodeToString(requestHash[:])
 	signature := hex.EncodeToString(hmacSHA256(signingKey(s.secretKey, date, s.region), []byte(stringToSign)))

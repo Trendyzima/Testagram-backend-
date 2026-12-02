@@ -12,18 +12,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	mediasigner "github.com/Trendyzima/Testagram-backend-/internal/media"
 	"github.com/Trendyzima/Testagram-backend-/internal/mediaassertion"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestCDNOriginObjectSize(t *testing.T) {
 	tests := []struct {
-		name         string
-		contentLen   int64
+		name        string
+		contentLen  int64
 		contentRange string
-		want         int64
-		wantErr      bool
+		want        int64
+		wantErr     bool
 	}{
 		{name: "full object", contentLen: 4096, want: 4096},
 		{name: "partial response total", contentLen: 1024, contentRange: "bytes 0-1023/8192", want: 8192},
@@ -58,8 +58,8 @@ func TestCDNOriginRequestForwardsRangeValidators(t *testing.T) {
 	copyCDNOriginRequestHeaders(source, destination)
 
 	for name, want := range map[string]string{
-		"Range":         "bytes=10-19",
-		"If-Range":      `"media-v1"`,
+		"Range": "bytes=10-19",
+		"If-Range": `"media-v1"`,
 		"If-None-Match": `"media-v1"`,
 	} {
 		if got := destination.Header.Get(name); got != want {
@@ -72,11 +72,11 @@ func TestWriteCDNOriginResponsePreservesPartialRange(t *testing.T) {
 	resp := &http.Response{
 		StatusCode: http.StatusPartialContent,
 		Header: http.Header{
-			"Content-Type":   []string{"video/mp4"},
+			"Content-Type": []string{"video/mp4"},
 			"Content-Length": []string{"5"},
-			"Content-Range":  []string{"bytes 10-14/100"},
-			"Accept-Ranges":  []string{"bytes"},
-			"ETag":           []string{`"media-v1"`},
+			"Content-Range": []string{"bytes 10-14/100"},
+			"Accept-Ranges": []string{"bytes"},
+			"ETag": []string{`"media-v1"`},
 		},
 		Body: io.NopCloser(strings.NewReader("abcde")),
 	}
@@ -89,10 +89,10 @@ func TestWriteCDNOriginResponsePreservesPartialRange(t *testing.T) {
 		t.Fatalf("status=%d body=%q", rec.Code, rec.Body.String())
 	}
 	for name, want := range map[string]string{
-		"Content-Range":  "bytes 10-14/100",
-		"Accept-Ranges":  "bytes",
+		"Content-Range": "bytes 10-14/100",
+		"Accept-Ranges": "bytes",
 		"Content-Length": "5",
-		"Cache-Control":  "private, no-store",
+		"Cache-Control": "private, no-store",
 	} {
 		if got := rec.Header().Get(name); got != want {
 			t.Fatalf("%s = %q, want %q", name, got, want)
@@ -104,9 +104,9 @@ func TestWriteCDNOriginResponseHEADHasHeadersButNoBody(t *testing.T) {
 	resp := &http.Response{
 		StatusCode: http.StatusOK,
 		Header: http.Header{
-			"Content-Type":   []string{"video/mp4"},
+			"Content-Type": []string{"video/mp4"},
 			"Content-Length": []string{"1048576"},
-			"Accept-Ranges":  []string{"bytes"},
+			"Accept-Ranges": []string{"bytes"},
 		},
 		Body: io.NopCloser(strings.NewReader("must-not-be-written")),
 	}
@@ -123,8 +123,8 @@ func TestWriteCDNOriginResponseHEADHasHeadersButNoBody(t *testing.T) {
 func TestWriteCDNOriginResponsePublicUsesSharedCachePolicy(t *testing.T) {
 	resp := &http.Response{
 		StatusCode: http.StatusOK,
-		Header:     http.Header{"Content-Type": []string{"image/webp"}, "Content-Length": []string{"3"}},
-		Body:       io.NopCloser(strings.NewReader("img")),
+		Header: http.Header{"Content-Type": []string{"image/webp"}, "Content-Length": []string{"3"}},
+		Body: io.NopCloser(strings.NewReader("img")),
 	}
 	req := httptest.NewRequest(http.MethodGet, "/media/image", nil)
 	rec := httptest.NewRecorder()
@@ -132,10 +132,9 @@ func TestWriteCDNOriginResponsePublicUsesSharedCachePolicy(t *testing.T) {
 	if rec.Header().Get("X-Testagram-Visibility") != "public" || rec.Header().Get("Cache-Control") != "public, max-age=0, s-maxage=300" {
 		t.Fatalf("public origin cache policy is unsafe: %v", rec.Header())
 	}
-	if rec.Body.String() != "img" {
-		t.Fatalf("body = %q", rec.Body.String())
-	}
+	if rec.Body.String() != "img" { t.Fatalf("body = %q", rec.Body.String()) }
 }
+
 
 // TestMediaCDNOriginPostgresIntegration exercises the actual origin handler
 // against PostgreSQL metadata and a signed S3-compatible test origin. It is
@@ -254,13 +253,13 @@ CREATE TABLE IF NOT EXISTS testagram_local.blocks (
 	defer storage.Close()
 
 	signer, err := mediasigner.NewSigner(mediasigner.Config{
-		Endpoint:      storage.URL,
-		SigningHost:   strings.TrimPrefix(storage.URL, "http://"),
-		AccessKey:     "ci-media-access",
-		SecretKey:     strings.Repeat("s", 32),
-		Region:        "us-east-1",
+		Endpoint: storage.URL,
+		SigningHost: strings.TrimPrefix(storage.URL, "http://"),
+		AccessKey: "ci-media-access",
+		SecretKey: strings.Repeat("s", 32),
+		Region: "us-east-1",
 		PrivateBucket: "ci-private-media",
-		PublicBucket:  "ci-public-media",
+		PublicBucket: "ci-public-media",
 	})
 	if err != nil {
 		t.Fatalf("create media signer: %v", err)
@@ -271,11 +270,11 @@ CREATE TABLE IF NOT EXISTS testagram_local.blocks (
 	}
 	originToken := strings.Repeat("o", 32)
 	svc := &service{
-		db:                 db,
-		media:              signer,
+		db: db,
+		media: signer,
 		cdnMediaAssertions: assertions,
 		cdnOriginAuthToken: originToken,
-		upstream:           storage.Client(),
+		upstream: storage.Client(),
 	}
 
 	call := func(method, key, serviceToken, viewerAssertion, rangeHeader string) *httptest.ResponseRecorder {

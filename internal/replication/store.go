@@ -16,11 +16,11 @@ import (
 )
 
 var (
-	ErrLeaseNotHeld     = errors.New("replication outbox lease is not held")
+	ErrLeaseNotHeld = errors.New("replication outbox lease is not held")
 	ErrDuplicateVersion = errors.New("replication entity version already exists")
-	ErrStaleEvent       = errors.New("replication event version is stale")
+	ErrStaleEvent = errors.New("replication event version is stale")
 	ErrEntityTombstoned = errors.New("replication entity is tombstoned")
-	ErrEventConflict    = errors.New("replication event id conflicts with an existing event")
+	ErrEventConflict = errors.New("replication event id conflicts with an existing event")
 )
 
 // Store is the durable PostgreSQL boundary for replication. Redis/Valkey is
@@ -266,6 +266,7 @@ func (s *Store) WithTx(ctx context.Context, fn func(pgx.Tx) error) error {
 	return nil
 }
 
+ 
 // ApplyInboxTx records receipt, applies the domain projection, and marks the
 // event applied in one transaction. A duplicate event ID with a different
 // payload is rejected instead of being silently treated as a successful replay.
@@ -366,6 +367,7 @@ func (s *Store) ApplyInboxTx(ctx context.Context, event Event, apply ApplyFunc) 
 	return true, nil
 }
 
+ 
 // ApplyPendingBatch applies queued inbox events one transaction per event. The
 // domain callback must enforce entity-version ordering and tombstone semantics.
 // Failed projections remain retryable and do not block unrelated events.
@@ -497,6 +499,7 @@ func (s *Store) ApplyPendingBatch(ctx context.Context, limit int, apply ApplyFun
 	return applied, nil
 }
 
+
 func isTombstoneEvent(eventType string) bool {
 	value := strings.ToLower(eventType)
 	return strings.HasSuffix(value, ".deleted") || strings.HasSuffix(value, ".tombstoned")
@@ -602,3 +605,4 @@ func verifyOutboxEvent(ctx context.Context, queryer replicationQueryRower, event
 	}
 	return nil
 }
+

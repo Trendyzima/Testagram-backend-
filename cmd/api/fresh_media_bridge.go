@@ -230,10 +230,10 @@ func (s *service) freshMediaCDNDownloadURL(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"url":                s.cdnMediaBaseURL + "/v1/" + in.Key,
-		"authorization":      "Bearer " + assertion,
-		"expires_at":         expiresAt,
+		"url": s.cdnMediaBaseURL + "/v1/" + in.Key,
+		"authorization": "Bearer " + assertion,
+		"expires_at": expiresAt,
 		"expires_in_seconds": int64(time.Until(expiresAt).Seconds()),
-		"visibility":         "private",
+		"visibility": "private",
 	})
 }

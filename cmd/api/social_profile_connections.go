@@ -62,7 +62,7 @@ SELECT a.user_id::text,a.username,a.display_name,a.avatar_key,a.bio,
          WHERE vf.follower_id=$1 AND vf.following_id=a.user_id AND vf.status='accepted') AS is_following
 FROM testagram_local.follows f
 JOIN testagram_local.accounts a ON a.user_id=` + relationshipColumn + `
-WHERE ` + map[string]string{"followers": "f.following_id=$2", "following": "f.follower_id=$2"}[kind] + `
+WHERE ` + map[string]string{"followers":"f.following_id=$2","following":"f.follower_id=$2"}[kind] + `
   AND f.status='accepted'
   AND a.account_status='active'
   AND NOT EXISTS(SELECT 1 FROM testagram_local.blocks b
@@ -106,14 +106,14 @@ WHERE a.user_id=$2 AND a.account_status='active'
 	}
 	defer rows.Close()
 	type connection struct {
-		ID           string    `json:"id"`
-		Username     string    `json:"username"`
-		DisplayName  string    `json:"display_name"`
-		AvatarURL    string    `json:"avatar_url"`
-		Bio          string    `json:"bio"`
-		FollowStatus string    `json:"follow_status"`
-		IsFollowing  bool      `json:"is_following"`
-		CreatedAt    time.Time `json:"created_at"`
+		ID string `json:"id"`
+		Username string `json:"username"`
+		DisplayName string `json:"display_name"`
+		AvatarURL string `json:"avatar_url"`
+		Bio string `json:"bio"`
+		FollowStatus string `json:"follow_status"`
+		IsFollowing bool `json:"is_following"`
+		CreatedAt time.Time `json:"created_at"`
 	}
 	items := make([]connection, 0, limit)
 	var next socialCursor
@@ -121,7 +121,7 @@ WHERE a.user_id=$2 AND a.account_status='active'
 	for rows.Next() {
 		var item connection
 		var avatarKey string
-		if err := rows.Scan(&item.ID, &item.Username, &item.DisplayName, &avatarKey, &item.Bio, &item.CreatedAt, &item.FollowStatus, &item.IsFollowing); err != nil {
+		if err := rows.Scan(&item.ID,&item.Username,&item.DisplayName,&avatarKey,&item.Bio,&item.CreatedAt,&item.FollowStatus,&item.IsFollowing); err != nil {
 			writeJSON(w, http.StatusServiceUnavailable, errorBody("CONNECTIONS_UNAVAILABLE", "Profile connections could not be decoded", requestID))
 			return
 		}
@@ -130,20 +130,20 @@ WHERE a.user_id=$2 AND a.account_status='active'
 			break
 		}
 		item.AvatarURL = publicMediaURL(avatarKey)
-		items = append(items, item)
-		next = socialCursor{CreatedAt: item.CreatedAt, ID: item.ID}
+		items = append(items,item)
+		next = socialCursor{CreatedAt:item.CreatedAt,ID:item.ID}
 	}
 	if err := rows.Err(); err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, errorBody("CONNECTIONS_UNAVAILABLE", "Profile connections could not be loaded", requestID))
 		return
 	}
 	var nextCursor string
-	if hasMore && len(items) > 0 {
-		nextCursor = encodeSocialCursor(next)
+	if hasMore && len(items)>0 {
+		nextCursor=encodeSocialCursor(next)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":    true,
-		"data":  map[string]any{"items": items, "next_cursor": nextCursor, "has_more": hasMore, "kind": kind},
-		"error": nil, "request_id": requestID,
+	writeJSON(w,http.StatusOK,map[string]any{
+		"ok":true,
+		"data":map[string]any{"items":items,"next_cursor":nextCursor,"has_more":hasMore,"kind":kind},
+		"error":nil,"request_id":requestID,
 	})
 }

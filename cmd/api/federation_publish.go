@@ -64,15 +64,15 @@ func buildFederationNote(baseURL, postID, handle, content string, createdAt time
 	objectURI := baseURL + "/objects/" + postID
 	safeContent := strings.ReplaceAll(html.EscapeString(content), "\n", "<br />")
 	note := map[string]any{
-		"@context":     "https://www.w3.org/ns/activitystreams",
-		"id":           objectURI,
-		"type":         "Note",
+		"@context":    "https://www.w3.org/ns/activitystreams",
+		"id":          objectURI,
+		"type":        "Note",
 		"attributedTo": actorURI,
-		"content":      safeContent,
-		"mediaType":    "text/html",
-		"published":    createdAt.UTC().Format(time.RFC3339Nano),
-		"to":           []string{activityStreamsPublic},
-		"cc":           []string{actorURI + "/followers"},
+		"content":     safeContent,
+		"mediaType":   "text/html",
+		"published":   createdAt.UTC().Format(time.RFC3339Nano),
+		"to":          []string{activityStreamsPublic},
+		"cc":          []string{actorURI + "/followers"},
 	}
 	if tags := buildFederationHashtagTags(content); len(tags) > 0 {
 		note["tag"] = tags
@@ -175,3 +175,4 @@ func (s *service) federationObject(w http.ResponseWriter, r *http.Request) {
 		"ok": true, "data": note, "error": nil, "request_id": requestID(r),
 	})
 }
+

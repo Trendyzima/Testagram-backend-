@@ -14,8 +14,8 @@ import (
 
 func TestSensitiveActionPermissionMapping(t *testing.T) {
 	cases := []struct {
-		action             string
-		requestPermission  string
+		action string
+		requestPermission string
 		approvalPermission string
 	}{
 		{"identity.approve", "identity.review", "identity.review"},
@@ -104,8 +104,8 @@ func TestRecentStepUpRequiresBackendSignedWebAuthnElevation(t *testing.T) {
 
 func TestNormalizeSensitiveDecision(t *testing.T) {
 	cases := []struct {
-		input   string
-		want    string
+		input string
+		want string
 		wantErr bool
 	}{
 		{"", "approved", false},
@@ -123,26 +123,14 @@ func TestNormalizeSensitiveDecision(t *testing.T) {
 }
 
 func TestServiceCredentialMatches(t *testing.T) {
-	key := make([]byte, 32)
-	for i := range key {
-		key[i] = byte(i + 1)
-	}
-	encoded := fmt.Sprintf("%x", key)
-	if !serviceCredentialMatches(encoded, key) {
-		t.Fatal("correct 32-byte service key was rejected")
-	}
-	if serviceCredentialMatches(encoded+"00", key) {
-		t.Fatal("wrong-length service key was accepted")
-	}
-	if serviceCredentialMatches(strings.Repeat("0", 64), key) {
-		t.Fatal("incorrect service key was accepted")
-	}
-	if serviceCredentialMatches(encoded, nil) {
-		t.Fatal("missing configured service key was accepted")
-	}
-	if serviceCredentialMatches(strings.Repeat("z", 64), key) {
-		t.Fatal("non-hex service key was accepted")
-	}
+	key:=make([]byte,32)
+	for i:=range key { key[i]=byte(i+1) }
+	encoded:=fmt.Sprintf("%x",key)
+	if !serviceCredentialMatches(encoded,key) { t.Fatal("correct 32-byte service key was rejected") }
+	if serviceCredentialMatches(encoded+"00",key) { t.Fatal("wrong-length service key was accepted") }
+	if serviceCredentialMatches(strings.Repeat("0",64),key) { t.Fatal("incorrect service key was accepted") }
+	if serviceCredentialMatches(encoded,nil) { t.Fatal("missing configured service key was accepted") }
+	if serviceCredentialMatches(strings.Repeat("z",64),key) { t.Fatal("non-hex service key was accepted") }
 }
 
 func TestStaffPermissionMutationRemainsClosedUntilTwoPersonExecutorExists(t *testing.T) {
@@ -174,6 +162,7 @@ func TestStaffPermissionMutationRemainsClosedUntilTwoPersonExecutorExists(t *tes
 		}
 	}
 }
+
 
 func TestStaffWebAuthnEnrollmentEndpointRequiresDualControlLedger(t *testing.T) {
 	handlerSource, err := os.ReadFile("webauthn.go")

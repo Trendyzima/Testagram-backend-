@@ -18,7 +18,7 @@ func projectionEvent(kind, eventType string, payload string) Event {
 func TestProjectionPayloadAllowlist(t *testing.T) {
 	tests := []struct {
 		name, kind, eventType, payload string
-		wantErr                        bool
+		wantErr bool
 	}{
 		{"public post", "post", "post.created", `{"id":"entity-1","author_id":"user-1","text":"hello","visibility":"public"}`, false},
 		{"private post", "post", "post.created", `{"id":"entity-1","visibility":"followers"}`, true},
@@ -54,14 +54,10 @@ func isProjectionRejection(err error) bool {
 
 func containsError(err, target error) bool {
 	for err != nil {
-		if err == target {
-			return true
-		}
-		type unwrapper interface{ Unwrap() error }
+		if err == target { return true }
+		type unwrapper interface { Unwrap() error }
 		u, ok := err.(unwrapper)
-		if !ok {
-			return false
-		}
+		if !ok { return false }
 		err = u.Unwrap()
 	}
 	return false

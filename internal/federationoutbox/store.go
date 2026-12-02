@@ -22,14 +22,14 @@ const maxAttempts = 12
 var uuidPattern = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
 type Item struct {
-	ActivityID  string
+	ActivityID string
 	ActorUserID string
-	Payload     json.RawMessage
-	Attempts    int
-	LeaseToken  string
+	Payload json.RawMessage
+	Attempts int
+	LeaseToken string
 }
 
-type Store struct{ db *pgxpool.Pool }
+type Store struct { db *pgxpool.Pool }
 
 func NewStore(db *pgxpool.Pool) (*Store, error) {
 	if db == nil {
@@ -62,8 +62,8 @@ func (s *Store) EnqueueTx(ctx context.Context, tx pgx.Tx, actorUserID, activityI
 		return errors.New("Federation activity ID must be an absolute HTTPS URL")
 	}
 	var activity struct {
-		ID    string `json:"id"`
-		Type  string `json:"type"`
+		ID string `json:"id"`
+		Type string `json:"type"`
 		Actor string `json:"actor"`
 	}
 	if err := json.Unmarshal(payload, &activity); err != nil || activity.ID != activityID || activity.Actor == "" {
@@ -80,9 +80,7 @@ func (s *Store) EnqueueTx(ctx context.Context, tx pgx.Tx, actorUserID, activityI
 		WHERE testagram_local.federation_outbox.actor_user_id=EXCLUDED.actor_user_id
 		  AND testagram_local.federation_outbox.payload=EXCLUDED.payload`,
 		activityID, actorUserID, string(payload))
-	if err != nil {
-		return fmt.Errorf("insert Federation outbox event: %w", err)
-	}
+	if err != nil { return fmt.Errorf("insert Federation outbox event: %w", err) }
 	if result.RowsAffected() != 1 {
 		return errors.New("Federation activity ID already exists with a different actor or payload")
 	}
@@ -94,9 +92,7 @@ func (s *Store) Claim(ctx context.Context, limit int, lease time.Duration) ([]It
 		return nil, errors.New("invalid Federation outbox claim bounds")
 	}
 	tx, err := s.db.Begin(ctx)
-	if err != nil {
-		return nil, err
-	}
+	if err != nil { return nil, err }
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	rows, err := tx.Query(ctx, `SELECT activity_id, actor_user_id::text, payload, attempts
 		FROM testagram_local.federation_outbox
@@ -106,9 +102,7 @@ func (s *Store) Claim(ctx context.Context, limit int, lease time.Duration) ([]It
 		)
 		ORDER BY available_at, created_at
 		FOR UPDATE SKIP LOCKED LIMIT $2`, maxAttempts, limit)
-	if err != nil {
-		return nil, err
-	}
+	if err != nil { return nil, err }
 	items := make([]Item, 0, limit)
 	for rows.Next() {
 		var item Item
@@ -118,16 +112,11 @@ func (s *Store) Claim(ctx context.Context, limit int, lease time.Duration) ([]It
 		}
 		items = append(items, item)
 	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
+	if err := rows.Err(); err != nil { rows.Close(); return nil, err }
 	rows.Close()
 	for i := range items {
 		var raw [24]byte
-		if _, err := rand.Read(raw[:]); err != nil {
-			return nil, err
-		}
+		if _, err := rand.Read(raw[:]); err != nil { return nil, err }
 		items[i].LeaseToken = hex.EncodeToString(raw[:])
 		if _, err := tx.Exec(ctx, `UPDATE testagram_local.federation_outbox
 			SET state='dispatching', lease_token=$2, lease_until=NOW()+($3 * INTERVAL '1 second')
@@ -135,9 +124,7 @@ func (s *Store) Claim(ctx context.Context, limit int, lease time.Duration) ([]It
 			return nil, err
 		}
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, err
-	}
+	if err := tx.Commit(ctx); err != nil { return nil, err }
 	return items, nil
 }
 
@@ -145,20 +132,14 @@ func (s *Store) Ack(ctx context.Context, activityID, leaseToken string) error {
 	tag, err := s.db.Exec(ctx, `UPDATE testagram_local.federation_outbox
 		SET state='published', published_at=NOW(), lease_token=NULL, lease_until=NULL, last_error=''
 		WHERE activity_id=$1 AND state='dispatching' AND lease_token=$2`, activityID, leaseToken)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() != 1 {
-		return errors.New("Federation outbox lease is no longer owned")
-	}
+	if err != nil { return err }
+	if tag.RowsAffected() != 1 { return errors.New("Federation outbox lease is no longer owned") }
 	return nil
 }
 
 func (s *Store) Fail(ctx context.Context, activityID, leaseToken, reason string) error {
 	reason = strings.TrimSpace(reason)
-	if len(reason) > 1000 {
-		reason = reason[:1000]
-	}
+	if len(reason) > 1000 { reason = reason[:1000] }
 	tag, err := s.db.Exec(ctx, `UPDATE testagram_local.federation_outbox SET
 		attempts=attempts+1,
 		state=CASE WHEN attempts+1 >= $3 THEN 'dead_letter' ELSE 'retry' END,
@@ -167,11 +148,7 @@ func (s *Store) Fail(ctx context.Context, activityID, leaseToken, reason string)
 		lease_token=NULL, lease_until=NULL, last_error=$4
 		WHERE activity_id=$1 AND state='dispatching' AND lease_token=$2`,
 		activityID, leaseToken, maxAttempts, reason)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() != 1 {
-		return errors.New("Federation outbox lease is no longer owned")
-	}
+	if err != nil { return err }
+	if tag.RowsAffected() != 1 { return errors.New("Federation outbox lease is no longer owned") }
 	return nil
 }

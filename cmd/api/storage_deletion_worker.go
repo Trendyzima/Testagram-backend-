@@ -6,6 +6,7 @@ import (
 	"log"
 	"math"
 	"time"
+
 )
 
 // runStorageDeletionWorker drains durable object-deletion jobs. It is safe to
@@ -27,9 +28,9 @@ func (s *service) runStorageDeletionWorker(ctx context.Context) {
 }
 
 type storageDeletionJob struct {
-	id                                                    int64
+	id                                                      int64
 	key, ownerID, visibility, namespace, provider, reason string
-	attempts                                              int
+	attempts                                                int
 }
 
 // processStorageDeletionBatch claims a bounded batch transactionally, then

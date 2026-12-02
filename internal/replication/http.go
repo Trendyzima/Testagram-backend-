@@ -19,9 +19,9 @@ import (
 )
 
 const (
-	HeaderOrigin     = "X-Replication-Origin"
-	HeaderTimestamp  = "X-Replication-Timestamp"
-	HeaderSignature  = "X-Replication-Signature"
+	HeaderOrigin    = "X-Replication-Origin"
+	HeaderTimestamp = "X-Replication-Timestamp"
+	HeaderSignature = "X-Replication-Signature"
 	defaultBodyLimit = MaxEventBytes
 )
 
@@ -31,18 +31,16 @@ type ApplyFunc func(ctx context.Context, tx pgx.Tx, event Event) error
 
 // Receiver authenticates peer requests and delegates atomic event application.
 type Receiver struct {
-	store     *Store
-	peerKeys  map[string][]byte
-	apply     ApplyFunc
-	maxSkew   time.Duration
-	bodyLimit int64
-	now       func() time.Time
+	store       *Store
+	peerKeys    map[string][]byte
+	apply       ApplyFunc
+	maxSkew     time.Duration
+	bodyLimit   int64
+	now         func() time.Time
 }
 
 func NewReceiver(store *Store, peerKeys map[string][]byte, apply ApplyFunc) (*Receiver, error) {
-	if apply == nil {
-		return nil, errors.New("event apply function is required")
-	}
+	if apply == nil { return nil, errors.New("event apply function is required") }
 	return newReceiver(store, peerKeys, apply)
 }
 
@@ -54,23 +52,15 @@ func NewQueueReceiver(store *Store, peerKeys map[string][]byte) (*Receiver, erro
 }
 
 func newReceiver(store *Store, peerKeys map[string][]byte, apply ApplyFunc) (*Receiver, error) {
-	if store == nil {
-		return nil, errors.New("replication store is required")
-	}
-	if len(peerKeys) == 0 {
-		return nil, errors.New("at least one peer key is required")
-	}
+	if store == nil { return nil, errors.New("replication store is required") }
+	if len(peerKeys) == 0 { return nil, errors.New("at least one peer key is required") }
 	keys := make(map[string][]byte, len(peerKeys))
 	for origin, key := range peerKeys {
-		if !identityPattern.MatchString(origin) {
-			return nil, fmt.Errorf("invalid peer origin %q", origin)
-		}
-		if len(key) < 32 {
-			return nil, fmt.Errorf("peer key for %q must be at least 32 bytes", origin)
-		}
+		if !identityPattern.MatchString(origin) { return nil, fmt.Errorf("invalid peer origin %q", origin) }
+		if len(key) < 32 { return nil, fmt.Errorf("peer key for %q must be at least 32 bytes", origin) }
 		keys[origin] = append([]byte(nil), key...)
 	}
-	return &Receiver{store: store, peerKeys: keys, apply: apply, maxSkew: 5 * time.Minute, bodyLimit: defaultBodyLimit, now: time.Now}, nil
+	return &Receiver{store:store, peerKeys:keys, apply:apply, maxSkew:5*time.Minute, bodyLimit:defaultBodyLimit, now:time.Now}, nil
 }
 
 func (r *Receiver) ServeHTTP(w http.ResponseWriter, req *http.Request) {
@@ -158,18 +148,14 @@ func (r *Receiver) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 func ensureJSONEOF(dec *json.Decoder) error {
 	var extra any
 	if err := dec.Decode(&extra); err != io.EOF {
-		if err == nil {
-			return errors.New("multiple JSON values")
-		}
+		if err == nil { return errors.New("multiple JSON values") }
 		return err
 	}
 	return nil
 }
 
 func absDuration(d time.Duration) time.Duration {
-	if d < 0 {
-		return -d
-	}
+	if d < 0 { return -d }
 	return d
 }
 
@@ -190,29 +176,19 @@ func SignRequest(key []byte, timestamp string, body []byte) string {
 // RelayOnce claims a bounded batch, delivers each event, and records success or
 // a stable retry code. It intentionally never logs event payloads or secrets.
 func (s *Store) RelayOnce(ctx context.Context, client *http.Client, endpoint, localOrigin string, peerKey []byte, batchSize int) error {
-	if client == nil {
-		return errors.New("HTTP client is required")
-	}
+	if client == nil { return errors.New("HTTP client is required") }
 	if !strings.HasPrefix(endpoint, "https://") {
 		return errors.New("replication endpoint must use HTTPS")
 	}
-	if !identityPattern.MatchString(localOrigin) {
-		return errors.New("invalid local origin")
-	}
-	if len(peerKey) < 32 {
-		return errors.New("peer key must be at least 32 bytes")
-	}
+	if !identityPattern.MatchString(localOrigin) { return errors.New("invalid local origin") }
+	if len(peerKey) < 32 { return errors.New("peer key must be at least 32 bytes") }
 	events, err := s.ClaimBatch(ctx, batchSize, 10*time.Minute)
-	if err != nil {
-		return err
-	}
+	if err != nil { return err }
 	var firstErr error
 	for _, event := range events {
 		if event.Origin != localOrigin {
 			_ = s.Fail(ctx, event.ID, event.LeaseToken, "origin_mismatch")
-			if firstErr == nil {
-				firstErr = errors.New("outbox event origin does not match local origin")
-			}
+			if firstErr == nil { firstErr = errors.New("outbox event origin does not match local origin") }
 			continue
 		}
 		if validationErr := event.Validate(); validationErr != nil {
@@ -224,18 +200,14 @@ func (s *Store) RelayOnce(ctx context.Context, client *http.Client, endpoint, lo
 		}
 		body, marshalErr := json.Marshal(event)
 		if marshalErr != nil {
-			if firstErr == nil {
-				firstErr = marshalErr
-			}
+			if firstErr == nil { firstErr = marshalErr }
 			_ = s.Fail(ctx, event.ID, event.LeaseToken, "marshal_failed")
 			continue
 		}
 		timestamp := strconv.FormatInt(time.Now().Unix(), 10)
 		req, reqErr := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 		if reqErr != nil {
-			if firstErr == nil {
-				firstErr = reqErr
-			}
+			if firstErr == nil { firstErr = reqErr }
 			_ = s.Fail(ctx, event.ID, event.LeaseToken, "request_failed")
 			continue
 		}
@@ -246,17 +218,13 @@ func (s *Store) RelayOnce(ctx context.Context, client *http.Client, endpoint, lo
 		resp, sendErr := client.Do(req)
 		if sendErr != nil {
 			_ = s.Retry(ctx, event.ID, event.LeaseToken, "peer_unreachable")
-			if firstErr == nil {
-				firstErr = sendErr
-			}
+			if firstErr == nil { firstErr = sendErr }
 			continue
 		}
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		_ = resp.Body.Close()
 		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-			if err := s.MarkDelivered(ctx, event.ID, event.LeaseToken); err != nil && firstErr == nil {
-				firstErr = err
-			}
+			if err := s.MarkDelivered(ctx, event.ID, event.LeaseToken); err != nil && firstErr == nil { firstErr = err }
 		} else {
 			code := "peer_http_" + strconv.Itoa(resp.StatusCode)
 			if resp.StatusCode >= 400 && resp.StatusCode < 500 &&
@@ -268,9 +236,7 @@ func (s *Store) RelayOnce(ctx context.Context, client *http.Client, endpoint, lo
 			} else {
 				_ = s.Retry(ctx, event.ID, event.LeaseToken, code)
 			}
-			if firstErr == nil {
-				firstErr = fmt.Errorf("replication peer returned HTTP %d", resp.StatusCode)
-			}
+			if firstErr == nil { firstErr = fmt.Errorf("replication peer returned HTTP %d", resp.StatusCode) }
 		}
 	}
 	return firstErr
