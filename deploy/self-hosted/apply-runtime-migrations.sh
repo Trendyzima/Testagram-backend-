@@ -38,6 +38,7 @@ fi
 migrations=(
   20261108_testagram_polls.sql
   20261202_client_backend_rls_policies.sql
+  20261201_social_safety_lifecycle.sql
   20261202_social_product_backend_rls.sql
   20261108_communication_core.sql
   20261122_communication_media_encryption_truth.sql
