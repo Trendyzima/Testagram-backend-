@@ -67,8 +67,8 @@ func (s *service) searchAPI(w http.ResponseWriter, r *http.Request) {
 		rows, err := s.db.Query(ctx, `SELECT p.id::text,p.author_id::text,p.text,p.visibility,p.media_ids,
 			p.language,p.created_at,p.likes_count,p.replies_count,p.reposts_count,
 			a.username,a.display_name,a.avatar_key,a.protected_account,
-			(p.author_id=$1::uuid OR EXISTS(SELECT 1 FROM testagram_local.follows f
-				WHERE f.follower_id=$1::uuid AND f.following_id=p.author_id AND f.status='accepted')) AS is_following
+			COALESCE((p.author_id=$1::uuid OR EXISTS(SELECT 1 FROM testagram_local.follows f
+				WHERE f.follower_id=$1::uuid AND f.following_id=p.author_id AND f.status='accepted')),false) AS is_following
 			FROM testagram_local.posts p
 			JOIN testagram_local.accounts a ON a.user_id=p.author_id
 			WHERE p.deleted_at IS NULL AND a.account_status='active'

@@ -39,6 +39,71 @@ func TestSocialSearchSchemaReadinessPostgresIntegration(t *testing.T) {
 		t.Fatal("complete social-search and media schema with SELECT privileges must report ready")
 	}
 
+	// Exercise the exact production posts-search statement, including anonymous
+	// visibility filtering and non-array JSON media metadata.
+	publicAuthor := "00000000-0000-4000-8000-000000000001"
+	protectedAuthor := "00000000-0000-4000-8000-000000000002"
+	publicPost := "00000000-0000-4000-8000-000000000011"
+	protectedPost := "00000000-0000-4000-8000-000000000012"
+	if _, err := tx.Exec(ctx, `INSERT INTO testagram_local.accounts
+		(user_id,username,display_name,avatar_key,protected_account,account_status,discoverable_by_username)
+		VALUES ($1::uuid,'public-author','Public Author','',false,'active',true),
+		       ($2::uuid,'protected-author','Protected Author','',true,'active',true)`,
+		publicAuthor, protectedAuthor); err != nil {
+		t.Fatalf("seed post-search account fixtures: %v", err)
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO testagram_local.posts
+		(id,author_id,text,visibility,media_ids,language,created_at,deleted_at,likes_count,replies_count,reposts_count)
+		VALUES ($1::uuid,$2::uuid,'search fixture public post','public','{}'::jsonb,'en',now(),NULL,0,0,0),
+		       ($3::uuid,$4::uuid,'search fixture protected post','public','[]'::jsonb,'en',now(),NULL,0,0,0)`,
+		publicPost, publicAuthor, protectedPost, protectedAuthor); err != nil {
+		t.Fatalf("seed post-search post fixtures: %v", err)
+	}
+	rows, err := tx.Query(ctx, advancedSearchPostsSQL("p.created_at DESC,p.id DESC"), nil, "search fixture", 20, false, nil, nil, nil, nil, false)
+	if err != nil {
+		t.Fatalf("execute production anonymous posts-search SQL: %v", err)
+	}
+	visible := map[string]bool{}
+	for rows.Next() {
+		var id, authorID, body, visibility, language string
+		var media []byte
+		var createdAt time.Time
+		var likes, replies, reposts int64
+		var username, displayName, avatar string
+		var protected, following bool
+		if err := rows.Scan(&id, &authorID, &body, &visibility, &media, &language, &createdAt,
+			&likes, &replies, &reposts, &username, &displayName, &avatar, &protected, &following); err != nil {
+			rows.Close()
+			t.Fatalf("scan production posts-search fixture: %v", err)
+		}
+		if following {
+			rows.Close()
+			t.Fatal("anonymous search must never return is_following=true")
+		}
+		visible[id] = true
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		t.Fatalf("iterate production posts-search fixture: %v", err)
+	}
+	rows.Close()
+	if !visible[publicPost] || visible[protectedPost] {
+		t.Fatalf("anonymous search visibility mismatch: public=%t protected=%t", visible[publicPost], visible[protectedPost])
+	}
+	mediaRows, err := tx.Query(ctx, advancedSearchPostsSQL("p.created_at DESC,p.id DESC"), nil, "search fixture", 20, true, nil, nil, nil, nil, false)
+	if err != nil {
+		t.Fatalf("media-only search must safely handle non-array media JSON: %v", err)
+	}
+	if mediaRows.Next() {
+		mediaRows.Close()
+		t.Fatal("non-array media metadata must not match media-only search")
+	}
+	if err := mediaRows.Err(); err != nil {
+		mediaRows.Close()
+		t.Fatalf("iterate media-only search fixture: %v", err)
+	}
+	mediaRows.Close()
+
 	// Execute the exact production video-only predicate against the PostgreSQL
 	// fixture. The media owner is TEXT while the post author is UUID.
 	predicate := strings.ReplaceAll(advancedSearchVideoOnlyPredicate, "$9", "$1")
@@ -49,6 +114,14 @@ func TestSocialSearchSchemaReadinessPostgresIntegration(t *testing.T) {
 	}
 	if !predicateResult {
 		t.Fatal("video-only predicate must be true when video_only is disabled")
+	}
+	malformedVideoSQL := "SELECT " + strings.ReplaceAll(advancedSearchVideoOnlyPredicate, "$9", "$1") +
+		" FROM (SELECT gen_random_uuid() AS author_id, '{}'::jsonb AS media_ids) p"
+	if err := tx.QueryRow(ctx, malformedVideoSQL, true).Scan(&predicateResult); err != nil {
+		t.Fatalf("video-only predicate must safely handle non-array legacy media JSON: %v", err)
+	}
+	if predicateResult {
+		t.Fatal("non-array media metadata must not match video-only search")
 	}
 
 	if _, err := tx.Exec(ctx, `ALTER TABLE testagram_media.assets ALTER COLUMN owner_id TYPE uuid USING NULL::uuid`); err != nil {
