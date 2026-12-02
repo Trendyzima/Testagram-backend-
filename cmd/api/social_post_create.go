@@ -16,6 +16,17 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+type socialModerationResult struct {
+	OverallScore int            `json:"overall_score"`
+	Categories   map[string]int `json:"categories"`
+	Action       string         `json:"action"`
+	Reason       string         `json:"reason"`
+}
+
+type socialContentModeration interface {
+	Analyze(context.Context, string) (socialModerationResult, error)
+}
+
 var socialMentionPattern = regexp.MustCompile(`(^|[^A-Za-z0-9_.@])@([A-Za-z0-9_][A-Za-z0-9_.]{0,28}[A-Za-z0-9_])($|[^A-Za-z0-9_])`)
 
 // extractSocialMentionHandles returns normalized, unique local handles. It does
@@ -191,7 +202,7 @@ func (s *service) socialPostCreate(w http.ResponseWriter, r *http.Request) {
 	keyDigest := sha256.Sum256([]byte(key))
 	keyHash := hex.EncodeToString(keyDigest[:])
 
-	// Resolve a committed retry before invoking the external moderator. A
+	// Resolve a committed retry before invoking moderation. A
 	// provider outage must never make an already-published retry unrecoverable.
 	postID, found, err := existingSocialPost(r.Context(), s.db, userID, keyHash, requestHash)
 	if err != nil {
