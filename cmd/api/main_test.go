@@ -379,29 +379,39 @@ func TestSanitizeOriginalName(t *testing.T) {
 }
 
 
-func TestPublicMediaAttachmentRequiresPublicEligiblePost(t *testing.T) {
+func TestMediaAttachmentRequiresAudienceParityAndEligibleAuthor(t *testing.T) {
 	cases := []struct {
-		name          string
-		visibility    string
-		accountStatus string
-		protected     bool
-		want          bool
+		name            string
+		assetVisibility string
+		postVisibility  string
+		accountStatus   string
+		protected       bool
+		want            bool
 	}{
-		{name: "active public account and public post", visibility: "public", accountStatus: "active", want: true},
-		{name: "followers post", visibility: "followers", accountStatus: "active", want: false},
-		{name: "private post", visibility: "private", accountStatus: "active", want: false},
-		{name: "protected account", visibility: "public", accountStatus: "active", protected: true, want: false},
-		{name: "suspended account", visibility: "public", accountStatus: "suspended", want: false},
-		{name: "disabled account", visibility: "public", accountStatus: "disabled", want: false},
+		{name: "public media on public post", assetVisibility: "public", postVisibility: "public", accountStatus: "active", want: true},
+		{name: "private media on followers post", assetVisibility: "private", postVisibility: "followers", accountStatus: "active", want: true},
+		{name: "private media on private post", assetVisibility: "private", postVisibility: "private", accountStatus: "active", want: true},
+		{name: "public media on followers post", assetVisibility: "public", postVisibility: "followers", accountStatus: "active", want: false},
+		{name: "private media on public post", assetVisibility: "private", postVisibility: "public", accountStatus: "active", want: false},
+		{name: "protected account public post", assetVisibility: "public", postVisibility: "public", accountStatus: "active", protected: true, want: false},
+		{name: "protected account followers post", assetVisibility: "private", postVisibility: "followers", accountStatus: "active", protected: true, want: true},
+		{name: "suspended account", assetVisibility: "public", postVisibility: "public", accountStatus: "suspended", want: false},
+		{name: "disabled account", assetVisibility: "private", postVisibility: "private", accountStatus: "disabled", want: false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := publicMediaCanAttachToPost(tc.visibility, tc.accountStatus, tc.protected); got != tc.want {
-				t.Fatalf("publicMediaCanAttachToPost(%q, %q, %v) = %v, want %v", tc.visibility, tc.accountStatus, tc.protected, got, tc.want)
+			if got := mediaCanAttachToPost(tc.assetVisibility, tc.postVisibility, tc.accountStatus, tc.protected); got != tc.want {
+				t.Fatalf("mediaCanAttachToPost(%q, %q, %q, %v) = %v, want %v",
+					tc.assetVisibility, tc.postVisibility, tc.accountStatus, tc.protected, got, tc.want)
+			}
+			if got := mediaVisibilityMatchesPost(tc.assetVisibility, tc.postVisibility, tc.protected); got != tc.want && tc.accountStatus == "active" {
+				t.Fatalf("mediaVisibilityMatchesPost(%q, %q, %v) = %v, want %v",
+					tc.assetVisibility, tc.postVisibility, tc.protected, got, tc.want)
 			}
 		})
 	}
 }
+
 
 func TestProductPostMediaTypeMatchesDatabaseConstraint(t *testing.T) {
 	cases := []struct {
