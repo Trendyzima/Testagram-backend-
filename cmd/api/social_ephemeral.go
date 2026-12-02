@@ -49,15 +49,23 @@ SELECT EXISTS(
     AND NOT testagram_local.social_moderation_action_active('story',st.id,'remove_content')
     AND (
       st.author_id=$3::uuid
-      OR (st.visibility='public' AND NOT author.protected_account
-          AND NOT testagram_local.social_moderation_action_active('account',author.user_id,'limit_reach')
-          AND NOT testagram_local.social_moderation_action_active('story',st.id,'limit_reach'))
-      OR (st.visibility='followers' AND EXISTS(
-        SELECT 1 FROM testagram_local.follows f
-        WHERE f.follower_id=$3::uuid AND f.following_id=st.author_id AND f.status='accepted'
-      ))
-      OR (testagram_local.social_moderation_action_active('story',st.id,'limit_reach')
-          AND st.author_id=$3::uuid)
+      OR (
+        (
+          (st.visibility='public' AND NOT author.protected_account)
+          OR (st.visibility='followers' AND EXISTS(
+            SELECT 1 FROM testagram_local.follows f
+            WHERE f.follower_id=$3::uuid AND f.following_id=st.author_id AND f.status='accepted'
+          ))
+        )
+        AND (
+          (NOT testagram_local.social_moderation_action_active('account',author.user_id,'limit_reach')
+           AND NOT testagram_local.social_moderation_action_active('story',st.id,'limit_reach'))
+          OR EXISTS(
+            SELECT 1 FROM testagram_local.follows f
+            WHERE f.follower_id=$3::uuid AND f.following_id=st.author_id AND f.status='accepted'
+          )
+        )
+      )
     )
     AND NOT EXISTS(
       SELECT 1 FROM testagram_local.blocks b
@@ -77,13 +85,23 @@ SELECT EXISTS(
     AND NOT testagram_local.social_moderation_action_active('story',st.id,'remove_content')
     AND (
       st.author_id=$2::uuid
-      OR (st.visibility='public' AND NOT author.protected_account
-          AND NOT testagram_local.social_moderation_action_active('account',author.user_id,'limit_reach')
-          AND NOT testagram_local.social_moderation_action_active('story',st.id,'limit_reach'))
-      OR (st.visibility='followers' AND EXISTS(
-        SELECT 1 FROM testagram_local.follows f
-        WHERE f.follower_id=$2::uuid AND f.following_id=st.author_id AND f.status='accepted'
-      ))
+      OR (
+        (
+          (st.visibility='public' AND NOT author.protected_account)
+          OR (st.visibility='followers' AND EXISTS(
+            SELECT 1 FROM testagram_local.follows f
+            WHERE f.follower_id=$2::uuid AND f.following_id=st.author_id AND f.status='accepted'
+          ))
+        )
+        AND (
+          (NOT testagram_local.social_moderation_action_active('account',author.user_id,'limit_reach')
+           AND NOT testagram_local.social_moderation_action_active('story',st.id,'limit_reach'))
+          OR EXISTS(
+            SELECT 1 FROM testagram_local.follows f
+            WHERE f.follower_id=$2::uuid AND f.following_id=st.author_id AND f.status='accepted'
+          )
+        )
+      )
     )
     AND NOT EXISTS(
       SELECT 1 FROM testagram_local.blocks b
