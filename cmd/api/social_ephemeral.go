@@ -127,6 +127,57 @@ func socialStoryVisibleWithLock(ctx context.Context, tx pgx.Tx, storyID, viewerI
 	return visible, authorID, nil
 }
 
+// socialStoryMediaVisibleAtDelivery rechecks the current story audience at the
+// trusted CDN origin. A viewer assertion is short-lived, but a block, follow
+// removal, story deletion or expiry can happen after it was minted. Rechecking
+// here prevents a still-unexpired assertion from outliving the product policy.
+func (s *service) socialStoryMediaVisibleAtDelivery(ctx context.Context, mediaKey, ownerID, viewerID string) (bool, error) {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(context.Background())
+
+	rows, err := tx.Query(ctx, `SELECT id::text FROM testagram_local.stories
+		WHERE media_key=$1 AND author_id=$2::uuid AND status='active'
+		  AND deleted_at IS NULL AND expires_at>now()
+		ORDER BY created_at DESC,id DESC`, mediaKey, ownerID)
+	if err != nil {
+		return false, err
+	}
+	var storyIDs []string
+	for rows.Next() {
+		var storyID string
+		if err := rows.Scan(&storyID); err != nil {
+			rows.Close()
+			return false, err
+		}
+		storyIDs = append(storyIDs, storyID)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return false, err
+	}
+	rows.Close()
+
+	for _, storyID := range storyIDs {
+		visible, authorID, visibilityErr := socialStoryVisibleWithLock(ctx, tx, storyID, viewerID)
+		if visibilityErr != nil {
+			return false, visibilityErr
+		}
+		if authorID == ownerID && visible {
+			if err := tx.Commit(ctx); err != nil {
+				return false, err
+			}
+			return true, nil
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, err
+	}
+	return false, nil
+}
+
 func normalizeSocialDraftPayload(in *socialDraftPayload) bool {
 	in.Content = strings.TrimSpace(in.Content)
 	in.Visibility = strings.ToLower(strings.TrimSpace(in.Visibility))
