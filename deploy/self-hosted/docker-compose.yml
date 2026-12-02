@@ -6,6 +6,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-testagram}
       POSTGRES_USER: ${POSTGRES_USER:-testagram}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      TESTAGRAM_APP_PASSWORD: ${TESTAGRAM_APP_PASSWORD:?Set TESTAGRAM_APP_PASSWORD in .env}
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - ../../migrations/000_vps.sql:/docker-entrypoint-initdb.d/000_vps.sql:ro
@@ -105,6 +106,7 @@ services:
       - ../../migrations/20261202_communication_wallet_notification_rls.sql:/docker-entrypoint-initdb.d/079_communication_wallet_notification_rls.sql:ro
       - ../../migrations/20261202_communication_outbox_lease_fencing.sql:/docker-entrypoint-initdb.d/080_communication_outbox_lease_fencing.sql:ro
       - ../../migrations/20261202_wallet_ledger_invariants.sql:/docker-entrypoint-initdb.d/081_wallet_ledger_invariants.sql:ro
+      - ../../migrations/20261202_runtime_backend_role.sql:/docker-entrypoint-initdb.d/082_runtime_backend_role.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-testagram} -d ${POSTGRES_DB:-testagram}"]
       interval: 5s
@@ -124,7 +126,7 @@ services:
       context: ../..
       dockerfile: control-plane/Dockerfile
     environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-testagram}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-testagram}?sslmode=disable
+      DATABASE_URL: postgres://testagram_app:${TESTAGRAM_APP_PASSWORD:?Set TESTAGRAM_APP_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-testagram}?sslmode=disable
       VPS_INTERNAL_TOKEN: ${VPS_INTERNAL_TOKEN:?Set VPS_INTERNAL_TOKEN in .env}
       VPS_NODE_BOOTSTRAP_TOKEN: ${VPS_NODE_BOOTSTRAP_TOKEN:?Set VPS_NODE_BOOTSTRAP_TOKEN in .env}
       # Empty means the control plane refuses all workload scheduling.
@@ -215,7 +217,7 @@ services:
       LISTEN_ADDR: ":8080"
       INTERNAL_LISTEN_ADDR: ":8082"
       TESTAGRAM_EDGE_RECOVERY_READINESS_TOKEN: ${TESTAGRAM_EDGE_RECOVERY_READINESS_TOKEN:-}
-      DATABASE_URL: postgres://${POSTGRES_USER:-testagram}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-testagram}?sslmode=disable
+      DATABASE_URL: postgres://testagram_app:${TESTAGRAM_APP_PASSWORD:?Set TESTAGRAM_APP_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-testagram}?sslmode=disable
       TESTAGRAM_PUSH_DELIVERY_ENABLED: ${TESTAGRAM_PUSH_DELIVERY_ENABLED:-false}
       # Realtime signaling is an authorization-only transport; Backend remains the call-state authority.
       REALTIME_PUBLIC_URL: ${REALTIME_PUBLIC_URL:-}
@@ -350,7 +352,7 @@ services:
       ADMIN_SESSION_KEY: ${ADMIN_SESSION_KEY:?Set ADMIN_SESSION_KEY to 64 hex characters in .env}
       ADMIN_SERVICE_AUTH_KEY: ${ADMIN_SERVICE_AUTH_KEY:-}
       ADMIN_COOKIE_SECURE: ${ADMIN_COOKIE_SECURE:-true}
-      DATABASE_URL: postgres://${POSTGRES_USER:-testagram}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-testagram}?sslmode=disable
+      DATABASE_URL: postgres://testagram_app:${TESTAGRAM_APP_PASSWORD:?Set TESTAGRAM_APP_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-testagram}?sslmode=disable
       PROMETHEUS_URL: http://prometheus:9090
       API_HEALTH_URL: http://api:8082/readyz
       BACKEND_INTERNAL_URL: http://api:8080
