@@ -9,15 +9,15 @@ import (
 
 func validEvent() Event {
 	return Event{
-		ID: "018f1f3a-7b2c-7abc-8def-0123456789ab",
-		Origin: "testagram-vps",
-		EntityType: "post",
-		EntityID: "post:123",
+		ID:            "018f1f3a-7b2c-7abc-8def-0123456789ab",
+		Origin:        "testagram-vps",
+		EntityType:    "post",
+		EntityID:      "post:123",
 		EntityVersion: 1,
 		SchemaVersion: 1,
-		EventType: "post.created",
-		OccurredAt: time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC),
-		Payload: json.RawMessage(`{"visibility":"public","text":"hello"}`),
+		EventType:     "post.created",
+		OccurredAt:    time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC),
+		Payload:       json.RawMessage(`{"visibility":"public","text":"hello"}`),
 	}
 }
 
@@ -64,13 +64,13 @@ func TestEventRejectsSensitivePayloadFields(t *testing.T) {
 
 func TestEventRejectsInvalidEnvelope(t *testing.T) {
 	cases := map[string]func(*Event){
-		"invalid event id": func(e *Event) { e.ID = "not-a-uuid" },
-		"zero entity version": func(e *Event) { e.EntityVersion = 0 },
-		"zero schema version": func(e *Event) { e.SchemaVersion = 0 },
+		"invalid event id":           func(e *Event) { e.ID = "not-a-uuid" },
+		"zero entity version":        func(e *Event) { e.EntityVersion = 0 },
+		"zero schema version":        func(e *Event) { e.SchemaVersion = 0 },
 		"unsupported schema version": func(e *Event) { e.SchemaVersion = 2 },
-		"event type mismatch": func(e *Event) { e.EventType = "account.created" },
-		"invalid payload": func(e *Event) { e.Payload = json.RawMessage(`{"broken"`) },
-		"missing timestamp": func(e *Event) { e.OccurredAt = time.Time{} },
+		"event type mismatch":        func(e *Event) { e.EventType = "account.created" },
+		"invalid payload":            func(e *Event) { e.Payload = json.RawMessage(`{"broken"`) },
+		"missing timestamp":          func(e *Event) { e.OccurredAt = time.Time{} },
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -106,16 +106,16 @@ func TestEventRejectsEnvelopeLargerThanTransportLimit(t *testing.T) {
 
 func TestNormalizeSensitivePayloadKeyVariants(t *testing.T) {
 	cases := map[string]string{
-		"accessToken":     "access_token",
-		"refresh-token":   "refresh_token",
-		"PasswordHash":    "password_hash",
-		"private.key":     "private_key",
-		"serviceRoleKey":  "service_role_key",
-		"signedURL":       "signed_url",
-		"phone number":    "phone_number",
-		"customerEmail":   "customer_email",
-		"apiKey":          "api_key",
-		"x-api-key":       "x_api_key",
+		"accessToken":    "access_token",
+		"refresh-token":  "refresh_token",
+		"PasswordHash":   "password_hash",
+		"private.key":    "private_key",
+		"serviceRoleKey": "service_role_key",
+		"signedURL":      "signed_url",
+		"phone number":   "phone_number",
+		"customerEmail":  "customer_email",
+		"apiKey":         "api_key",
+		"x-api-key":      "x_api_key",
 	}
 	for input, want := range cases {
 		if got := normalizeSensitivePayloadKey(input); got != want {

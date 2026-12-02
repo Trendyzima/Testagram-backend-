@@ -48,16 +48,16 @@ func TestLiveMediaReplicationLifecycle(t *testing.T) {
 	b2 := liveMediaS3Provider(t, "MEDIA_SMOKE_B2")
 
 	instaboxBuckets := map[string]string{
-		"media-private":           liveMediaRequiredEnv(t, "MEDIA_SMOKE_INSTABOX_PRIVATE_BUCKET"),
-		"media-public":            liveMediaRequiredEnv(t, "MEDIA_SMOKE_INSTABOX_PUBLIC_BUCKET"),
+		"media-private": liveMediaRequiredEnv(t, "MEDIA_SMOKE_INSTABOX_PRIVATE_BUCKET"),
+		"media-public":  liveMediaRequiredEnv(t, "MEDIA_SMOKE_INSTABOX_PUBLIC_BUCKET"),
 	}
 	r2Buckets := map[string]string{
-		"media-private":           liveMediaRequiredEnv(t, "MEDIA_SMOKE_R2_PRIVATE_BUCKET"),
-		"media-public":            liveMediaRequiredEnv(t, "MEDIA_SMOKE_R2_PUBLIC_BUCKET"),
+		"media-private": liveMediaRequiredEnv(t, "MEDIA_SMOKE_R2_PRIVATE_BUCKET"),
+		"media-public":  liveMediaRequiredEnv(t, "MEDIA_SMOKE_R2_PUBLIC_BUCKET"),
 	}
 	b2Buckets := map[string]string{
-		"media-private":           liveMediaRequiredEnv(t, "MEDIA_SMOKE_B2_PRIVATE_BUCKET"),
-		"media-public":            liveMediaRequiredEnv(t, "MEDIA_SMOKE_B2_PUBLIC_BUCKET"),
+		"media-private": liveMediaRequiredEnv(t, "MEDIA_SMOKE_B2_PRIVATE_BUCKET"),
+		"media-public":  liveMediaRequiredEnv(t, "MEDIA_SMOKE_B2_PUBLIC_BUCKET"),
 	}
 	for name, buckets := range map[string]map[string]string{
 		"Instabox VPS": instaboxBuckets, "Cloudflare R2": r2Buckets, "Backblaze B2": b2Buckets,
@@ -104,9 +104,9 @@ func TestLiveMediaReplicationLifecycle(t *testing.T) {
 			defer cancel()
 
 			buckets := map[string]string{
-				"instabox-vps":   instaboxBuckets[testCase.namespace],
-				"cloudflare-r2":  r2Buckets[testCase.namespace],
-				"backblaze-b2":   b2Buckets[testCase.namespace],
+				"instabox-vps":  instaboxBuckets[testCase.namespace],
+				"cloudflare-r2": r2Buckets[testCase.namespace],
+				"backblaze-b2":  b2Buckets[testCase.namespace],
 			}
 			uploaded := false
 			deleted := false

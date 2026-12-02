@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/go-webauthn/webauthn/webauthn"
 )
 
 func TestRecordIdentityApplicationReviewIntegration(t *testing.T) {
@@ -77,7 +77,7 @@ func TestRecordIdentityApplicationReviewIntegration(t *testing.T) {
 		}
 		credentialID := []byte("credential-" + person.id)
 		encryptedCredential, err := admin.encryptStaffCredential(&webauthn.Credential{
-			ID: credentialID,
+			ID:        credentialID,
 			PublicKey: []byte("test-public-key"),
 		})
 		if err != nil {
@@ -239,14 +239,14 @@ func TestRecordIdentityApplicationReviewIntegration(t *testing.T) {
 	username := "identity_review_ci_" + applicationID[:8]
 	email := "identity-review-" + applicationID[:8] + "@example.test"
 	payload := identityReviewSnapshot{
-		ApplicationID: applicationID,
-		Email: email,
-		Username: username,
-		DisplayName: "Identity Review CI",
+		ApplicationID:             applicationID,
+		Email:                     email,
+		Username:                  username,
+		DisplayName:               "Identity Review CI",
 		EvidenceFingerprintSHA256: hex.EncodeToString(fingerprint[:]),
-		EvidenceAuditReference: "testagram_manual-audit-reference-ci-001",
-		TermsVersion: "terms-ci-v1",
-		PrivacyVersion: "privacy-ci-v1",
+		EvidenceAuditReference:    "testagram_manual-audit-reference-ci-001",
+		TermsVersion:              "terms-ci-v1",
+		PrivacyVersion:            "privacy-ci-v1",
 	}
 	rawPayload, err := json.Marshal(payload)
 	if err != nil {

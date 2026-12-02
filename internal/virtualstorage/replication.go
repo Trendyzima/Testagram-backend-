@@ -26,13 +26,12 @@ type ReplicaTarget struct {
 }
 
 type ReplicaResult struct {
-	Provider string
-	Bucket   string
+	Provider  string
+	Bucket    string
 	ObjectKey string
-	Size     int64
-	SHA256   string
+	Size      int64
+	SHA256    string
 }
-
 
 // mediaMetadataManifest is a small, deterministic sidecar stored in the private
 // metadata bucket on every configured provider. PostgreSQL remains canonical;
@@ -58,22 +57,31 @@ func (r *Replicator) writeMetadataManifest(ctx context.Context, tenantID, namesp
 	}
 	manifest := mediaMetadataManifest{
 		SchemaVersion: "instabox.media-metadata.v1",
-		OwnerID: tenantID, Namespace: namespace, ObjectKey: objectKey,
+		OwnerID:       tenantID, Namespace: namespace, ObjectKey: objectKey,
 		SizeBytes: size, ContentType: contentType, SHA256: strings.ToLower(checksum),
 	}
 	payload, err := json.Marshal(manifest)
-	if err != nil { return fmt.Errorf("encode media metadata sidecar: %w", err) }
+	if err != nil {
+		return fmt.Errorf("encode media metadata sidecar: %w", err)
+	}
 	key := tenantPrefix(tenantID) + objectKey + ".metadata.json"
-	type destination struct { name, bucket string; provider Provider }
-	destinations := []destination{{name:r.primaryName, bucket:manifestBucket, provider:r.primary}}
+	type destination struct {
+		name, bucket string
+		provider     Provider
+	}
+	destinations := []destination{{name: r.primaryName, bucket: manifestBucket, provider: r.primary}}
 	for _, target := range r.targets {
 		bucket := strings.TrimSpace(target.buckets["media-metadata-private"])
-		if bucket == "" { return fmt.Errorf("%s metadata sidecar bucket is not configured", target.name) }
-		destinations = append(destinations, destination{name:target.name, bucket:bucket, provider:target.provider})
+		if bucket == "" {
+			return fmt.Errorf("%s metadata sidecar bucket is not configured", target.name)
+		}
+		destinations = append(destinations, destination{name: target.name, bucket: bucket, provider: target.provider})
 	}
 	for _, destination := range destinations {
 		writer, ok := destination.provider.(verifiedObjectWriter)
-		if !ok { return fmt.Errorf("%s provider cannot write verified metadata sidecars", destination.name) }
+		if !ok {
+			return fmt.Errorf("%s provider cannot write verified metadata sidecars", destination.name)
+		}
 		if err := writer.PutObjectVerified(ctx, destination.bucket, key, payload, "application/json"); err != nil {
 			return fmt.Errorf("write verified metadata sidecar on %s: %w", destination.name, err)
 		}
@@ -192,14 +200,14 @@ func (r *Replicator) RestorePrimary(ctx context.Context, tenantID, namespace, ob
 }
 
 type Replicator struct {
-	primaryName string
-	primary checksumProvider
+	primaryName    string
+	primary        checksumProvider
 	primaryBuckets map[string]string
-	targets []struct {
-		name string
+	targets        []struct {
+		name     string
 		provider copyProvider
 		checksum checksumProvider
-		buckets map[string]string
+		buckets  map[string]string
 	}
 }
 
@@ -228,8 +236,8 @@ func NewReplicator(primaryName string, primary Provider, primaryBuckets map[stri
 		return nil, errors.New("exactly two independent media replica targets are required")
 	}
 	r := &Replicator{
-		primaryName: primaryName,
-		primary: checksummer,
+		primaryName:    primaryName,
+		primary:        checksummer,
 		primaryBuckets: normalizedPrimaryBuckets,
 	}
 	seen := map[string]struct{}{strings.ToLower(primaryName): {}}
@@ -262,15 +270,15 @@ func NewReplicator(primaryName string, primary Provider, primaryBuckets map[stri
 			normalizedTargetBuckets[namespace] = bucket
 		}
 		r.targets = append(r.targets, struct {
-			name string
+			name     string
 			provider copyProvider
 			checksum checksumProvider
-			buckets map[string]string
+			buckets  map[string]string
 		}{
-			name: name,
+			name:     name,
 			provider: copier,
 			checksum: targetChecksum,
-			buckets: normalizedTargetBuckets,
+			buckets:  normalizedTargetBuckets,
 		})
 	}
 	return r, nil
@@ -311,11 +319,11 @@ func (r *Replicator) Replicate(ctx context.Context, tenantID, namespace, objectK
 		return nil, ErrChecksumMismatch
 	}
 	results := []ReplicaResult{{
-		Provider: r.primaryName,
-		Bucket: primaryBucket,
+		Provider:  r.primaryName,
+		Bucket:    primaryBucket,
 		ObjectKey: scopedKey,
-		Size: size,
-		SHA256: expectedSHA256,
+		Size:      size,
+		SHA256:    expectedSHA256,
 	}}
 	for _, target := range r.targets {
 		bucket := target.buckets[namespace]
@@ -341,11 +349,11 @@ func (r *Replicator) Replicate(ctx context.Context, tenantID, namespace, objectK
 			}
 		}
 		results = append(results, ReplicaResult{
-			Provider: target.name,
-			Bucket: bucket,
+			Provider:  target.name,
+			Bucket:    bucket,
 			ObjectKey: scopedKey,
-			Size: size,
-			SHA256: expectedSHA256,
+			Size:      size,
+			SHA256:    expectedSHA256,
 		})
 	}
 	if err := r.writeMetadataManifest(ctx, tenantID, namespace, objectKey, size, contentType, expectedSHA256); err != nil {
@@ -368,35 +376,40 @@ func (r *Replicator) Delete(ctx context.Context, tenantID, namespace, objectKey 
 	}
 	scopedKey := tenantPrefix(tenantID) + key
 	type destination struct {
-		name string
+		name     string
 		provider Provider
-		bucket string
+		bucket   string
 	}
-	destinations := []destination{{name:r.primaryName,provider:r.primary,bucket:r.primaryBuckets[namespace]}}
+	destinations := []destination{{name: r.primaryName, provider: r.primary, bucket: r.primaryBuckets[namespace]}}
 	for _, target := range r.targets {
-		destinations = append(destinations,destination{name:target.name,provider:target.provider,bucket:target.buckets[namespace]})
+		destinations = append(destinations, destination{name: target.name, provider: target.provider, bucket: target.buckets[namespace]})
 	}
 	var failures []string
 	for _, target := range destinations {
-		err := target.provider.Delete(ctx,target.bucket,scopedKey)
-		if err != nil && !errors.Is(err,ErrNotFound) {
-			failures = append(failures,fmt.Sprintf("%s: %v",target.name,err))
+		err := target.provider.Delete(ctx, target.bucket, scopedKey)
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			failures = append(failures, fmt.Sprintf("%s: %v", target.name, err))
 		}
 	}
 	metadataKey := scopedKey + ".metadata.json"
 	if metadataBucket := strings.TrimSpace(r.primaryBuckets["media-metadata-private"]); metadataBucket != "" {
-		metadataDestinations := []destination{{name:r.primaryName,provider:r.primary,bucket:metadataBucket}}
+		metadataDestinations := []destination{{name: r.primaryName, provider: r.primary, bucket: metadataBucket}}
 		for _, target := range r.targets {
-			metadataDestinations = append(metadataDestinations,destination{name:target.name,provider:target.provider,bucket:target.buckets["media-metadata-private"]})
+			metadataDestinations = append(metadataDestinations, destination{name: target.name, provider: target.provider, bucket: target.buckets["media-metadata-private"]})
 		}
 		for _, target := range metadataDestinations {
-			if target.bucket == "" { failures = append(failures,target.name+": metadata bucket is not configured"); continue }
-			err := target.provider.Delete(ctx,target.bucket,metadataKey)
-			if err != nil && !errors.Is(err,ErrNotFound) { failures = append(failures,fmt.Sprintf("%s metadata: %v",target.name,err)) }
+			if target.bucket == "" {
+				failures = append(failures, target.name+": metadata bucket is not configured")
+				continue
+			}
+			err := target.provider.Delete(ctx, target.bucket, metadataKey)
+			if err != nil && !errors.Is(err, ErrNotFound) {
+				failures = append(failures, fmt.Sprintf("%s metadata: %v", target.name, err))
+			}
 		}
 	}
-	if len(failures)>0 {
-		return fmt.Errorf("media replica deletion incomplete: %s",strings.Join(failures,"; "))
+	if len(failures) > 0 {
+		return fmt.Errorf("media replica deletion incomplete: %s", strings.Join(failures, "; "))
 	}
 	return nil
 }
@@ -408,7 +421,7 @@ func hexDecodeSHA256(value string) ([]byte, error) {
 	decoded := make([]byte, 32)
 	for i := 0; i < len(value); i += 2 {
 		var b byte
-		for _, c := range value[i:i+2] {
+		for _, c := range value[i : i+2] {
 			b <<= 4
 			switch {
 			case c >= '0' && c <= '9':

@@ -126,13 +126,13 @@ func TestDeleteMediaObjectPurgesBeforeDeletingStorage(t *testing.T) {
 	defer storageServer.Close()
 
 	signer, err := mediasigner.NewSigner(mediasigner.Config{
-		Endpoint: storageServer.URL,
-		SigningHost: strings.TrimPrefix(storageServer.URL, "http://"),
-		AccessKey: "ci-media-access",
-		SecretKey: strings.Repeat("s", 32),
-		Region: "us-east-1",
+		Endpoint:      storageServer.URL,
+		SigningHost:   strings.TrimPrefix(storageServer.URL, "http://"),
+		AccessKey:     "ci-media-access",
+		SecretKey:     strings.Repeat("s", 32),
+		Region:        "us-east-1",
 		PrivateBucket: "ci-private-media",
-		PublicBucket: "ci-public-media",
+		PublicBucket:  "ci-public-media",
 	})
 	if err != nil {
 		t.Fatalf("create media signer: %v", err)
@@ -165,13 +165,13 @@ func TestDeleteMediaObjectDoesNotDeleteStorageWhenPurgeFails(t *testing.T) {
 	defer storageServer.Close()
 
 	signer, err := mediasigner.NewSigner(mediasigner.Config{
-		Endpoint: storageServer.URL,
-		SigningHost: strings.TrimPrefix(storageServer.URL, "http://"),
-		AccessKey: "ci-media-access",
-		SecretKey: strings.Repeat("s", 32),
-		Region: "us-east-1",
+		Endpoint:      storageServer.URL,
+		SigningHost:   strings.TrimPrefix(storageServer.URL, "http://"),
+		AccessKey:     "ci-media-access",
+		SecretKey:     strings.Repeat("s", 32),
+		Region:        "us-east-1",
 		PrivateBucket: "ci-private-media",
-		PublicBucket: "ci-public-media",
+		PublicBucket:  "ci-public-media",
 	})
 	if err != nil {
 		t.Fatalf("create media signer: %v", err)

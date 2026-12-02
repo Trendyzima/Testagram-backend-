@@ -12,10 +12,10 @@ import (
 )
 
 const (
-	issuer   = "testagram-backend"
-	audience = "testagram-realtime"
+	issuer            = "testagram-backend"
+	audience          = "testagram-realtime"
 	scopeConversation = "conversation:read"
-	scopeMedia = "media:signal"
+	scopeMedia        = "media:signal"
 )
 
 type Claims struct {
@@ -98,4 +98,3 @@ func Verify(secret, token, expectedConversationID string, now time.Time) (Claims
 	}
 	return claims, nil
 }
-

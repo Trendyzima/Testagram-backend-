@@ -20,75 +20,113 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-
 func (a *app) consumeAdminRateLimit(ctx context.Context, actorID, operation string, limit int, window time.Duration) (bool, error) {
-	ctx,cancel:=context.WithTimeout(ctx,2*time.Second); defer cancel()
-	digest:=sha256.Sum256([]byte(actorID+"\x00"+operation))
-	key:=hex.EncodeToString(digest[:])
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	digest := sha256.Sum256([]byte(actorID + "\x00" + operation))
+	key := hex.EncodeToString(digest[:])
 	var count int
-	err:=a.database.QueryRow(ctx, `INSERT INTO testagram_auth.admin_rate_limits AS current
+	err := a.database.QueryRow(ctx, `INSERT INTO testagram_auth.admin_rate_limits AS current
 		(rate_key,window_started_at,request_count) VALUES($1,now(),1)
 		ON CONFLICT(rate_key) DO UPDATE SET
 			request_count=CASE WHEN current.window_started_at <= now()-($2 * interval '1 second') THEN 1 ELSE current.request_count+1 END,
 			window_started_at=CASE WHEN current.window_started_at <= now()-($2 * interval '1 second') THEN now() ELSE current.window_started_at END
-		RETURNING request_count`,key,int64(window.Seconds())).Scan(&count)
-	if err!=nil { return false,err }
-	return count<=limit,nil
+		RETURNING request_count`, key, int64(window.Seconds())).Scan(&count)
+	if err != nil {
+		return false, err
+	}
+	return count <= limit, nil
 }
+
 type sensitiveActionInput struct {
-	ActionType string `json:"action_type"`
-	TargetReference string `json:"target_reference"`
-	Reason string `json:"reason"`
-	Payload json.RawMessage `json:"payload"`
+	ActionType      string          `json:"action_type"`
+	TargetReference string          `json:"target_reference"`
+	Reason          string          `json:"reason"`
+	Payload         json.RawMessage `json:"payload"`
 }
-type decisionInput struct { Decision string `json:"decision"`; Reason string `json:"reason"` }
+type decisionInput struct {
+	Decision string `json:"decision"`
+	Reason   string `json:"reason"`
+}
 
 func normalizeSensitiveDecision(decision string) (string, error) {
 	decision = strings.TrimSpace(decision)
-	if decision == "" { return "approved", nil }
-	if decision != "approved" && decision != "rejected" { return "", errors.New("unsupported decision") }
+	if decision == "" {
+		return "approved", nil
+	}
+	if decision != "approved" && decision != "rejected" {
+		return "", errors.New("unsupported decision")
+	}
 	return decision, nil
 }
 
 func permissionForAction(action string) (string, error) {
 	switch action {
-	case "identity.approve": return "identity.review", nil
-	case "finance.execute": return "finance.initiate", nil
-	case "security.change": return "security.manage", nil
-	case "deployment.production": return "deployment.request", nil
-	case "staff.webauthn.enroll": return "staff.webauthn.enroll.approve", nil
-	default: return "", errors.New("unsupported sensitive action")
+	case "identity.approve":
+		return "identity.review", nil
+	case "finance.execute":
+		return "finance.initiate", nil
+	case "security.change":
+		return "security.manage", nil
+	case "deployment.production":
+		return "deployment.request", nil
+	case "staff.webauthn.enroll":
+		return "staff.webauthn.enroll.approve", nil
+	default:
+		return "", errors.New("unsupported sensitive action")
 	}
 }
 func approvalPermissionForAction(action string) (string, error) {
 	switch action {
-	case "identity.approve": return "identity.review", nil
-	case "finance.execute": return "finance.approve", nil
-	case "security.change": return "security.manage", nil
-	case "deployment.production": return "deployment.approve", nil
-	case "staff.webauthn.enroll": return "staff.webauthn.enroll.approve", nil
-	case "staff.invite": return "staff.invite.approve", nil
-	case "staff.invitation.revoke": return "staff.invite.approve", nil
-	default: return "", errors.New("unsupported sensitive action")
+	case "identity.approve":
+		return "identity.review", nil
+	case "finance.execute":
+		return "finance.approve", nil
+	case "security.change":
+		return "security.manage", nil
+	case "deployment.production":
+		return "deployment.approve", nil
+	case "staff.webauthn.enroll":
+		return "staff.webauthn.enroll.approve", nil
+	case "staff.invite":
+		return "staff.invite.approve", nil
+	case "staff.invitation.revoke":
+		return "staff.invite.approve", nil
+	default:
+		return "", errors.New("unsupported sensitive action")
 	}
 }
 func (a *app) hasPermission(user authUser, permission string) (bool, error) {
-	if staffRole(user) == "owner" { return true, nil }
+	if staffRole(user) == "owner" {
+		return true, nil
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	var granted bool
 	err := a.database.QueryRow(ctx, "SELECT granted FROM testagram_auth.native_staff_permission_overrides WHERE user_id=$1::uuid AND permission_key=$2", user.ID, permission).Scan(&granted)
-	if err == nil { return granted, nil }
-	if !errors.Is(err, pgx.ErrNoRows) { return false, err }
+	if err == nil {
+		return granted, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return false, err
+	}
 	err = a.database.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM testagram_auth.staff_role_grants rg JOIN testagram_auth.staff_role_permissions rp ON rp.role=rg.role WHERE rg.user_id=$1::uuid AND rg.revoked_at IS NULL AND rp.permission_key=$2)", user.ID, permission).Scan(&granted)
 	return granted, err
 }
 func (a *app) requirePermission(w http.ResponseWriter, r *http.Request, permission string) (session, authUser, bool) {
 	s, user, ok := a.requireStaff(w, r)
-	if !ok { return session{}, authUser{}, false }
+	if !ok {
+		return session{}, authUser{}, false
+	}
 	allowed, err := a.hasPermission(user, permission)
-	if err != nil { writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error":"Permission service is unavailable"}); return session{}, authUser{}, false }
-	if !allowed { writeJSON(w, http.StatusForbidden, map[string]string{"error":"Your staff account does not have permission for this action"}); return session{}, authUser{}, false }
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Permission service is unavailable"})
+		return session{}, authUser{}, false
+	}
+	if !allowed {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "Your staff account does not have permission for this action"})
+		return session{}, authUser{}, false
+	}
 	return s, user, true
 }
 func validateRecentStepUpToken(s session, secret []byte, now time.Time) (nativeElevationClaims, error) {
@@ -178,39 +216,88 @@ func (a *app) requireRecentStepUp(w http.ResponseWriter, s session) bool {
 	return ok
 }
 
-func (a *app) handleSensitiveActionRequest(w http.ResponseWriter,r *http.Request) {
-	var input sensitiveActionInput; if !decodeBody(w,r,&input) { return }
-	permission,err:=permissionForAction(input.ActionType); if err!=nil { writeJSON(w,400,map[string]string{"error":"Unsupported sensitive action type"}); return }
-	s,actor,ok:=a.requirePermission(w,r,permission); if !ok { return }
-	if !a.requireRecentStepUp(w,s) { return }
-	if allowed,rateErr:=a.consumeAdminRateLimit(r.Context(),actor.ID,"sensitive-request",10,time.Hour); rateErr!=nil { writeJSON(w,503,map[string]string{"error":"Security rate-limit service is unavailable"}); return } else if !allowed { writeJSON(w,429,map[string]string{"error":"Too many sensitive-action requests. Try again later."}); return }
-	input.TargetReference=strings.TrimSpace(input.TargetReference); input.Reason=strings.TrimSpace(input.Reason)
-	if len(input.TargetReference)<1 || len(input.TargetReference)>200 || len(input.Reason)<12 || len(input.Reason)>1000 { writeJSON(w,400,map[string]string{"error":"A target reference and a reason of at least 12 characters are required"}); return }
-	payload:=input.Payload; if len(payload)==0 { payload=json.RawMessage("{}") }
-	var value any; if err:=json.Unmarshal(payload,&value); err!=nil { writeJSON(w,400,map[string]string{"error":"Payload must be valid JSON"}); return }
-	object,ok:=value.(map[string]any)
-	if !ok { writeJSON(w,400,map[string]string{"error":"Payload must be a JSON object"}); return }
-	canonical,err:=json.Marshal(object); if err!=nil || len(canonical)>12<<10 { writeJSON(w,400,map[string]string{"error":"Payload is invalid or too large"}); return }
-	digest:=sha256.Sum256(canonical)
-	ctx,cancel:=context.WithTimeout(r.Context(),6*time.Second); defer cancel()
-	tx,err:=a.database.Begin(ctx); if err!=nil { writeJSON(w,503,map[string]string{"error":"Approval service is unavailable"}); return }
-	defer func(){_ = tx.Rollback(context.Background())}()
+func (a *app) handleSensitiveActionRequest(w http.ResponseWriter, r *http.Request) {
+	var input sensitiveActionInput
+	if !decodeBody(w, r, &input) {
+		return
+	}
+	permission, err := permissionForAction(input.ActionType)
+	if err != nil {
+		writeJSON(w, 400, map[string]string{"error": "Unsupported sensitive action type"})
+		return
+	}
+	s, actor, ok := a.requirePermission(w, r, permission)
+	if !ok {
+		return
+	}
+	if !a.requireRecentStepUp(w, s) {
+		return
+	}
+	if allowed, rateErr := a.consumeAdminRateLimit(r.Context(), actor.ID, "sensitive-request", 10, time.Hour); rateErr != nil {
+		writeJSON(w, 503, map[string]string{"error": "Security rate-limit service is unavailable"})
+		return
+	} else if !allowed {
+		writeJSON(w, 429, map[string]string{"error": "Too many sensitive-action requests. Try again later."})
+		return
+	}
+	input.TargetReference = strings.TrimSpace(input.TargetReference)
+	input.Reason = strings.TrimSpace(input.Reason)
+	if len(input.TargetReference) < 1 || len(input.TargetReference) > 200 || len(input.Reason) < 12 || len(input.Reason) > 1000 {
+		writeJSON(w, 400, map[string]string{"error": "A target reference and a reason of at least 12 characters are required"})
+		return
+	}
+	payload := input.Payload
+	if len(payload) == 0 {
+		payload = json.RawMessage("{}")
+	}
+	var value any
+	if err := json.Unmarshal(payload, &value); err != nil {
+		writeJSON(w, 400, map[string]string{"error": "Payload must be valid JSON"})
+		return
+	}
+	object, ok := value.(map[string]any)
+	if !ok {
+		writeJSON(w, 400, map[string]string{"error": "Payload must be a JSON object"})
+		return
+	}
+	canonical, err := json.Marshal(object)
+	if err != nil || len(canonical) > 12<<10 {
+		writeJSON(w, 400, map[string]string{"error": "Payload is invalid or too large"})
+		return
+	}
+	digest := sha256.Sum256(canonical)
+	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
+	defer cancel()
+	tx, err := a.database.Begin(ctx)
+	if err != nil {
+		writeJSON(w, 503, map[string]string{"error": "Approval service is unavailable"})
+		return
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
 	var id string
-	err=tx.QueryRow(ctx,"INSERT INTO testagram_auth.native_sensitive_action_requests (action_type,requested_by_user_id,target_reference,reason,payload,payload_sha256,required_approvals) VALUES($1,$2,$3,$4,$5::jsonb,$6,2) RETURNING id::text",input.ActionType,actor.ID,input.TargetReference,input.Reason,string(canonical),hex.EncodeToString(digest[:])).Scan(&id)
-	if err==nil { _,err=tx.Exec(ctx,"INSERT INTO testagram_auth.native_admin_security_audit(actor_user_id,action,target_reference,request_id,metadata) VALUES($1,'sensitive_action.requested',$2,$3,jsonb_build_object('action_type',$4))",actor.ID,input.TargetReference,id,input.ActionType) }
-	if err==nil { err=tx.Commit(ctx) }
-	if err!=nil { writeJSON(w,503,map[string]string{"error":"Could not safely record the approval request"}); return }
-	writeJSON(w,201,map[string]any{"id":id,"status":"pending","required_approvals":2,"message":"Request recorded. Two different authorised staff members must approve it. The action has not been executed."})
+	err = tx.QueryRow(ctx, "INSERT INTO testagram_auth.native_sensitive_action_requests (action_type,requested_by_user_id,target_reference,reason,payload,payload_sha256,required_approvals) VALUES($1,$2,$3,$4,$5::jsonb,$6,2) RETURNING id::text", input.ActionType, actor.ID, input.TargetReference, input.Reason, string(canonical), hex.EncodeToString(digest[:])).Scan(&id)
+	if err == nil {
+		_, err = tx.Exec(ctx, "INSERT INTO testagram_auth.native_admin_security_audit(actor_user_id,action,target_reference,request_id,metadata) VALUES($1,'sensitive_action.requested',$2,$3,jsonb_build_object('action_type',$4))", actor.ID, input.TargetReference, id, input.ActionType)
+	}
+	if err == nil {
+		err = tx.Commit(ctx)
+	}
+	if err != nil {
+		writeJSON(w, 503, map[string]string{"error": "Could not safely record the approval request"})
+		return
+	}
+	writeJSON(w, 201, map[string]any{"id": id, "status": "pending", "required_approvals": 2, "message": "Request recorded. Two different authorised staff members must approve it. The action has not been executed."})
 }
+
 type identityReviewSnapshot struct {
-	ApplicationID              string `json:"application_id"`
-	Email                       string `json:"email"`
-	Username                    string `json:"username"`
-	DisplayName                 string `json:"display_name"`
-	EvidenceFingerprintSHA256   string `json:"evidence_fingerprint_sha256"`
-	EvidenceAuditReference      string `json:"evidence_audit_reference"`
-	TermsVersion                string `json:"terms_version"`
-	PrivacyVersion              string `json:"privacy_version"`
+	ApplicationID             string `json:"application_id"`
+	Email                     string `json:"email"`
+	Username                  string `json:"username"`
+	DisplayName               string `json:"display_name"`
+	EvidenceFingerprintSHA256 string `json:"evidence_fingerprint_sha256"`
+	EvidenceAuditReference    string `json:"evidence_audit_reference"`
+	TermsVersion              string `json:"terms_version"`
+	PrivacyVersion            string `json:"privacy_version"`
 }
 
 func recordIdentityApplicationReview(ctx context.Context, tx pgx.Tx, requestID, applicationID, reviewerID, decision, reason string, rawPayload []byte, approvalCount int) (string, error) {
@@ -374,7 +461,9 @@ func recordIdentityApplicationReview(ctx context.Context, tx pgx.Tx, requestID, 
 }
 
 func issueStaffWebAuthnEnrollmentAuthorization(ctx context.Context, tx pgx.Tx, requestID, targetReference, requesterID, expectedRPID string, rawPayload []byte) error {
-	var payload struct { TargetUserID string `json:"target_user_id"` }
+	var payload struct {
+		TargetUserID string `json:"target_user_id"`
+	}
 	if err := json.Unmarshal(rawPayload, &payload); err != nil || payload.TargetUserID != targetReference {
 		return errors.New("staff enrollment approval payload is not bound to its target")
 	}
@@ -411,16 +500,24 @@ func issueStaffWebAuthnEnrollmentAuthorization(ctx context.Context, tx pgx.Tx, r
 		ORDER BY created_at ASC,id ASC
 		LIMIT 3
 	`, requestID)
-	if err != nil { return errors.New("independent WebAuthn approvers could not be loaded") }
+	if err != nil {
+		return errors.New("independent WebAuthn approvers could not be loaded")
+	}
 	approvers := make([]string, 0, 3)
 	approverRPs := make([]string, 0, 3)
 	for rows.Next() {
 		var id, rp string
-		if err := rows.Scan(&id, &rp); err != nil { rows.Close(); return errors.New("independent WebAuthn approvers could not be read") }
+		if err := rows.Scan(&id, &rp); err != nil {
+			rows.Close()
+			return errors.New("independent WebAuthn approvers could not be read")
+		}
 		approvers = append(approvers, id)
 		approverRPs = append(approverRPs, rp)
 	}
-	if err := rows.Err(); err != nil { rows.Close(); return errors.New("independent WebAuthn approvers could not be read") }
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return errors.New("independent WebAuthn approvers could not be read")
+	}
 	rows.Close()
 	if len(approvers) != 2 || approvers[0] == approvers[1] ||
 		approvers[0] == targetReference || approvers[1] == targetReference ||
@@ -436,7 +533,9 @@ func issueStaffWebAuthnEnrollmentAuthorization(ctx context.Context, tx pgx.Tx, r
 		SET revoked_at=now()
 		WHERE user_id=$1::uuid AND consumed_at IS NULL
 		  AND revoked_at IS NULL AND expires_at<=now()
-	`, targetReference); err != nil { return err }
+	`, targetReference); err != nil {
+		return err
+	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO testagram_auth.staff_webauthn_enrollment_authorizations
 		  (user_id,authorized_by,authorization_method,reason,expires_at,
@@ -444,14 +543,18 @@ func issueStaffWebAuthnEnrollmentAuthorization(ctx context.Context, tx pgx.Tx, r
 		VALUES ($1::uuid,$2::uuid,'dual_control',$3,now()+interval '30 minutes',
 		        $4::uuid,$2::uuid,$5::uuid)
 	`, targetReference, approvers[0], "Two-person WebAuthn enrollment approval", requestID, approvers[1])
-	if err != nil { return errors.New("a live enrollment authorization already exists or could not be issued") }
+	if err != nil {
+		return errors.New("a live enrollment authorization already exists or could not be issued")
+	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO testagram_auth.native_staff_lifecycle_events
 		  (request_id,actor_user_id,target_user_id,action,metadata)
 		VALUES ($1::uuid,$2::uuid,$3::uuid,'webauthn_enrollment_authorized',
 		        jsonb_build_object('first_approver',$4::text,'second_approver',$5::text,'authorization_ttl_seconds',1800))
 	`, requestID, approvers[1], targetReference, approvers[0], approvers[1])
-	if err != nil { return errors.New("staff lifecycle enrollment audit could not be recorded") }
+	if err != nil {
+		return errors.New("staff lifecycle enrollment audit could not be recorded")
+	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO testagram_auth.native_admin_security_audit
 		  (actor_user_id,action,target_reference,request_id,metadata)
@@ -469,16 +572,18 @@ func recordSensitiveActionDecision(ctx context.Context, tx pgx.Tx, requestID, ex
 	if err := tx.QueryRow(ctx, `
 		SELECT action_type,payload FROM testagram_auth.native_sensitive_action_requests
 		WHERE id=$1::uuid AND expires_at>now()
-	`,requestID).Scan(&preAction,&prePayload); err != nil {
+	`, requestID).Scan(&preAction, &prePayload); err != nil {
 		return "", "", 0, errors.New("approval request is missing or expired")
 	}
 	if preAction == "staff.invitation.revoke" {
-		var invitation struct { InvitationID string `json:"invitation_id"` }
-		if err := json.Unmarshal(prePayload,&invitation); err != nil || len(invitation.InvitationID)!=36 {
+		var invitation struct {
+			InvitationID string `json:"invitation_id"`
+		}
+		if err := json.Unmarshal(prePayload, &invitation); err != nil || len(invitation.InvitationID) != 36 {
 			return "", "", 0, errors.New("staff invitation revocation payload is invalid")
 		}
 		var lockedID string
-		if err := tx.QueryRow(ctx,`
+		if err := tx.QueryRow(ctx, `
 			SELECT ni.id::text
 			FROM testagram_auth.native_staff_invitations ni
 			JOIN testagram_auth.native_sensitive_action_requests original
@@ -486,7 +591,7 @@ func recordSensitiveActionDecision(ctx context.Context, tx pgx.Tx, requestID, ex
 			JOIN testagram_auth.identities i ON i.user_id=original.target_reference::uuid
 			WHERE ni.id=$1::uuid AND ni.accepted_at IS NULL AND ni.revoked_at IS NULL AND ni.expires_at>now()
 			FOR UPDATE OF ni,i
-		`,invitation.InvitationID).Scan(&lockedID); err != nil || lockedID!=invitation.InvitationID {
+		`, invitation.InvitationID).Scan(&lockedID); err != nil || lockedID != invitation.InvitationID {
 			return "", "", 0, errors.New("invitation is no longer pending and cannot be revoked")
 		}
 	}
@@ -559,8 +664,12 @@ func recordSensitiveActionDecision(ctx context.Context, tx pgx.Tx, requestID, ex
 			SET status=$2, decided_at=now()
 			WHERE id=$1::uuid AND status='pending'
 		`, requestID, state)
-		if err != nil { return "", "", 0, err }
-		if tag.RowsAffected() != 1 { return "", "", 0, errors.New("approval request changed while recording the decision") }
+		if err != nil {
+			return "", "", 0, err
+		}
+		if tag.RowsAffected() != 1 {
+			return "", "", 0, errors.New("approval request changed while recording the decision")
+		}
 	}
 	if actionType == "staff.webauthn.enroll" && state == "approved" {
 		if err := issueStaffWebAuthnEnrollmentAuthorization(ctx, tx, requestID, targetReference, requesterID, webauthnRPID, payload); err != nil {
@@ -568,10 +677,14 @@ func recordSensitiveActionDecision(ctx context.Context, tx pgx.Tx, requestID, ex
 		}
 	}
 	if actionType == "staff.invite" && state == "approved" {
-		if err := executeStaffInvitation(ctx, tx, requestID, requesterID, approverID, targetReference, payload); err != nil { return "", "", 0, err }
+		if err := executeStaffInvitation(ctx, tx, requestID, requesterID, approverID, targetReference, payload); err != nil {
+			return "", "", 0, err
+		}
 	}
 	if actionType == "staff.invitation.revoke" && state == "approved" {
-		if err := executeStaffInvitationRevocation(ctx, tx, requestID, requesterID, approverID, targetReference, payload); err != nil { return "", "", 0, err }
+		if err := executeStaffInvitationRevocation(ctx, tx, requestID, requesterID, approverID, targetReference, payload); err != nil {
+			return "", "", 0, err
+		}
 	}
 
 	applicationState := ""
@@ -689,12 +802,16 @@ func (a *app) handleSensitiveActionDecision(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	message := "Decision recorded. The underlying action is not executed by this approval ledger."
-	if action == "staff.invite" && state == "approved" { message = "Two-person approval completed. The invitation was created and its verification email was queued." }
-	if action == "staff.invitation.revoke" && state == "approved" { message = "Two-person approval completed. The pending invitation token was invalidated." }
+	if action == "staff.invite" && state == "approved" {
+		message = "Two-person approval completed. The invitation was created and its verification email was queued."
+	}
+	if action == "staff.invitation.revoke" && state == "approved" {
+		message = "Two-person approval completed. The pending invitation token was invalidated."
+	}
 	response := map[string]any{
 		"ok": true, "status": state, "approval_count": count,
 		"required_approvals": 2,
-		"message": message,
+		"message":            message,
 	}
 	if action == "identity.approve" {
 		response["application_status"] = applicationState
@@ -702,72 +819,109 @@ func (a *app) handleSensitiveActionDecision(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, 200, response)
 }
 
-func (a *app) handleSensitiveActionQueue(w http.ResponseWriter,r *http.Request) {
-	s,user,ok:=a.requireStaff(w,r); if !ok { return }
-	if !a.requireRecentStepUp(w,s) { return }
-	canAudit,err:=a.hasPermission(user,"audit.read")
-	if err!=nil { writeJSON(w,503,map[string]string{"error":"Permission service is unavailable"}); return }
-	approvalPermissions:=[]string{"identity.review","finance.approve","security.manage","deployment.approve","staff.webauthn.enroll.approve","staff.invite.approve"}
-	canReview:=canAudit
+func (a *app) handleSensitiveActionQueue(w http.ResponseWriter, r *http.Request) {
+	s, user, ok := a.requireStaff(w, r)
+	if !ok {
+		return
+	}
+	if !a.requireRecentStepUp(w, s) {
+		return
+	}
+	canAudit, err := a.hasPermission(user, "audit.read")
+	if err != nil {
+		writeJSON(w, 503, map[string]string{"error": "Permission service is unavailable"})
+		return
+	}
+	approvalPermissions := []string{"identity.review", "finance.approve", "security.manage", "deployment.approve", "staff.webauthn.enroll.approve", "staff.invite.approve"}
+	canReview := canAudit
 	if !canReview {
-		for _,permission:=range approvalPermissions {
-			allowed,permissionErr:=a.hasPermission(user,permission)
-			if permissionErr!=nil { writeJSON(w,503,map[string]string{"error":"Permission service is unavailable"}); return }
-			if allowed { canReview=true; break }
+		for _, permission := range approvalPermissions {
+			allowed, permissionErr := a.hasPermission(user, permission)
+			if permissionErr != nil {
+				writeJSON(w, 503, map[string]string{"error": "Permission service is unavailable"})
+				return
+			}
+			if allowed {
+				canReview = true
+				break
+			}
 		}
 	}
-	if !canReview { writeJSON(w,403,map[string]string{"error":"You do not have permission to review sensitive actions"}); return }
-	ctx,cancel:=context.WithTimeout(r.Context(),5*time.Second); defer cancel()
-	rows,err:=a.database.Query(ctx,"SELECT id::text,action_type,COALESCE(requested_by_user_id::text,requested_by_service),target_reference,reason,status,required_approvals,expires_at,created_at,payload,(SELECT count(*) FROM testagram_auth.native_sensitive_action_approvals sa WHERE sa.request_id=sar.id AND sa.decision='approved') FROM testagram_auth.native_sensitive_action_requests sar WHERE status='pending' AND expires_at>now() ORDER BY created_at ASC LIMIT 100")
-	if err!=nil { writeJSON(w,503,map[string]string{"error":"Could not load the approval queue"}); return }
+	if !canReview {
+		writeJSON(w, 403, map[string]string{"error": "You do not have permission to review sensitive actions"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	rows, err := a.database.Query(ctx, "SELECT id::text,action_type,COALESCE(requested_by_user_id::text,requested_by_service),target_reference,reason,status,required_approvals,expires_at,created_at,payload,(SELECT count(*) FROM testagram_auth.native_sensitive_action_approvals sa WHERE sa.request_id=sar.id AND sa.decision='approved') FROM testagram_auth.native_sensitive_action_requests sar WHERE status='pending' AND expires_at>now() ORDER BY created_at ASC LIMIT 100")
+	if err != nil {
+		writeJSON(w, 503, map[string]string{"error": "Could not load the approval queue"})
+		return
+	}
 	defer rows.Close()
 	type item struct {
-		ID string `json:"id"`
-		ActionType string `json:"action_type"`
-		RequestedBy string `json:"requested_by"`
-		TargetReference string `json:"target_reference"`
-		Reason string `json:"reason"`
-		Status string `json:"status"`
-		RequiredApprovals int `json:"required_approvals"`
-		ExpiresAt time.Time `json:"expires_at"`
-		CreatedAt time.Time `json:"created_at"`
-		ApprovalCount int `json:"approval_count"`
-		Payload json.RawMessage `json:"payload,omitempty"`
+		ID                string          `json:"id"`
+		ActionType        string          `json:"action_type"`
+		RequestedBy       string          `json:"requested_by"`
+		TargetReference   string          `json:"target_reference"`
+		Reason            string          `json:"reason"`
+		Status            string          `json:"status"`
+		RequiredApprovals int             `json:"required_approvals"`
+		ExpiresAt         time.Time       `json:"expires_at"`
+		CreatedAt         time.Time       `json:"created_at"`
+		ApprovalCount     int             `json:"approval_count"`
+		Payload           json.RawMessage `json:"payload,omitempty"`
 	}
-	items:=make([]item,0)
+	items := make([]item, 0)
 	for rows.Next() {
 		var v item
-		if err:=rows.Scan(&v.ID,&v.ActionType,&v.RequestedBy,&v.TargetReference,&v.Reason,&v.Status,&v.RequiredApprovals,&v.ExpiresAt,&v.CreatedAt,&v.Payload,&v.ApprovalCount); err!=nil { writeJSON(w,503,map[string]string{"error":"Could not read the approval queue"}); return }
+		if err := rows.Scan(&v.ID, &v.ActionType, &v.RequestedBy, &v.TargetReference, &v.Reason, &v.Status, &v.RequiredApprovals, &v.ExpiresAt, &v.CreatedAt, &v.Payload, &v.ApprovalCount); err != nil {
+			writeJSON(w, 503, map[string]string{"error": "Could not read the approval queue"})
+			return
+		}
 		if !canAudit {
-			permission,permissionErr:=approvalPermissionForAction(v.ActionType)
-			if permissionErr!=nil { continue }
-			allowed,permissionErr:=a.hasPermission(user,permission)
-			if permissionErr!=nil { writeJSON(w,503,map[string]string{"error":"Permission service is unavailable"}); return }
-			if !allowed { continue }
+			permission, permissionErr := approvalPermissionForAction(v.ActionType)
+			if permissionErr != nil {
+				continue
+			}
+			allowed, permissionErr := a.hasPermission(user, permission)
+			if permissionErr != nil {
+				writeJSON(w, 503, map[string]string{"error": "Permission service is unavailable"})
+				return
+			}
+			if !allowed {
+				continue
+			}
 		}
 		if v.ActionType == "identity.approve" {
 			canReviewIdentity, permissionErr := a.hasPermission(user, "identity.review")
 			if permissionErr != nil {
-				writeJSON(w,503,map[string]string{"error":"Permission service is unavailable"})
+				writeJSON(w, 503, map[string]string{"error": "Permission service is unavailable"})
 				return
 			}
-			if !canReviewIdentity { v.Payload = nil }
+			if !canReviewIdentity {
+				v.Payload = nil
+			}
 		} else if v.ActionType == "staff.invite" {
 			canReviewInvite, permissionErr := a.hasPermission(user, "staff.invite.approve")
 			if permissionErr != nil {
-				writeJSON(w,503,map[string]string{"error":"Permission service is unavailable"})
+				writeJSON(w, 503, map[string]string{"error": "Permission service is unavailable"})
 				return
 			}
-			if !canReviewInvite { v.Payload = nil }
+			if !canReviewInvite {
+				v.Payload = nil
+			}
 		} else {
 			v.Payload = nil
 		}
-		items=append(items,v)
+		items = append(items, v)
 	}
-	if err:=rows.Err(); err!=nil { writeJSON(w,503,map[string]string{"error":"Could not read the approval queue"}); return }
-	writeJSON(w,200,map[string]any{"items":items})
+	if err := rows.Err(); err != nil {
+		writeJSON(w, 503, map[string]string{"error": "Could not read the approval queue"})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"items": items})
 }
-
 
 func (a *app) handleSetStaffPermission(w http.ResponseWriter, r *http.Request) {
 	s, _, ok := a.requireStaff(w, r, "owner")
@@ -787,11 +941,17 @@ func (a *app) handleSetStaffPermission(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (a *app) handleStaffList(w http.ResponseWriter,r *http.Request) {
-	s,_,ok:=a.requireStaff(w,r,"owner"); if !ok { return }
-	if !a.requireRecentStepUp(w,s) { return }
-	ctx,cancel:=context.WithTimeout(r.Context(),5*time.Second); defer cancel()
-	rows,err:=a.database.Query(ctx,`SELECT sp.user_id::text,i.email_normalized,
+func (a *app) handleStaffList(w http.ResponseWriter, r *http.Request) {
+	s, _, ok := a.requireStaff(w, r, "owner")
+	if !ok {
+		return
+	}
+	if !a.requireRecentStepUp(w, s) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	rows, err := a.database.Query(ctx, `SELECT sp.user_id::text,i.email_normalized,
 		sp.enabled,sp.mfa_enrolled_at,sp.created_at,
 		COALESCE(string_agg(rg.role,',' ORDER BY rg.role) FILTER (WHERE rg.revoked_at IS NULL),'')
 		FROM testagram_auth.staff_principals sp
@@ -799,102 +959,156 @@ func (a *app) handleStaffList(w http.ResponseWriter,r *http.Request) {
 		LEFT JOIN testagram_auth.staff_role_grants rg ON rg.user_id=sp.user_id
 		GROUP BY sp.user_id,i.email_normalized,sp.enabled,sp.mfa_enrolled_at,sp.created_at
 		ORDER BY sp.created_at DESC LIMIT 500`)
-	if err!=nil { writeJSON(w,503,map[string]string{"error":"Could not load native staff directory"}); return }
+	if err != nil {
+		writeJSON(w, 503, map[string]string{"error": "Could not load native staff directory"})
+		return
+	}
 	defer rows.Close()
 	type staffItem struct {
-		UserID string `json:"user_id"`
-		Email string `json:"email"`
-		Enabled bool `json:"enabled"`
+		UserID        string     `json:"user_id"`
+		Email         string     `json:"email"`
+		Enabled       bool       `json:"enabled"`
 		MFAEnrolledAt *time.Time `json:"mfa_enrolled_at"`
-		CreatedAt time.Time `json:"created_at"`
-		Roles string `json:"roles"`
+		CreatedAt     time.Time  `json:"created_at"`
+		Roles         string     `json:"roles"`
 	}
-	items:=make([]staffItem,0)
-	for rows.Next(){var item staffItem;if err:=rows.Scan(&item.UserID,&item.Email,&item.Enabled,&item.MFAEnrolledAt,&item.CreatedAt,&item.Roles);err!=nil{writeJSON(w,503,map[string]string{"error":"Could not read native staff directory"});return};items=append(items,item)}
-	if err:=rows.Err();err!=nil{writeJSON(w,503,map[string]string{"error":"Could not read native staff directory"});return}
-	writeJSON(w,200,map[string]any{"items":items})
+	items := make([]staffItem, 0)
+	for rows.Next() {
+		var item staffItem
+		if err := rows.Scan(&item.UserID, &item.Email, &item.Enabled, &item.MFAEnrolledAt, &item.CreatedAt, &item.Roles); err != nil {
+			writeJSON(w, 503, map[string]string{"error": "Could not read native staff directory"})
+			return
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		writeJSON(w, 503, map[string]string{"error": "Could not read native staff directory"})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"items": items})
 }
 
-func (a *app) handleStaffRoleChange(w http.ResponseWriter,r *http.Request) {
-	s,_,ok:=a.requireStaff(w,r,"owner");if !ok{return}
-	if !a.requireRecentStepUp(w,s){return}
-	writeJSON(w,http.StatusNotImplemented,map[string]string{"error":"Staff role changes require the two-person native staff approval workflow. No direct role mutation is permitted."})
+func (a *app) handleStaffRoleChange(w http.ResponseWriter, r *http.Request) {
+	s, _, ok := a.requireStaff(w, r, "owner")
+	if !ok {
+		return
+	}
+	if !a.requireRecentStepUp(w, s) {
+		return
+	}
+	writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "Staff role changes require the two-person native staff approval workflow. No direct role mutation is permitted."})
 }
 
-func (a *app) handleStaffRevoke(w http.ResponseWriter,r *http.Request) {
-	s,_,ok:=a.requireStaff(w,r,"owner");if !ok{return}
-	if !a.requireRecentStepUp(w,s){return}
-	writeJSON(w,http.StatusNotImplemented,map[string]string{"error":"Staff revocation requires the two-person native staff approval workflow. No direct role mutation is permitted."})
+func (a *app) handleStaffRevoke(w http.ResponseWriter, r *http.Request) {
+	s, _, ok := a.requireStaff(w, r, "owner")
+	if !ok {
+		return
+	}
+	if !a.requireRecentStepUp(w, s) {
+		return
+	}
+	writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "Staff revocation requires the two-person native staff approval workflow. No direct role mutation is permitted."})
 }
 
-
-func (a *app) handleAdminAudit(w http.ResponseWriter,r *http.Request) {
-	s,_,ok:=a.requirePermission(w,r,"audit.read");if !ok{return}
-	if !a.requireRecentStepUp(w,s){return}
-	ctx,cancel:=context.WithTimeout(r.Context(),5*time.Second); defer cancel()
-	rows,err:=a.database.Query(ctx,`SELECT id,actor_user_id,action,target_reference,request_id::text,metadata,created_at
+func (a *app) handleAdminAudit(w http.ResponseWriter, r *http.Request) {
+	s, _, ok := a.requirePermission(w, r, "audit.read")
+	if !ok {
+		return
+	}
+	if !a.requireRecentStepUp(w, s) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	rows, err := a.database.Query(ctx, `SELECT id,actor_user_id,action,target_reference,request_id::text,metadata,created_at
 		FROM testagram_auth.native_admin_security_audit ORDER BY created_at DESC LIMIT 200`)
-	if err!=nil { writeJSON(w,503,map[string]string{"error":"Could not load the security audit ledger"}); return }
+	if err != nil {
+		writeJSON(w, 503, map[string]string{"error": "Could not load the security audit ledger"})
+		return
+	}
 	defer rows.Close()
 	type auditEntry struct {
-		ID int64 `json:"id"`
-		Actor string `json:"actor"`
-		Action string `json:"action"`
-		Target string `json:"target"`
-		RequestID *string `json:"request_id"`
-		Metadata json.RawMessage `json:"metadata"`
-		CreatedAt time.Time `json:"created_at"`
+		ID        int64           `json:"id"`
+		Actor     string          `json:"actor"`
+		Action    string          `json:"action"`
+		Target    string          `json:"target"`
+		RequestID *string         `json:"request_id"`
+		Metadata  json.RawMessage `json:"metadata"`
+		CreatedAt time.Time       `json:"created_at"`
 	}
-	entries:=make([]auditEntry,0)
+	entries := make([]auditEntry, 0)
 	for rows.Next() {
 		var entry auditEntry
-		if err:=rows.Scan(&entry.ID,&entry.Actor,&entry.Action,&entry.Target,&entry.RequestID,&entry.Metadata,&entry.CreatedAt); err!=nil {
-			writeJSON(w,503,map[string]string{"error":"Could not read the security audit ledger"}); return
+		if err := rows.Scan(&entry.ID, &entry.Actor, &entry.Action, &entry.Target, &entry.RequestID, &entry.Metadata, &entry.CreatedAt); err != nil {
+			writeJSON(w, 503, map[string]string{"error": "Could not read the security audit ledger"})
+			return
 		}
-		entries=append(entries,entry)
+		entries = append(entries, entry)
 	}
-	if err:=rows.Err(); err!=nil { writeJSON(w,503,map[string]string{"error":"Could not read the security audit ledger"}); return }
-	writeJSON(w,200,map[string]any{"items":entries})
+	if err := rows.Err(); err != nil {
+		writeJSON(w, 503, map[string]string{"error": "Could not read the security audit ledger"})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"items": entries})
 }
 
-
 type internalAuthorizationInput struct {
-	UserID string `json:"user_id"`
+	UserID     string `json:"user_id"`
 	Permission string `json:"permission"`
 }
 
 func serviceCredentialMatches(provided string, expected []byte) bool {
-	if len(expected)!=32 || len(provided)!=64 { return false }
-	decoded,err:=hex.DecodeString(provided)
-	return err==nil && subtle.ConstantTimeCompare(decoded,expected)==1
+	if len(expected) != 32 || len(provided) != 64 {
+		return false
+	}
+	decoded, err := hex.DecodeString(provided)
+	return err == nil && subtle.ConstantTimeCompare(decoded, expected) == 1
 }
 
-func (a *app) handleInternalAuthorize(w http.ResponseWriter,r *http.Request) {
-	if r.Method!=http.MethodPost { writeJSON(w,http.StatusMethodNotAllowed,map[string]string{"error":"Method not allowed"}); return }
-	if len(a.serviceAuthKey)!=32 { writeJSON(w,http.StatusServiceUnavailable,map[string]string{"error":"Internal authorization is not configured"}); return }
-	provided:=r.Header.Get("X-Testagram-Admin-Service-Key")
-	if !serviceCredentialMatches(provided,a.serviceAuthKey) {
-		writeJSON(w,http.StatusUnauthorized,map[string]string{"error":"Invalid service credentials"}); return
+func (a *app) handleInternalAuthorize(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+		return
+	}
+	if len(a.serviceAuthKey) != 32 {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Internal authorization is not configured"})
+		return
+	}
+	provided := r.Header.Get("X-Testagram-Admin-Service-Key")
+	if !serviceCredentialMatches(provided, a.serviceAuthKey) {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Invalid service credentials"})
+		return
 	}
 	var input internalAuthorizationInput
-	if !decodeBody(w,r,&input) { return }
-	input.UserID=strings.TrimSpace(input.UserID)
-	input.Permission=strings.TrimSpace(input.Permission)
-	if len(input.UserID)<1 || len(input.UserID)>36 || len(input.Permission)<1 || len(input.Permission)>100 {
-		writeJSON(w,http.StatusBadRequest,map[string]string{"error":"A valid staff identity and permission are required"}); return
+	if !decodeBody(w, r, &input) {
+		return
 	}
-	ctx,cancel:=context.WithTimeout(r.Context(),3*time.Second); defer cancel()
+	input.UserID = strings.TrimSpace(input.UserID)
+	input.Permission = strings.TrimSpace(input.Permission)
+	if len(input.UserID) < 1 || len(input.UserID) > 36 || len(input.Permission) < 1 || len(input.Permission) > 100 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "A valid staff identity and permission are required"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
 	var role string
-	err:=a.database.QueryRow(ctx,`SELECT rg.role FROM testagram_auth.staff_principals sp
+	err := a.database.QueryRow(ctx, `SELECT rg.role FROM testagram_auth.staff_principals sp
 		JOIN testagram_auth.staff_role_grants rg ON rg.user_id=sp.user_id AND rg.revoked_at IS NULL
 		WHERE sp.user_id=$1::uuid AND sp.enabled=TRUE AND sp.mfa_enrolled_at IS NOT NULL
-		ORDER BY CASE rg.role WHEN 'owner' THEN 0 WHEN 'administrator' THEN 1 ELSE 2 END LIMIT 1`,input.UserID).Scan(&role)
-	if err!=nil {
-		if errors.Is(err,pgx.ErrNoRows) { writeJSON(w,http.StatusForbidden,map[string]any{"authorized":false,"reason":"not_active_staff"}); return }
-		writeJSON(w,http.StatusServiceUnavailable,map[string]string{"error":"Staff authorization database is unavailable"}); return
+		ORDER BY CASE rg.role WHEN 'owner' THEN 0 WHEN 'administrator' THEN 1 ELSE 2 END LIMIT 1`, input.UserID).Scan(&role)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"authorized": false, "reason": "not_active_staff"})
+			return
+		}
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Staff authorization database is unavailable"})
+		return
 	}
-	user:=authUser{ID:input.UserID,StaffRole:role}
-	allowed,err:=a.hasPermission(user,input.Permission)
-	if err!=nil { writeJSON(w,http.StatusServiceUnavailable,map[string]string{"error":"Permission service is unavailable"}); return }
-	writeJSON(w,http.StatusOK,map[string]any{"authorized":allowed,"user_id":input.UserID,"permission":input.Permission,"role":role})
+	user := authUser{ID: input.UserID, StaffRole: role}
+	allowed, err := a.hasPermission(user, input.Permission)
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Permission service is unavailable"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"authorized": allowed, "user_id": input.UserID, "permission": input.Permission, "role": role})
 }

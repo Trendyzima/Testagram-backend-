@@ -39,11 +39,11 @@ type Event struct {
 }
 
 type Audit struct {
-	ActorID     *string        `json:"actor_id,omitempty"`
-	Action      string         `json:"action"`
-	ResourceType string        `json:"resource_type"`
-	ResourceID  string         `json:"resource_id"`
-	Metadata    map[string]any `json:"metadata"`
+	ActorID      *string        `json:"actor_id,omitempty"`
+	Action       string         `json:"action"`
+	ResourceType string         `json:"resource_type"`
+	ResourceID   string         `json:"resource_id"`
+	Metadata     map[string]any `json:"metadata"`
 }
 
 // New creates a client for the private Data Centre platform API. Plain HTTP is

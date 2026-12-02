@@ -124,13 +124,15 @@ func TestManifestRedirectIsRewrittenToBackendHLSRoute(t *testing.T) {
 	}))
 	defer server.Close()
 	client, err := New(server.URL, nil)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	request := httptest.NewRequest(http.MethodGet, "/api/video/uploads/"+videoID+"/manifest", nil)
 	recorder := httptest.NewRecorder()
 	if err := client.Proxy(recorder, request, "/v1/videos/"+videoID+"/manifest", ""); err != nil {
 		t.Fatal(err)
 	}
-	want := "/api/video/uploads/"+videoID+"/hls/master.m3u8?token=signed-token"
+	want := "/api/video/uploads/" + videoID + "/hls/master.m3u8?token=signed-token"
 	if recorder.Code != http.StatusTemporaryRedirect || recorder.Header().Get("Location") != want {
 		t.Fatalf("manifest response = %d Location %q, want %q", recorder.Code, recorder.Header().Get("Location"), want)
 	}
@@ -152,7 +154,9 @@ func TestHLSProxyStreamsLargeSegmentsAndForwardsSignedToken(t *testing.T) {
 	}))
 	defer server.Close()
 	client, err := New(server.URL, nil)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	request := httptest.NewRequest(http.MethodGet, "/api/video/uploads/00000000-0000-4000-8000-000000000001/hls/segment-001.ts?token="+token, nil)
 	recorder := httptest.NewRecorder()
 	if err := client.Proxy(recorder, request, "/v1/videos/00000000-0000-4000-8000-000000000001/hls/segment-001.ts", ""); err != nil {
@@ -175,16 +179,19 @@ func TestProxyForwardsPlaybackSessionWithoutForwardingClientAuthorizationForPubl
 	}))
 	defer server.Close()
 	client, err := New(server.URL, nil)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	request := httptest.NewRequest(http.MethodPost, "/api/video/uploads/00000000-0000-4000-8000-000000000001/view", nil)
 	request.Header.Set("X-Playback-Session", "session-123")
 	recorder := httptest.NewRecorder()
 	if err := client.Proxy(recorder, request, "/v1/videos/00000000-0000-4000-8000-000000000001/view", ""); err != nil {
 		t.Fatal(err)
 	}
-	if recorder.Code != http.StatusAccepted { t.Fatalf("view proxy status = %d", recorder.Code) }
+	if recorder.Code != http.StatusAccepted {
+		t.Fatalf("view proxy status = %d", recorder.Code)
+	}
 }
-
 
 func TestHLSProxyForwardsByteRangesAndPlaybackSession(t *testing.T) {
 	const token = "signed-playback-token"
@@ -259,7 +266,6 @@ func TestHLSProxyMarksInterruptedBodyAfterResponseCommit(t *testing.T) {
 	}
 }
 
-
 func TestPosterRedirectIsAcceptedOnlyForConfiguredCDNAssetPath(t *testing.T) {
 	const owner = "123e4567-e89b-12d3-a456-426614174000"
 	const location = "https://media.testagram.site/v1/users/" + owner + "/0123456789abcdef0123456789abcdef"
@@ -269,10 +275,14 @@ func TestPosterRedirectIsAcceptedOnlyForConfiguredCDNAssetPath(t *testing.T) {
 	}))
 	defer server.Close()
 	client, err := New(server.URL, nil)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	request := httptest.NewRequest(http.MethodGet, "/api/video/uploads/video-1/poster", nil)
 	recorder := httptest.NewRecorder()
-	if err := client.ProxyPoster(recorder, request, "/v1/videos/video-1/poster", "https://media.testagram.site"); err != nil { t.Fatal(err) }
+	if err := client.ProxyPoster(recorder, request, "/v1/videos/video-1/poster", "https://media.testagram.site"); err != nil {
+		t.Fatal(err)
+	}
 	if recorder.Code != http.StatusTemporaryRedirect || recorder.Header().Get("Location") != location {
 		t.Fatalf("poster redirect = %d %q", recorder.Code, recorder.Header().Get("Location"))
 	}
@@ -286,11 +296,14 @@ func TestValidPosterCDNRedirectRejectsUntrustedHostsAndQueryTokens(t *testing.T)
 		"http://media.testagram.site/v1/users/123e4567-e89b-12d3-a456-426614174000/0123456789abcdef0123456789abcdef",
 		"https://media.testagram.site/v1/users/../0123456789abcdef0123456789abcdef",
 	} {
-		if validPosterCDNRedirect(raw, "https://media.testagram.site") { t.Fatalf("unsafe poster CDN redirect accepted: %s", raw) }
+		if validPosterCDNRedirect(raw, "https://media.testagram.site") {
+			t.Fatalf("unsafe poster CDN redirect accepted: %s", raw)
+		}
 	}
-	if !validPosterCDNRedirect(good, "https://media.testagram.site") { t.Fatal("canonical poster CDN redirect rejected") }
+	if !validPosterCDNRedirect(good, "https://media.testagram.site") {
+		t.Fatal("canonical poster CDN redirect rejected")
+	}
 }
-
 
 func TestProxyPosterStreamsBoundedLegacyImageResponses(t *testing.T) {
 	body := strings.Repeat("p", 100_000)
@@ -302,10 +315,14 @@ func TestProxyPosterStreamsBoundedLegacyImageResponses(t *testing.T) {
 	}))
 	defer server.Close()
 	client, err := New(server.URL, nil)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	request := httptest.NewRequest(http.MethodGet, "/api/video/uploads/video-1/poster", nil)
 	recorder := httptest.NewRecorder()
-	if err := client.ProxyPoster(recorder, request, "/v1/videos/video-1/poster", ""); err != nil { t.Fatal(err) }
+	if err := client.ProxyPoster(recorder, request, "/v1/videos/video-1/poster", ""); err != nil {
+		t.Fatal(err)
+	}
 	if recorder.Code != http.StatusOK || recorder.Body.Len() != len(body) || recorder.Header().Get("Content-Type") != "image/jpeg" {
 		t.Fatalf("poster proxy response = %d, bytes=%d, content-type=%q", recorder.Code, recorder.Body.Len(), recorder.Header().Get("Content-Type"))
 	}

@@ -16,15 +16,25 @@ func TestHealth(t *testing.T) {
 	}
 }
 
-func TestValidImageDigest(t *testing.T) { if !validImageDigest("sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") { t.Fatal("expected valid digest") }; if validImageDigest("sha256:bad") { t.Fatal("expected invalid digest") }; if validImageDigest("sha256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA") { t.Fatal("expected lowercase-only digest") } }
+func TestValidImageDigest(t *testing.T) {
+	if !validImageDigest("sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") {
+		t.Fatal("expected valid digest")
+	}
+	if validImageDigest("sha256:bad") {
+		t.Fatal("expected invalid digest")
+	}
+	if validImageDigest("sha256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA") {
+		t.Fatal("expected lowercase-only digest")
+	}
+}
 
 func TestAllowedWorkloadImage(t *testing.T) {
 	const approved = "ghcr.io/trendyzima/testagram-worker@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, ghcr.io/trendyzima/testagram-api@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	tests := []struct {
-		name string
-		image string
+		name       string
+		image      string
 		configured string
-		want bool
+		want       bool
 	}{
 		{name: "exact digest approved", image: "ghcr.io/trendyzima/testagram-worker@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", configured: approved, want: true},
 		{name: "unapproved image denied", image: "ghcr.io/attacker/image@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", configured: approved, want: false},

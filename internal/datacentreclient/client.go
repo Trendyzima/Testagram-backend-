@@ -18,17 +18,17 @@ import (
 
 type Client struct {
 	baseURL *url.URL
-	token string
-	prefix string
-	http *http.Client
+	token   string
+	prefix  string
+	http    *http.Client
 }
 
 type UploadGrant struct {
-	IntentID string `json:"intent_id"`
-	UploadURL string `json:"upload_url"`
+	IntentID  string    `json:"intent_id"`
+	UploadURL string    `json:"upload_url"`
 	ExpiresAt time.Time `json:"expires_at"`
-	MaxBytes int64 `json:"max_bytes"`
-	Primary string `json:"primary"`
+	MaxBytes  int64     `json:"max_bytes"`
+	Primary   string    `json:"primary"`
 }
 
 type Verification struct {
@@ -37,49 +37,49 @@ type Verification struct {
 }
 
 type MediaStatus struct {
-	Status string `json:"status"`
-	ContentType string `json:"content_type"`
-	SizeBytes int64 `json:"size_bytes"`
-	SHA256 string `json:"sha256"`
+	Status            string     `json:"status"`
+	ContentType       string     `json:"content_type"`
+	SizeBytes         int64      `json:"size_bytes"`
+	SHA256            string     `json:"sha256"`
 	PrimaryVerifiedAt *time.Time `json:"primary_verified_at"`
 	ReplicaVerifiedAt *time.Time `json:"replica_verified_at"`
 }
 
 type DownloadGrant struct {
-	URL string `json:"url"`
+	URL      string `json:"url"`
 	Provider string `json:"provider"`
 }
 
 type uploadRequest struct {
-	OwnerID string `json:"owner_id"`
-	Namespace string `json:"namespace"`
-	Key string `json:"key"`
+	OwnerID     string `json:"owner_id"`
+	Namespace   string `json:"namespace"`
+	Key         string `json:"key"`
 	ContentType string `json:"content_type"`
-	SizeBytes int64 `json:"size_bytes"`
+	SizeBytes   int64  `json:"size_bytes"`
 }
 
 type verifyRequest struct {
-	OwnerID string `json:"owner_id"`
-	Namespace string `json:"namespace"`
-	Key string `json:"key"`
+	OwnerID     string `json:"owner_id"`
+	Namespace   string `json:"namespace"`
+	Key         string `json:"key"`
 	ContentType string `json:"content_type"`
-	SizeBytes int64 `json:"size_bytes"`
-	SHA256 string `json:"sha256"`
+	SizeBytes   int64  `json:"size_bytes"`
+	SHA256      string `json:"sha256"`
 }
 
 type downloadRequest struct {
 	RequesterID string `json:"requester_id"`
-	OwnerID string `json:"owner_id"`
-	Namespace string `json:"namespace"`
-	Key string `json:"key"`
-	Method string `json:"method,omitempty"`
+	OwnerID     string `json:"owner_id"`
+	Namespace   string `json:"namespace"`
+	Key         string `json:"key"`
+	Method      string `json:"method,omitempty"`
 }
 
 type deleteRequest struct {
 	RequesterID string `json:"requester_id"`
-	OwnerID string `json:"owner_id"`
-	Namespace string `json:"namespace"`
-	Key string `json:"key"`
+	OwnerID     string `json:"owner_id"`
+	Namespace   string `json:"namespace"`
+	Key         string `json:"key"`
 }
 
 func New(baseURL, token string, client *http.Client) (*Client, error) {
@@ -114,7 +114,6 @@ func New(baseURL, token string, client *http.Client) (*Client, error) {
 	}
 	return &Client{baseURL: u, token: token, prefix: "/internal/v1/media", http: client}, nil
 }
-
 
 // NewIdentityEvidenceClient creates a separately authenticated client whose token
 // can call only the private identity-evidence API routes.
@@ -245,7 +244,9 @@ func (c *Client) HeadURL(ctx context.Context, requesterID, ownerID, namespace, k
 }
 
 func (c *Client) DownloadURLMethod(ctx context.Context, requesterID, ownerID, namespace, key, method string) (DownloadGrant, error) {
-	if method != http.MethodGet && method != http.MethodHead { return DownloadGrant{}, errors.New("unsupported Data Centre media delivery method") }
+	if method != http.MethodGet && method != http.MethodHead {
+		return DownloadGrant{}, errors.New("unsupported Data Centre media delivery method")
+	}
 	var result DownloadGrant
 	err := c.post(ctx, c.prefix+"/download-url", downloadRequest{
 		RequesterID: requesterID, OwnerID: ownerID, Namespace: namespace, Key: key, Method: method,

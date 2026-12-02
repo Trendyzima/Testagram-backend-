@@ -40,7 +40,9 @@ func TestRankSendsAuthenticatedBoundedContract(t *testing.T) {
 			t.Fatal("missing versioned API contract headers")
 		}
 		requestBody, readErr := io.ReadAll(r.Body)
-		if readErr != nil { t.Fatal(readErr) }
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
 		if !strings.Contains(string(requestBody), `"feedMode":"for_you"`) || !strings.Contains(string(requestBody), `"source":"native"`) {
 			t.Fatalf("missing feed lane or candidate provenance: %s", requestBody)
 		}
@@ -154,7 +156,7 @@ func TestRankTopicsSendsAuthenticatedBoundedContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := client.RankTopics(context.Background(), TopicRequest{
-		Now: time.Now().UTC(),
+		Now:   time.Now().UTC(),
 		Limit: 1,
 		Candidates: []TopicCandidate{{
 			Tag: "Testagram", PostsCount: 12, LastUsedAt: time.Now().UTC(), InterestAffinity: 0.4,
@@ -178,7 +180,7 @@ func TestRankTopicsRejectsInvalidCandidateAndUntrustedResponse(t *testing.T) {
 			},
 		},
 		"invalid tag": {
-			Limit: 1,
+			Limit:      1,
 			Candidates: []TopicCandidate{{Tag: "bad tag", PostsCount: 1, LastUsedAt: time.Now()}},
 		},
 	} {
@@ -203,7 +205,7 @@ func TestRankTopicsRejectsInvalidCandidateAndUntrustedResponse(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = client.RankTopics(context.Background(), TopicRequest{
-		Limit: 1,
+		Limit:      1,
 		Candidates: []TopicCandidate{{Tag: "testagram", PostsCount: 1, LastUsedAt: time.Now()}},
 	})
 	if err == nil {
@@ -228,7 +230,6 @@ func TestReadyChecksAlgorithmServiceHealth(t *testing.T) {
 	}
 }
 
-
 func TestRankAcceptsEverySupportedFeedMode(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/feed/rank" || r.Method != http.MethodPost {
@@ -250,8 +251,8 @@ func TestRankAcceptsEverySupportedFeedMode(t *testing.T) {
 	for _, mode := range modes {
 		t.Run(mode, func(t *testing.T) {
 			_, err := client.Rank(context.Background(), Request{
-				FeedMode: mode,
-				Limit: 1,
+				FeedMode:   mode,
+				Limit:      1,
 				Candidates: []Candidate{{ID: "post-1", AuthorID: "user-1", Source: "native", Visible: true, CreatedAt: time.Now().UTC()}},
 			})
 			if err != nil {
@@ -260,8 +261,8 @@ func TestRankAcceptsEverySupportedFeedMode(t *testing.T) {
 		})
 	}
 	if _, err := client.Rank(context.Background(), Request{
-		FeedMode: "unknown",
-		Limit: 1,
+		FeedMode:   "unknown",
+		Limit:      1,
 		Candidates: []Candidate{{ID: "post-1", AuthorID: "user-1", Source: "native", Visible: true, CreatedAt: time.Now().UTC()}},
 	}); err == nil {
 		t.Fatal("unknown feed mode must be rejected")
@@ -276,8 +277,8 @@ func TestRankRejectsBackendOnlyAndUnsupportedFeedModesBeforeNetwork(t *testing.T
 	for _, mode := range []string{"latest", "federated", "unknown"} {
 		t.Run(mode, func(t *testing.T) {
 			_, err := client.Rank(context.Background(), Request{
-				FeedMode: mode,
-				Limit: 1,
+				FeedMode:   mode,
+				Limit:      1,
 				Candidates: []Candidate{{ID: "post-1", AuthorID: "user-1", Source: "native", Visible: true}},
 			})
 			if err == nil {

@@ -16,9 +16,9 @@ func TestMintStaffElevationTokenVerifiesBaseAndAddsFreshMFAClaim(t *testing.T) {
 	header, _ := json.Marshal(map[string]string{"alg": "HS256", "typ": "JWT"})
 	claims := elevationClaims{
 		Subject: "00000000-0000-4000-8000-000000000001",
-		Email: "staff@example.test", Role: "authenticated",
+		Email:   "staff@example.test", Role: "authenticated",
 		Issuer: "testagram-auth", Audience: "testagram-api",
-		IssuedAt: now.Unix(), ExpiresAt: now.Add(15*time.Minute).Unix(),
+		IssuedAt: now.Unix(), ExpiresAt: now.Add(15 * time.Minute).Unix(),
 		TokenVersion: 1, SessionID: "00000000-0000-4000-8000-000000000002",
 	}
 	payload, _ := json.Marshal(claims)

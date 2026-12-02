@@ -48,9 +48,11 @@ func testManager(t *testing.T, provider Provider) *Manager {
 	m, err := New(provider, []Namespace{{
 		Name: "post-media", PhysicalBucket: "testagram-private-media", MaxObjectBytes: 1024,
 		AllowedTypes: map[string]struct{}{"image/jpeg": {}},
-		UploadTTL: 10 * time.Minute, DownloadTTL: 5 * time.Minute,
+		UploadTTL:    10 * time.Minute, DownloadTTL: 5 * time.Minute,
 	}})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	return m
 }
 
@@ -58,7 +60,9 @@ func TestUploadURLScopesTenantAndEnforcesContentType(t *testing.T) {
 	p := &fakeProvider{}
 	m := testManager(t, p)
 	url, err := m.UploadURL(context.Background(), "user-123", "post-media", "post/image.jpg", "IMAGE/JPEG", 100)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if url == "" || p.bucket != "testagram-private-media" || p.key != "tenants/user-123/post/image.jpg" || p.contentType != "image/jpeg" {
 		t.Fatalf("unexpected provider call: url=%q provider=%+v", url, p)
 	}
@@ -120,7 +124,9 @@ func TestPrivateDownloadAndDeleteAreTenantScoped(t *testing.T) {
 	if err := m.Delete(context.Background(), "attacker", "owner", "post-media", "post/image.jpg"); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("cross-tenant delete error = %v, want ErrForbidden", err)
 	}
-	if p.deleted { t.Fatal("provider delete called for unauthorized tenant") }
+	if p.deleted {
+		t.Fatal("provider delete called for unauthorized tenant")
+	}
 }
 
 func TestNewRejectsDuplicateNamespaceAndInvalidPolicy(t *testing.T) {
@@ -137,8 +143,10 @@ func TestNewRejectsDuplicateNamespaceAndInvalidPolicy(t *testing.T) {
 
 func TestStorageTenantAcceptsTestagramOwnerIDCharacters(t *testing.T) {
 	provider := &fakeProvider{}
-	m, err := New(provider, []Namespace{{Name:"media-private",PhysicalBucket:"private",MaxObjectBytes:1<<20,AllowedTypes:map[string]struct{}{"image/webp":{}},UploadTTL:time.Minute,DownloadTTL:time.Minute}})
-	if err != nil { t.Fatal(err) }
+	m, err := New(provider, []Namespace{{Name: "media-private", PhysicalBucket: "private", MaxObjectBytes: 1 << 20, AllowedTypes: map[string]struct{}{"image/webp": {}}, UploadTTL: time.Minute, DownloadTTL: time.Minute}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := m.UploadURL(context.Background(), "testagram.user_123", "media-private", "users/testagram.user_123/0123456789abcdef0123456789abcdef", "image/webp", 100); err != nil {
 		t.Fatalf("Testagram owner ID rejected: %v", err)
 	}
@@ -151,10 +159,14 @@ func (f *fakeProvider) PresignHead(_ context.Context, bucket, key string, _ time
 
 func TestHeadURLSignsOwnerScopedHeadOperation(t *testing.T) {
 	provider := &fakeProvider{}
-	m, err := New(provider, []Namespace{{Name:"media-private",PhysicalBucket:"private",MaxObjectBytes:1<<20,AllowedTypes:map[string]struct{}{"image/webp":{}},UploadTTL:time.Minute,DownloadTTL:time.Minute}})
-	if err != nil { t.Fatal(err) }
+	m, err := New(provider, []Namespace{{Name: "media-private", PhysicalBucket: "private", MaxObjectBytes: 1 << 20, AllowedTypes: map[string]struct{}{"image/webp": {}}, UploadTTL: time.Minute, DownloadTTL: time.Minute}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	got, err := m.HeadURL(context.Background(), "user-123", "user-123", "media-private", "users/user-123/0123456789abcdef0123456789abcdef")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got != "https://storage.example/signed-head" || provider.bucket != "private" || provider.key != "tenants/user-123/users/user-123/0123456789abcdef0123456789abcdef" {
 		t.Fatalf("unexpected HEAD grant: url=%s bucket=%s key=%s", got, provider.bucket, provider.key)
 	}

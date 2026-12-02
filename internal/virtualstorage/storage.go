@@ -15,16 +15,16 @@ import (
 )
 
 var (
-	ErrInvalidNamespace = errors.New("invalid storage namespace")
-	ErrInvalidKey       = errors.New("invalid object key")
-	ErrForbidden        = errors.New("storage operation forbidden")
-	ErrTooLarge         = errors.New("object exceeds namespace size limit")
-	ErrNotFound         = errors.New("object not found")
-	ErrObjectMismatch    = errors.New("uploaded object does not match declared metadata")
-	ErrChecksumMismatch  = errors.New("uploaded object SHA-256 does not match expected checksum")
+	ErrInvalidNamespace    = errors.New("invalid storage namespace")
+	ErrInvalidKey          = errors.New("invalid object key")
+	ErrForbidden           = errors.New("storage operation forbidden")
+	ErrTooLarge            = errors.New("object exceeds namespace size limit")
+	ErrNotFound            = errors.New("object not found")
+	ErrObjectMismatch      = errors.New("uploaded object does not match declared metadata")
+	ErrChecksumMismatch    = errors.New("uploaded object SHA-256 does not match expected checksum")
 	ErrChecksumUnavailable = errors.New("storage provider cannot calculate a content SHA-256")
-	tenantIDPattern     = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
-	namespacePattern    = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
+	tenantIDPattern        = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
+	namespacePattern       = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 )
 
 // ObjectInfo contains provider-independent object metadata. ETag is opaque and
@@ -53,11 +53,11 @@ type Provider interface {
 type Namespace struct {
 	Name           string
 	PhysicalBucket string
-	Public          bool
+	Public         bool
 	MaxObjectBytes int64
-	AllowedTypes    map[string]struct{}
-	UploadTTL       time.Duration
-	DownloadTTL     time.Duration
+	AllowedTypes   map[string]struct{}
+	UploadTTL      time.Duration
+	DownloadTTL    time.Duration
 }
 
 // Manager maps logical namespaces to physical buckets and enforces tenant
@@ -156,11 +156,21 @@ func (m *Manager) DownloadURL(ctx context.Context, requesterTenant, ownerTenant,
 // HeadURL creates a method-correct signed HEAD capability for the owner-scoped object.
 func (m *Manager) HeadURL(ctx context.Context, requesterTenant, ownerTenant, namespace, key string) (string, error) {
 	ns, err := m.namespace(namespace)
-	if err != nil { return "", err }
-	if !tenantIDPattern.MatchString(ownerTenant) || !tenantIDPattern.MatchString(requesterTenant) || !validKey(key) { return "", ErrInvalidKey }
-	if !ns.Public && requesterTenant != ownerTenant { return "", ErrForbidden }
-	presigner, ok := m.provider.(interface { PresignHead(context.Context, string, string, time.Duration) (string, error) })
-	if !ok { return "", errors.New("storage provider does not support method-correct HEAD signing") }
+	if err != nil {
+		return "", err
+	}
+	if !tenantIDPattern.MatchString(ownerTenant) || !tenantIDPattern.MatchString(requesterTenant) || !validKey(key) {
+		return "", ErrInvalidKey
+	}
+	if !ns.Public && requesterTenant != ownerTenant {
+		return "", ErrForbidden
+	}
+	presigner, ok := m.provider.(interface {
+		PresignHead(context.Context, string, string, time.Duration) (string, error)
+	})
+	if !ok {
+		return "", errors.New("storage provider does not support method-correct HEAD signing")
+	}
 	return presigner.PresignHead(ctx, ns.PhysicalBucket, tenantPrefix(ownerTenant)+key, ns.DownloadTTL)
 }
 

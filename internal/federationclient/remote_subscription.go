@@ -14,10 +14,10 @@ type ResolveRemoteAuthorRequest struct {
 }
 
 type ResolveRemoteAuthorResult struct {
-	Protocol            string `json:"protocol"`
-	Identity            string `json:"identity"`
-	Handle              string `json:"handle"`
-	VerificationStatus  string `json:"verification_status"`
+	Protocol           string `json:"protocol"`
+	Identity           string `json:"identity"`
+	Handle             string `json:"handle"`
+	VerificationStatus string `json:"verification_status"`
 }
 
 // ResolveRemoteAuthor asks the private Federation service to resolve the
@@ -45,7 +45,7 @@ func (c *Client) ResolveRemoteAuthor(ctx context.Context, input ResolveRemoteAut
 		}
 	}
 	var envelope struct {
-		OK   bool                     `json:"ok"`
+		OK   bool                      `json:"ok"`
 		Data ResolveRemoteAuthorResult `json:"data"`
 	}
 	if err := c.postInternalJSON(ctx, "/internal/v1/remote-subscriptions/verify", input, &envelope); err != nil {

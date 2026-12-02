@@ -18,7 +18,9 @@ func testSigner(t *testing.T, endpoint string) *Signer {
 		MaxImageBytes: 10 << 20, MaxVideoBytes: 100 << 20,
 		UploadTTL: 10 * time.Minute,
 	})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	return signer
 }
 
@@ -26,7 +28,9 @@ func TestUploadIntentSignsOwnerScopedPUTURL(t *testing.T) {
 	signer := testSigner(t, "https://media.example.test")
 	now := time.Date(2026, 10, 17, 12, 30, 0, 0, time.UTC)
 	intent, err := signer.CreateUploadIntent("user-123", "image/webp", "private", 1024, now)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if intent.Method != "PUT" || intent.Bucket != "private-media" || intent.PublicURL != "" {
 		t.Fatalf("unexpected private upload intent: %+v", intent)
 	}
@@ -43,7 +47,9 @@ func TestUploadIntentSignsOwnerScopedPUTURL(t *testing.T) {
 		t.Fatal("secret key leaked into upload intent")
 	}
 	u, err := url.Parse(intent.URL)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	q := u.Query()
 	if q.Get("X-Amz-SignedHeaders") != "content-type;host" || len(q.Get("X-Amz-Signature")) != 64 {
 		t.Fatalf("upload URL is not signed for Content-Type: %v", q)
@@ -57,9 +63,13 @@ func TestUploadIntentPUTSignatureMatchesCanonicalRequest(t *testing.T) {
 	signer := testSigner(t, "https://media.example.test")
 	now := time.Date(2026, 10, 17, 12, 30, 0, 0, time.UTC)
 	intent, err := signer.CreateUploadIntent("user-123", "image/webp", "private", 1024, now)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	u, err := url.Parse(intent.URL)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	q := u.Query()
 	gotSignature := q.Get("X-Amz-Signature")
 	q.Del("X-Amz-Signature")
@@ -77,7 +87,9 @@ func TestUploadIntentPUTSignatureMatchesCanonicalRequest(t *testing.T) {
 func TestPublicUploadIntentKeepsCDNURLOutOfStorageSigner(t *testing.T) {
 	signer := testSigner(t, "https://media.example.test")
 	intent, err := signer.CreateUploadIntent("user-123", "video/mp4", "public", 1<<20, time.Now())
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if intent.Bucket != "public-media" || intent.PublicURL != "" {
 		t.Fatalf("signer must return storage coordinates only; CDN URL is composed by API: %+v", intent)
 	}
@@ -87,7 +99,7 @@ func TestUploadIntentRejectsUnsafeRequests(t *testing.T) {
 	signer := testSigner(t, "https://media.example.test")
 	tests := []struct {
 		name, userID, contentType, visibility string
-		size int64
+		size                                  int64
 	}{
 		{"path traversal user", "../other", "image/png", "private", 1},
 		{"html upload", "user-1", "text/html", "public", 1},
@@ -109,9 +121,13 @@ func TestPrivateDownloadSigningEnforcesOwnershipAndExpires(t *testing.T) {
 	key := "users/user-123/0123456789abcdef0123456789abcdef"
 	now := time.Date(2026, 10, 17, 12, 30, 0, 0, time.UTC)
 	got, err := signer.PresignPrivateDownload("user-123", key, 5*time.Minute, now)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	u, err := url.Parse(got)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if u.Host != "media.example.test" || !strings.HasPrefix(u.Path, "/private-media/users/user-123/") {
 		t.Fatalf("unexpected private download URL: %s", got)
 	}
@@ -144,7 +160,9 @@ func TestNewSignerRejectsMissingCredentialsAndBadEndpoint(t *testing.T) {
 
 func mapValues(m map[string]string) []string {
 	values := make([]string, 0, len(m))
-	for _, value := range m { values = append(values, value) }
+	for _, value := range m {
+		values = append(values, value)
+	}
 	return values
 }
 
@@ -153,9 +171,13 @@ func TestPresignObjectHeadIsOwnerScopedAndVisibilityScoped(t *testing.T) {
 	now := time.Date(2026, 10, 17, 12, 30, 0, 0, time.UTC)
 	key := "users/user-123/0123456789abcdef0123456789abcdef"
 	got, err := signer.PresignObjectHead("user-123", key, "public", time.Minute, now)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	u, err := url.Parse(got)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !strings.HasPrefix(u.Path, "/public-media/users/user-123/") {
 		t.Fatalf("HEAD verification URL has wrong bucket/path: %q", u.Path)
 	}
@@ -175,7 +197,6 @@ func TestPresignObjectHeadIsOwnerScopedAndVisibilityScoped(t *testing.T) {
 		t.Fatal("HTML must not be accepted as media")
 	}
 }
-
 
 func TestPresignObjectDeleteIsOwnerScopedAndVisibilityScoped(t *testing.T) {
 	signer := testSigner(t, "https://media.example.test")
@@ -206,7 +227,6 @@ func TestPresignObjectDeleteIsOwnerScopedAndVisibilityScoped(t *testing.T) {
 	}
 }
 
-
 func TestPresignObjectPutSignsKnownOwnerScopedKey(t *testing.T) {
 	signer := testSigner(t, "https://media.example.test")
 	now := time.Date(2026, 10, 17, 12, 30, 0, 0, time.UTC)
@@ -234,8 +254,12 @@ func TestPresignObjectPutSignsKnownOwnerScopedKey(t *testing.T) {
 func TestUploadIntentAcceptsTestagramOwnerIDCharacters(t *testing.T) {
 	s := testSigner(t, "https://s3.example.invalid")
 	intent, err := s.CreateUploadIntent("testagram.user_123", "image/webp", "private", 1024, time.Now())
-	if err != nil { t.Fatalf("Testagram owner ID rejected: %v", err) }
-	if !strings.HasPrefix(intent.Key, "users/testagram.user_123/") { t.Fatalf("owner binding incorrect: %s", intent.Key) }
+	if err != nil {
+		t.Fatalf("Testagram owner ID rejected: %v", err)
+	}
+	if !strings.HasPrefix(intent.Key, "users/testagram.user_123/") {
+		t.Fatalf("owner binding incorrect: %s", intent.Key)
+	}
 }
 
 func TestPresignObjectGetUsesVisibilityBucket(t *testing.T) {
@@ -243,10 +267,20 @@ func TestPresignObjectGetUsesVisibilityBucket(t *testing.T) {
 	now := time.Date(2026, 10, 17, 12, 30, 0, 0, time.UTC)
 	key := "users/user-123/0123456789abcdef0123456789abcdef"
 	got, err := signer.PresignObjectGet("user-123", key, "public", time.Minute, now)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	u, err := url.Parse(got)
-	if err != nil { t.Fatal(err) }
-	if !strings.HasPrefix(u.Path, "/public-media/users/user-123/") { t.Fatalf("wrong public origin path: %s", u.Path) }
-	if u.Query().Get("X-Amz-Signature") == "" { t.Fatal("GET URL is not signed") }
-	if _, err := signer.PresignObjectGet("other-user", key, "public", time.Minute, now); err == nil { t.Fatal("cross-owner GET URL must be rejected") }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(u.Path, "/public-media/users/user-123/") {
+		t.Fatalf("wrong public origin path: %s", u.Path)
+	}
+	if u.Query().Get("X-Amz-Signature") == "" {
+		t.Fatal("GET URL is not signed")
+	}
+	if _, err := signer.PresignObjectGet("other-user", key, "public", time.Minute, now); err == nil {
+		t.Fatal("cross-owner GET URL must be rejected")
+	}
 }
