@@ -28,4 +28,4 @@ The workflow uses the existing InstaBox credential stored in GitHub Actions secr
 - Active provider operations and provider cooldowns are respected.
 - Machine identity is resolved by exact ID/name and lifecycle operations carry idempotency keys.
 - A successful provider resume does not prove PostgreSQL, API, CDN, Federation, media replication, or wallet reconciliation are healthy.
-- Free-plan idle pause and maximum-run limits remain in force. Production needs a paid always-on tier or an approved always-on host, external monitoring, off-machine encrypted backups, and tested restore procedures.
+- Free-plan idle pause and maximum-run limits remain in force. A paid always-on tier is an optional cold-start/availability choice, not a prerequisite for native wake-on-use. External monitoring, off-machine encrypted backups, and tested restore procedures remain required.
