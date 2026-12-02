@@ -728,7 +728,6 @@ func (s *service) routes() http.Handler {
 	mux.HandleFunc("POST /api/media/delete", s.mediaDelete)
 	mux.HandleFunc("OPTIONS /api/media/attach", s.mediaPreflight)
 	mux.HandleFunc("POST /api/media/attach", s.mediaAttach)
-	mux.HandleFunc("POST /internal/media/quarantine", s.mediaQuarantine)
 	if s.freshMediaInternalToken != "" {
 		mux.HandleFunc("POST /internal/media/fresh/register", s.registerFreshMediaAsset)
 		mux.HandleFunc("POST /internal/media/fresh/revoke", s.revokeFreshMediaAsset)
@@ -754,6 +753,9 @@ func (s *service) routes() http.Handler {
 
 func (s *service) internalRoutes() http.Handler {
 	mux := http.NewServeMux()
+	// Media takedowns are operator-only and must never be reachable through
+	// the public API listener, even when the shared moderation token is set.
+	mux.HandleFunc("POST /internal/media/quarantine", s.mediaQuarantine)
 	if s.videoMediaInternalToken != "" {
 		mux.HandleFunc("GET /internal/video/media-assets/readyz", s.videoMediaAssetReady)
 		mux.HandleFunc("POST /internal/video/media-assets", s.videoMediaAssetRegister)
