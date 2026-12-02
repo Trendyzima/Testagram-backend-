@@ -291,6 +291,21 @@ func (s *service) socialPrepublicationDecision(w http.ResponseWriter, r *http.Re
 		writeJSON(w, http.StatusServiceUnavailable, errorBody("REVIEW_DECISION_FAILED", "Decision audit could not be saved", requestID(r)))
 		return
 	}
+	entityType, entityID := "moderation_review", reviewID
+	if newStatus == "approved" {
+		entityType, entityID = "post", postID
+	}
+	if err := publishNotificationEvent(ctx, tx, notificationEvent{
+		RecipientID: authorID,
+		Type:        "social.moderation.review." + newStatus,
+		Key:         "social-prepublication-review:" + reviewID + ":" + newStatus,
+		EntityType:  entityType,
+		EntityID:    entityID,
+		Payload:     map[string]any{"review_id": reviewID, "status": newStatus, "post_id": postID},
+	}); err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("REVIEW_DECISION_FAILED", "Author notification could not be saved", requestID(r)))
+		return
+	}
 	if err := tx.Commit(ctx); err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, errorBody("REVIEW_DECISION_FAILED", "Decision could not be committed", requestID(r)))
 		return
