@@ -587,6 +587,18 @@ func TestSocialStoriesAndDraftsEnforceOwnerVisibilityAndBlocks(t *testing.T) {
 	}
 	assertStoryVisible("viewer block hides public story", strangerID, publicStoryID, false)
 	assertStoryMediaVisible("viewer block denies public story media", storyMediaKeys["public"], strangerID, false)
+	if _, err := tx.Exec(ctx, `DELETE FROM testagram_local.blocks WHERE blocker_id=$1::uuid AND blocked_id=$2::uuid`,
+		strangerID, ownerID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Protected-account policy applies even when a story is marked public.
+	if _, err := tx.Exec(ctx, `UPDATE testagram_local.accounts SET protected_account=true WHERE user_id=$1::uuid`, ownerID); err != nil {
+		t.Fatal(err)
+	}
+	assertStoryVisible("protected account hides public story from stranger", strangerID, publicStoryID, false)
+	assertStoryVisible("protected account still allows accepted follower story", followerID, followerStoryID, true)
+	assertStoryMediaVisible("protected account hides public story media", storyMediaKeys["public"], strangerID, false)
 
 	var draftID string
 	if err := tx.QueryRow(ctx, `INSERT INTO testagram_local.post_drafts
@@ -611,6 +623,31 @@ func TestSocialStoriesAndDraftsEnforceOwnerVisibilityAndBlocks(t *testing.T) {
 		if visible != fixture.want {
 			t.Fatalf("%s: draft visible=%v want %v", fixture.name, visible, fixture.want)
 		}
+	}
+
+	if _, err := tx.Exec(ctx, `UPDATE testagram_local.accounts SET protected_account=true WHERE user_id=$1::uuid`, ownerID); err != nil {
+		t.Fatal(err)
+	}
+	var protectedListVisible bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(
+		SELECT 1 FROM testagram_local.social_lists l
+		JOIN testagram_local.accounts owner ON owner.user_id=l.owner_id AND owner.account_status='active'
+		WHERE l.id=$1::uuid AND l.deleted_at IS NULL
+		  AND (l.owner_id=$2::uuid OR l.visibility IN ('public','unlisted'))
+		  AND (NOT owner.protected_account OR l.owner_id=$2::uuid OR EXISTS(
+			SELECT 1 FROM testagram_local.follows f
+			WHERE f.follower_id=$2::uuid AND f.following_id=l.owner_id AND f.status='accepted'
+		  ))
+		  AND NOT EXISTS(
+			SELECT 1 FROM testagram_local.blocks b
+			WHERE (b.blocker_id=l.owner_id AND b.blocked_id=$2::uuid)
+			   OR (b.blocker_id=$2::uuid AND b.blocked_id=l.owner_id)
+		  )
+	)`, listID, followerID).Scan(&protectedListVisible); err != nil {
+		t.Fatal(err)
+	}
+	if protectedListVisible {
+		t.Fatal("protected account public list was visible to an unapproved follower")
 	}
 	if err := tx.Rollback(ctx); err != nil {
 		t.Fatalf("rollback story/draft fixture: %v", err)
