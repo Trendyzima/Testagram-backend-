@@ -32,6 +32,7 @@ DO $policies$
 DECLARE
   relation_name TEXT;
   policy_name TEXT;
+  app_policy_name TEXT;
 BEGIN
   FOREACH relation_name IN ARRAY ARRAY[
     'testagram_local.polls',
@@ -52,6 +53,20 @@ BEGIN
         'CREATE POLICY %I ON %s TO service_role USING (true) WITH CHECK (true)',
         policy_name, relation_name
       );
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='testagram_app') THEN
+      app_policy_name := replace(split_part(relation_name, '.', 2), '-', '_') || '_backend_app_access';
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_policies
+        WHERE schemaname='testagram_local'
+          AND tablename=split_part(relation_name, '.', 2)
+          AND policyname=app_policy_name
+      ) THEN
+        EXECUTE format(
+          'CREATE POLICY %I ON %s TO testagram_app USING (true) WITH CHECK (true)',
+          app_policy_name, relation_name
+        );
+      END IF;
     END IF;
   END LOOP;
 END;
@@ -82,6 +97,17 @@ END;
 $client_revokes$;
 
 GRANT USAGE ON SCHEMA testagram_local TO service_role;
+DO $app_grants$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='testagram_app') THEN
+    GRANT USAGE ON SCHEMA testagram_local TO testagram_app;
+    GRANT SELECT,INSERT,UPDATE,DELETE ON
+      testagram_local.polls,testagram_local.poll_options,testagram_local.poll_votes,
+      testagram_local.thread_reposts,testagram_local.thread_likes,testagram_local.thread_bookmarks
+    TO testagram_app;
+  END IF;
+END;
+$app_grants$;
 GRANT SELECT,INSERT,UPDATE,DELETE ON
   testagram_local.polls,testagram_local.poll_options,testagram_local.poll_votes
 TO service_role;
