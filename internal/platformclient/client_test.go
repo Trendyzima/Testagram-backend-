@@ -43,13 +43,16 @@ func TestPublishEventUsesPrivateBearerAnd204(t *testing.T) {
 		if r.Header.Get("X-Request-ID") == "" { t.Fatal("missing request id") }
 		var event Event
 		if err := json.NewDecoder(r.Body).Decode(&event); err != nil { t.Fatal(err) }
+		if event.IdempotencyKey != "mail-delivery:message-123" {
+			t.Fatalf("unexpected event idempotency key: %q", event.IdempotencyKey)
+		}
 		if event.EventName != "mail.delivery.accepted" || event.Properties["channel"] != "native_mx" { t.Fatalf("unexpected event: %#v", event) }
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer server.Close()
 	client, err := New(server.URL, testToken, &http.Client{Timeout: time.Second})
 	if err != nil { t.Fatal(err) }
-	if err := client.PublishEvent(context.Background(), Event{EventName:"mail.delivery.accepted", Properties:map[string]any{"channel":"native_mx"}}); err != nil { t.Fatal(err) }
+	if err := client.PublishEvent(context.Background(), Event{IdempotencyKey:"mail-delivery:message-123", EventName:"mail.delivery.accepted", Properties:map[string]any{"channel":"native_mx"}}); err != nil { t.Fatal(err) }
 }
 
 func TestSetFeatureFlagUsesVersionedPrivateContract(t *testing.T) {
@@ -120,6 +123,16 @@ func TestGetPublicFeatureFlagRejectsInvalidJSON(t *testing.T) {
 	}
 	if _, err := client.GetPublicFeatureFlag(context.Background(), "feature.enabled"); err == nil {
 		t.Fatal("expected invalid Data Centre JSON to be rejected")
+	}
+}
+
+func TestPublishEventRejectsMalformedIdempotencyKey(t *testing.T) {
+	client, err := New("http://platform:8095", testToken, nil)
+	if err != nil { t.Fatal(err) }
+	for _, key := range []string{"contains space", strings.Repeat("x", 161)} {
+		if err := client.PublishEvent(context.Background(), Event{IdempotencyKey: key, EventName: "test.event"}); err == nil {
+			t.Errorf("expected malformed idempotency key %q to be rejected", key)
+		}
 	}
 }
 
