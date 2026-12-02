@@ -50,7 +50,10 @@ func TestSocialPrepublicationAuthorCanPublish(t *testing.T) {
 }
 
 func TestSocialPrepublicationPlatformEventIsMinimalOperationalTelemetry(t *testing.T) {
-	event := socialPrepublicationPlatformEvent("approved", "followers")
+	event := socialPrepublicationPlatformEvent("550e8400-e29b-41d4-a716-446655440001", "approved", "followers")
+	if event.IdempotencyKey != "moderation-review-decision:550e8400-e29b-41d4-a716-446655440001" {
+		t.Fatalf("unexpected idempotency key %q", event.IdempotencyKey)
+	}
 	if event.EventName != "social.moderation.review.decided" {
 		t.Fatalf("unexpected event name %q", event.EventName)
 	}
