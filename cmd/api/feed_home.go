@@ -455,8 +455,13 @@ LIMIT $4`
 		listCtx, listCancel := context.WithTimeout(r.Context(), 2*time.Second)
 		err := s.db.QueryRow(listCtx, `SELECT true
 FROM testagram_local.social_lists l
+JOIN testagram_local.accounts owner ON owner.user_id=l.owner_id AND owner.account_status='active'
 WHERE l.id=$1::uuid AND l.deleted_at IS NULL
   AND (l.owner_id=$2::uuid OR l.visibility IN ('public','unlisted'))
+  AND (NOT owner.protected_account OR l.owner_id=$2::uuid OR EXISTS(
+    SELECT 1 FROM testagram_local.follows f
+    WHERE f.follower_id=$2::uuid AND f.following_id=l.owner_id AND f.status='accepted'
+  ))
   AND NOT EXISTS (
     SELECT 1 FROM testagram_local.blocks b
     WHERE (b.blocker_id=l.owner_id AND b.blocked_id=$2::uuid)
