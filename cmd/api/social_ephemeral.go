@@ -397,22 +397,22 @@ LIMIT 100`, uid)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"items": items}, "error": nil, "request_id": rid})
 }
 
-func (s *service) existingSocialStory(ctx context.Context, userID string, input socialStoryCreateInput) (string, time.Time, time.Time, bool, bool, error) {
-	var id, mediaKey, caption, visibility string
+func (s *service) existingSocialStory(ctx context.Context, userID string, input socialStoryCreateInput) (string, string, time.Time, time.Time, bool, bool, error) {
+	var id, mediaKey, mediaType, caption, visibility string
 	var createdAt, expiresAt time.Time
-	err := s.db.QueryRow(ctx, `SELECT id::text,media_key,caption,visibility,created_at,expires_at
+	err := s.db.QueryRow(ctx, `SELECT id::text,media_key,media_type,caption,visibility,created_at,expires_at
 		FROM testagram_local.stories
 		WHERE author_id=$1::uuid AND client_story_id=$2`, userID, input.ClientStoryID).Scan(
-		&id, &mediaKey, &caption, &visibility, &createdAt, &expiresAt,
+		&id, &mediaKey, &mediaType, &caption, &visibility, &createdAt, &expiresAt,
 	)
 	if err == pgx.ErrNoRows {
-		return "", time.Time{}, time.Time{}, false, false, nil
+		return "", "", time.Time{}, time.Time{}, false, false, nil
 	}
 	if err != nil {
-		return "", time.Time{}, time.Time{}, false, false, err
+		return "", "", time.Time{}, time.Time{}, false, false, err
 	}
 	conflict := mediaKey != input.MediaKey || caption != input.Caption || visibility != input.Visibility
-	return id, createdAt, expiresAt, true, conflict, nil
+	return id, mediaType, createdAt, expiresAt, true, conflict, nil
 }
 
 func validStoryMediaKey(userID, key string) bool {
@@ -464,7 +464,7 @@ func (s *service) socialStoryCreate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_STORY_VISIBILITY", "Story visibility must be public or followers", rid))
 		return
 	}
-	if id, createdAt, expiresAt, found, conflict, err := s.existingSocialStory(r.Context(), uid, input); err != nil {
+	if id, mediaType, createdAt, expiresAt, found, conflict, err := s.existingSocialStory(r.Context(), uid, input); err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, errorBody("STORY_CREATE_FAILED", "Story idempotency could not be checked", rid))
 		return
 	} else if found {
@@ -472,7 +472,7 @@ func (s *service) socialStoryCreate(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusConflict, errorBody("STORY_IDEMPOTENCY_CONFLICT", "This client_story_id was already used with different story content", rid))
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"id": id, "client_story_id": input.ClientStoryID, "author_id": uid, "media_key": input.MediaKey, "media_type": "image", "caption": input.Caption, "visibility": input.Visibility, "created_at": createdAt, "expires_at": expiresAt, "idempotent_replay": true}, "error": nil, "request_id": rid})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"id": id, "client_story_id": input.ClientStoryID, "author_id": uid, "media_key": input.MediaKey, "media_type": mediaType, "caption": input.Caption, "visibility": input.Visibility, "created_at": createdAt, "expires_at": expiresAt, "idempotent_replay": true}, "error": nil, "request_id": rid})
 		return
 	}
 	if input.Caption != "" {
@@ -523,11 +523,11 @@ WHERE object_key=$1 AND owner_id=$2::uuid AND status='ready'`, input.MediaKey, u
 	err = s.db.QueryRow(r.Context(), `
 INSERT INTO testagram_local.stories(author_id,media_key,media_type,caption,visibility,expires_at,client_story_id)
 VALUES($1::uuid,$2,$3,$4,$5,now()+interval '24 hours',$6)
-ON CONFLICT(author_id,client_story_id) DO NOTHING
+ON CONFLICT(author_id,client_story_id) WHERE client_story_id IS NOT NULL DO NOTHING
 RETURNING id::text,created_at,expires_at`, uid, input.MediaKey, mediaType, input.Caption, input.Visibility, input.ClientStoryID).Scan(&id, &createdAt, &expiresAt)
 	if err == pgx.ErrNoRows {
-		if existingID, existingCreated, existingExpires, found, conflict, lookupErr := s.existingSocialStory(r.Context(), uid, input); lookupErr == nil && found && !conflict {
-			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"id": existingID, "client_story_id": input.ClientStoryID, "author_id": uid, "media_key": input.MediaKey, "media_type": mediaType, "caption": input.Caption, "visibility": input.Visibility, "created_at": existingCreated, "expires_at": existingExpires, "idempotent_replay": true}, "error": nil, "request_id": rid})
+		if existingID, existingMediaType, existingCreated, existingExpires, found, conflict, lookupErr := s.existingSocialStory(r.Context(), uid, input); lookupErr == nil && found && !conflict {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"id": existingID, "client_story_id": input.ClientStoryID, "author_id": uid, "media_key": input.MediaKey, "media_type": existingMediaType, "caption": input.Caption, "visibility": input.Visibility, "created_at": existingCreated, "expires_at": existingExpires, "idempotent_replay": true}, "error": nil, "request_id": rid})
 			return
 		} else if lookupErr == nil && found && conflict {
 			writeJSON(w, http.StatusConflict, errorBody("STORY_IDEMPOTENCY_CONFLICT", "This client_story_id was already used with different story content", rid))
