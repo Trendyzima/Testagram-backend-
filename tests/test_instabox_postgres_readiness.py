@@ -17,7 +17,7 @@ class TestInstaBoxPostgresReadinessGate(unittest.TestCase):
         )
         gate_start = self.script.index("postgres_ready=false", start)
         gate_success = self.script.index(
-            'echo "PostgreSQL is accepting authenticated connections; continuing to migration preflight."',
+            'echo "PostgreSQL is accepting authenticated connections; checking the least-privilege Backend runtime role."',
             gate_start,
         )
         migration = self.script.index("apply-native-identity-migrations.sh", gate_success)
