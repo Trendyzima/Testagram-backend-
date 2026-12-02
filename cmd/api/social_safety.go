@@ -897,27 +897,27 @@ func (s *service) socialModerationAppealsQueue(w http.ResponseWriter, r *http.Re
 		var id, actionID, appellantID, reason, targetType, targetID, action, actionReason, originalReviewer string
 		var createdAt time.Time
 		var reportID, expiresAt any
-		if err := rows.Scan(&id,&actionID,&appellantID,&reason,&createdAt,&reportID,&targetType,&targetID,&action,&actionReason,&originalReviewer,&expiresAt); err != nil {
+		if err := rows.Scan(&id, &actionID, &appellantID, &reason, &createdAt, &reportID, &targetType, &targetID, &action, &actionReason, &originalReviewer, &expiresAt); err != nil {
 			writeJSON(w, http.StatusServiceUnavailable, errorBody("APPEALS_QUEUE_UNAVAILABLE", "Appeal data could not be decoded", requestID(r)))
 			return
 		}
-		items = append(items,map[string]any{
-			"id":id,"action_id":actionID,"appellant_id":appellantID,"reason":reason,"created_at":createdAt,
-			"report_id":reportID,"target_type":targetType,"target_id":targetID,"action":action,
-			"action_reason":actionReason,"original_reviewer_id":originalReviewer,"expires_at":expiresAt,
+		items = append(items, map[string]any{
+			"id": id, "action_id": actionID, "appellant_id": appellantID, "reason": reason, "created_at": createdAt,
+			"report_id": reportID, "target_type": targetType, "target_id": targetID, "action": action,
+			"action_reason": actionReason, "original_reviewer_id": originalReviewer, "expires_at": expiresAt,
 		})
 	}
 	if err := rows.Err(); err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, errorBody("APPEALS_QUEUE_UNAVAILABLE", "Appeal data could not be read", requestID(r)))
 		return
 	}
-	w.Header().Set("Cache-Control","no-store")
-	writeJSON(w, http.StatusOK,map[string]any{"ok":true,"data":map[string]any{"items":items,"count":len(items),"reviewer_id":reviewer.ID},"error":nil,"request_id":requestID(r)})
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"items": items, "count": len(items), "reviewer_id": reviewer.ID}, "error": nil, "request_id": requestID(r)})
 }
 
 type socialModerationAppealDecisionInput struct {
 	Decision string `json:"decision"`
-	Reason string `json:"reason"`
+	Reason   string `json:"reason"`
 }
 
 func (s *service) socialModerationAppealDecide(w http.ResponseWriter, r *http.Request) {
@@ -942,34 +942,49 @@ func (s *service) socialModerationAppealDecide(w http.ResponseWriter, r *http.Re
 	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 	defer r.Body.Close()
 	var input socialModerationAppealDecisionInput
-	if err := decodeSingleJSON(r.Body,&input); err != nil {
-		writeJSON(w,http.StatusBadRequest,errorBody("INVALID_APPEAL_DECISION","Appeal decision payload is invalid",requestID(r)))
+	if err := decodeSingleJSON(r.Body, &input); err != nil {
+		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_APPEAL_DECISION", "Appeal decision payload is invalid", requestID(r)))
 		return
 	}
 	input.Decision = strings.ToLower(strings.TrimSpace(input.Decision))
 	input.Reason = strings.TrimSpace(input.Reason)
-	if (input.Decision!="upheld" && input.Decision!="reversed") || utf8.RuneCountInString(input.Reason)<8 || utf8.RuneCountInString(input.Reason)>2000 {
-		writeJSON(w,http.StatusBadRequest,errorBody("INVALID_APPEAL_DECISION","Decision must be upheld or reversed with an 8 to 2000 character reason",requestID(r)))
+	if (input.Decision != "upheld" && input.Decision != "reversed") || utf8.RuneCountInString(input.Reason) < 8 || utf8.RuneCountInString(input.Reason) > 2000 {
+		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_APPEAL_DECISION", "Decision must be upheld or reversed with an 8 to 2000 character reason", requestID(r)))
 		return
 	}
-	ctx,cancel:=context.WithTimeout(r.Context(),6*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
 	defer cancel()
-	tx,err:=s.db.Begin(ctx)
-	if err!=nil { writeJSON(w,http.StatusServiceUnavailable,errorBody("APPEAL_DECISION_FAILED","Appeal decision could not be started",requestID(r)));return }
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("APPEAL_DECISION_FAILED", "Appeal decision could not be started", requestID(r)))
+		return
+	}
 	defer tx.Rollback(context.Background())
-	var actionID,appellantID,appealStatus,targetType,targetID,originalReviewer string
+	var actionID, appellantID, appealStatus, targetType, targetID, originalReviewer string
 	var reportID *string
 	var originalAction string
-	err=tx.QueryRow(ctx,`SELECT appeal.action_id::text,appeal.appellant_id::text,appeal.status,
+	err = tx.QueryRow(ctx, `SELECT appeal.action_id::text,appeal.appellant_id::text,appeal.status,
 		action.target_type,action.target_id::text,action.reviewer_user_id::text,action.action,action.report_id::text
 		FROM testagram_local.social_moderation_appeals appeal
 		JOIN testagram_local.social_moderation_actions action ON action.id=appeal.action_id
 		WHERE appeal.id=$1::uuid
-		FOR UPDATE OF appeal`,appealID).Scan(&actionID,&appellantID,&appealStatus,&targetType,&targetID,&originalReviewer,&originalAction,&reportID)
-	if errors.Is(err,pgx.ErrNoRows) { writeJSON(w,http.StatusNotFound,errorBody("APPEAL_NOT_FOUND","Appeal was not found",requestID(r)));return }
-	if err!=nil { writeJSON(w,http.StatusServiceUnavailable,errorBody("APPEAL_DECISION_FAILED","Appeal could not be loaded",requestID(r)));return }
-	if appealStatus!="pending" { writeJSON(w,http.StatusConflict,errorBody("APPEAL_ALREADY_DECIDED","Only pending appeals can be decided",requestID(r)));return }
-	if reviewer.ID==originalReviewer { writeJSON(w,http.StatusConflict,errorBody("INDEPENDENT_REVIEW_REQUIRED","The original enforcement reviewer cannot decide the appeal",requestID(r)));return }
+		FOR UPDATE OF appeal`, appealID).Scan(&actionID, &appellantID, &appealStatus, &targetType, &targetID, &originalReviewer, &originalAction, &reportID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeJSON(w, http.StatusNotFound, errorBody("APPEAL_NOT_FOUND", "Appeal was not found", requestID(r)))
+		return
+	}
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("APPEAL_DECISION_FAILED", "Appeal could not be loaded", requestID(r)))
+		return
+	}
+	if appealStatus != "pending" {
+		writeJSON(w, http.StatusConflict, errorBody("APPEAL_ALREADY_DECIDED", "Only pending appeals can be decided", requestID(r)))
+		return
+	}
+	if reviewer.ID == originalReviewer {
+		writeJSON(w, http.StatusConflict, errorBody("INDEPENDENT_REVIEW_REQUIRED", "The original enforcement reviewer cannot decide the appeal", requestID(r)))
+		return
+	}
 	if reviewer.ID == appellantID {
 		writeJSON(w, http.StatusForbidden, errorBody("MODERATION_CONFLICT_OF_INTEREST", "A reviewer cannot decide their own appeal", requestID(r)))
 		return
@@ -984,43 +999,54 @@ func (s *service) socialModerationAppealDecide(w http.ResponseWriter, r *http.Re
 		return
 	}
 	var restorationID any
-	if input.Decision=="reversed" {
+	if input.Decision == "reversed" {
 		var active bool
-		err=tx.QueryRow(ctx,`SELECT
+		err = tx.QueryRow(ctx, `SELECT
 			testagram_local.social_moderation_action_active($1,$2::uuid,'limit_reach')
 			OR testagram_local.social_moderation_action_active($1,$2::uuid,'remove_content')
-			OR testagram_local.social_moderation_action_active($1,$2::uuid,'suspend_account')`,targetType,targetID).Scan(&active)
-		if err!=nil { writeJSON(w,http.StatusServiceUnavailable,errorBody("APPEAL_DECISION_FAILED","Current enforcement state could not be verified",requestID(r)));return }
+			OR testagram_local.social_moderation_action_active($1,$2::uuid,'suspend_account')`, targetType, targetID).Scan(&active)
+		if err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, errorBody("APPEAL_DECISION_FAILED", "Current enforcement state could not be verified", requestID(r)))
+			return
+		}
 		if active {
 			var id string
-			err=tx.QueryRow(ctx,`INSERT INTO testagram_local.social_moderation_actions
+			err = tx.QueryRow(ctx, `INSERT INTO testagram_local.social_moderation_actions
 				(report_id,target_type,target_id,action,reason,reviewer_user_id)
 				VALUES($1::uuid,$2,$3::uuid,'restore_content',$4,$5::uuid)
-				RETURNING id::text`,reportID,targetType,targetID,input.Reason,reviewer.ID).Scan(&id)
-			if err!=nil { writeJSON(w,http.StatusServiceUnavailable,errorBody("APPEAL_RESTORE_FAILED","The appealed enforcement could not be reversed",requestID(r)));return }
-			restorationID=id
+				RETURNING id::text`, reportID, targetType, targetID, input.Reason, reviewer.ID).Scan(&id)
+			if err != nil {
+				writeJSON(w, http.StatusServiceUnavailable, errorBody("APPEAL_RESTORE_FAILED", "The appealed enforcement could not be reversed", requestID(r)))
+				return
+			}
+			restorationID = id
 		}
 	}
-	if _,err=tx.Exec(ctx,`UPDATE testagram_local.social_moderation_appeals
+	if _, err = tx.Exec(ctx, `UPDATE testagram_local.social_moderation_appeals
 		SET status=$2,decided_by=$3::uuid,decision_reason=$4,decided_at=now()
-		WHERE id=$1::uuid AND status='pending'`,appealID,input.Decision,reviewer.ID,input.Reason);err!=nil {
-		writeJSON(w,http.StatusServiceUnavailable,errorBody("APPEAL_DECISION_FAILED","Appeal decision could not be saved",requestID(r)));return
+		WHERE id=$1::uuid AND status='pending'`, appealID, input.Decision, reviewer.ID, input.Reason); err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("APPEAL_DECISION_FAILED", "Appeal decision could not be saved", requestID(r)))
+		return
 	}
-	if reportID!=nil {
-		if _,err=tx.Exec(ctx,`UPDATE testagram_local.social_reports SET status='closed',updated_at=now() WHERE id=$1::uuid`,*reportID);err!=nil {
-			writeJSON(w,http.StatusServiceUnavailable,errorBody("APPEAL_DECISION_FAILED","Related report could not be closed",requestID(r)));return
+	if reportID != nil {
+		if _, err = tx.Exec(ctx, `UPDATE testagram_local.social_reports SET status='closed',updated_at=now() WHERE id=$1::uuid`, *reportID); err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, errorBody("APPEAL_DECISION_FAILED", "Related report could not be closed", requestID(r)))
+			return
 		}
 	}
-	if _,err=tx.Exec(ctx,`INSERT INTO testagram_local.social_safety_events
+	if _, err = tx.Exec(ctx, `INSERT INTO testagram_local.social_safety_events
 		(moderation_action_id,appeal_id,actor_kind,actor_id,event_type,payload,request_id)
 		VALUES($1::uuid,$2::uuid,'staff',$3::uuid,'appeal_decided',
 			jsonb_build_object('decision',$4,'reason',$5,'original_action',$6,'restoration_action_id',$7),$8)`,
-		actionID,appealID,reviewer.ID,input.Decision,input.Reason,originalAction,restorationID,requestID(r));err!=nil {
-		writeJSON(w,http.StatusServiceUnavailable,errorBody("APPEAL_AUDIT_FAILED","Appeal decision could not be audited",requestID(r)));return
+		actionID, appealID, reviewer.ID, input.Decision, input.Reason, originalAction, restorationID, requestID(r)); err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("APPEAL_AUDIT_FAILED", "Appeal decision could not be audited", requestID(r)))
+		return
 	}
-	if err:=tx.Commit(ctx);err!=nil { writeJSON(w,http.StatusServiceUnavailable,errorBody("APPEAL_DECISION_FAILED","Appeal decision could not be committed",requestID(r)));return }
-	writeJSON(w,http.StatusOK,map[string]any{"ok":true,"data":map[string]any{
-		"id":appealID,"status":input.Decision,"restoration_action_id":restorationID,"decided_by":reviewer.ID,
-	},"error":nil,"request_id":requestID(r)})
+	if err := tx.Commit(ctx); err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("APPEAL_DECISION_FAILED", "Appeal decision could not be committed", requestID(r)))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{
+		"id": appealID, "status": input.Decision, "restoration_action_id": restorationID, "decided_by": reviewer.ID,
+	}, "error": nil, "request_id": requestID(r)})
 }
-
