@@ -49,7 +49,6 @@ func TestSocialPrepublicationAuthorCanPublish(t *testing.T) {
 	}
 }
 
-
 func TestSocialPrepublicationPlatformEventIsMinimalOperationalTelemetry(t *testing.T) {
 	event := socialPrepublicationPlatformEvent("approved", "followers")
 	if event.EventName != "social.moderation.review.decided" {
