@@ -378,7 +378,6 @@ func TestSanitizeOriginalName(t *testing.T) {
 	}
 }
 
-
 func TestMediaAttachmentRequiresAudienceParityAndEligibleAuthor(t *testing.T) {
 	cases := []struct {
 		name            string
@@ -411,7 +410,6 @@ func TestMediaAttachmentRequiresAudienceParityAndEligibleAuthor(t *testing.T) {
 		})
 	}
 }
-
 
 func TestProductPostMediaTypeMatchesDatabaseConstraint(t *testing.T) {
 	cases := []struct {
