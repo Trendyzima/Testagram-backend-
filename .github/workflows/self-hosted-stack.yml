@@ -12,6 +12,7 @@ on:
       - "migrations/**"
       - "docs/platform/**"
       - "scripts/testagram-reconcile.sh"
+      - "scripts/test-self-hosted-migration-order.py"
       - "scripts/install-testagram-autonomy.sh"
       - "scripts/instabox_watchdog.py"
       - "tests/test_instabox_watchdog.py"
@@ -102,6 +103,8 @@ jobs:
           CGO_ENABLED=0 go build -trimpath -o /tmp/testagram-admin-console ./admin-console
       - name: Install YAML validation dependency
         run: python -m pip install --disable-pip-version-check PyYAML
+      - name: Verify deterministic PostgreSQL migration ordering
+        run: python scripts/test-self-hosted-migration-order.py
       - name: Prepare validation-only environment
         working-directory: deploy/self-hosted
         run: cp .env.example .env
