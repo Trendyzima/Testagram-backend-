@@ -378,6 +378,31 @@ func TestSanitizeOriginalName(t *testing.T) {
 	}
 }
 
+
+func TestPublicMediaAttachmentRequiresPublicEligiblePost(t *testing.T) {
+	cases := []struct {
+		name string
+		visibility string
+		accountStatus string
+		protected bool
+		want bool
+	}{
+		{name: "active public account and public post", visibility: "public", accountStatus: "active", want: true},
+		{name: "followers post", visibility: "followers", accountStatus: "active", want: false},
+		{name: "private post", visibility: "private", accountStatus: "active", want: false},
+		{name: "protected account", visibility: "public", accountStatus: "active", protected: true, want: false},
+		{name: "suspended account", visibility: "public", accountStatus: "suspended", want: false},
+		{name: "disabled account", visibility: "public", accountStatus: "disabled", want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := publicMediaCanAttachToPost(tc.visibility, tc.accountStatus, tc.protected); got != tc.want {
+				t.Fatalf("publicMediaCanAttachToPost(%q, %q, %v) = %v, want %v", tc.visibility, tc.accountStatus, tc.protected, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestProductPostMediaTypeMatchesDatabaseConstraint(t *testing.T) {
 	cases := []struct {
 		contentType string
