@@ -129,8 +129,14 @@ func (s *service) socialListRead(w http.ResponseWriter, r *http.Request) {
 SELECT l.owner_id::text,l.name,l.description,l.visibility,l.is_pinned,l.created_at,l.updated_at,
        (SELECT count(*) FROM testagram_local.social_list_members m WHERE m.list_id=l.id)
 FROM testagram_local.social_lists l
+JOIN testagram_local.accounts owner ON owner.user_id=l.owner_id AND owner.account_status='active'
 WHERE l.id=$1::uuid AND l.deleted_at IS NULL
-  AND (l.owner_id=$2::uuid OR l.visibility IN ('public','unlisted'))`, id, uid).Scan(&owner, &name, &description, &visibility, &pinned, &created, &updated, &count)
+  AND (l.owner_id=$2::uuid OR l.visibility IN ('public','unlisted'))
+  AND NOT EXISTS (
+    SELECT 1 FROM testagram_local.blocks b
+    WHERE (b.blocker_id=l.owner_id AND b.blocked_id=$2::uuid)
+       OR (b.blocker_id=$2::uuid AND b.blocked_id=l.owner_id)
+  )`, id, uid).Scan(&owner, &name, &description, &visibility, &pinned, &created, &updated, &count)
 	if err != nil {
 		writeJSON(w, http.StatusNotFound, errorBody("LIST_NOT_FOUND", "List is unavailable", rid))
 		return
@@ -149,7 +155,15 @@ func (s *service) socialListMembers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var visibility, owner string
-	err := s.db.QueryRow(r.Context(), `SELECT owner_id::text,visibility FROM testagram_local.social_lists WHERE id=$1::uuid AND deleted_at IS NULL`, id).Scan(&owner, &visibility)
+	err := s.db.QueryRow(r.Context(), `SELECT l.owner_id::text,l.visibility
+FROM testagram_local.social_lists l
+JOIN testagram_local.accounts owner ON owner.user_id=l.owner_id AND owner.account_status='active'
+WHERE l.id=$1::uuid AND l.deleted_at IS NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM testagram_local.blocks b
+    WHERE (b.blocker_id=l.owner_id AND b.blocked_id=$2::uuid)
+       OR (b.blocker_id=$2::uuid AND b.blocked_id=l.owner_id)
+  )`, id).Scan(&owner, &visibility)
 	if err != nil || (owner != uid && visibility == "private") {
 		writeJSON(w, http.StatusNotFound, errorBody("LIST_NOT_FOUND", "List is unavailable", rid))
 		return
@@ -230,6 +244,43 @@ func (s *service) socialListMemberAdd(w http.ResponseWriter, r *http.Request) {
 	if err := tx.QueryRow(r.Context(), `SELECT owner_id::text FROM testagram_local.social_lists
 WHERE id=$1::uuid AND deleted_at IS NULL FOR UPDATE`, id).Scan(&owner); err != nil || owner != uid {
 		writeJSON(w, http.StatusNotFound, errorBody("LIST_NOT_FOUND", "List is unavailable", rid))
+		return
+	}
+
+	// Serialize with follow/block/privacy mutations. Those operations lock
+	// the same account rows in UUID order; this prevents a block from racing
+	// between the eligibility check and list membership insert.
+	accountRows, lockErr := tx.Query(r.Context(), `SELECT user_id,account_status
+		FROM testagram_local.accounts
+		WHERE user_id IN ($1::uuid,$2::uuid)
+		ORDER BY user_id FOR SHARE`, uid, in.UserID)
+	if lockErr != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("LIST_MEMBER_ADD_FAILED", "Account privacy could not be checked", rid))
+		return
+	}
+	lockedAccounts := 0
+	for accountRows.Next() {
+		var lockedID, accountStatus string
+		if err := accountRows.Scan(&lockedID, &accountStatus); err != nil {
+			accountRows.Close()
+			writeJSON(w, http.StatusServiceUnavailable, errorBody("LIST_MEMBER_ADD_FAILED", "Account privacy could not be checked", rid))
+			return
+		}
+		if accountStatus != "active" {
+			accountRows.Close()
+			writeJSON(w, http.StatusNotFound, errorBody("MEMBER_UNAVAILABLE", "This account cannot be added", rid))
+			return
+		}
+		lockedAccounts++
+	}
+	if err := accountRows.Err(); err != nil {
+		accountRows.Close()
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("LIST_MEMBER_ADD_FAILED", "Account privacy could not be checked", rid))
+		return
+	}
+	accountRows.Close()
+	if lockedAccounts != 2 {
+		writeJSON(w, http.StatusNotFound, errorBody("MEMBER_UNAVAILABLE", "This account cannot be added", rid))
 		return
 	}
 
