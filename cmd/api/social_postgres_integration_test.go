@@ -535,6 +535,11 @@ func TestSocialStoriesAndDraftsEnforceOwnerVisibilityAndBlocks(t *testing.T) {
 		"followers":     "users/" + ownerID + "/" + strings.Repeat("b", 32),
 		"close_friends": "users/" + ownerID + "/" + strings.Repeat("c", 32),
 	}
+	storyClientIDs := map[string]string{
+		"public": "story-client-public-" + suffix,
+		"followers": "story-client-followers-" + suffix,
+		"close_friends": "story-client-closefriends-" + suffix,
+	}
 	for _, fixture := range []struct {
 		visibility string
 		target     *string
@@ -544,9 +549,9 @@ func TestSocialStoriesAndDraftsEnforceOwnerVisibilityAndBlocks(t *testing.T) {
 		{"close_friends", &closeFriendsStoryID},
 	} {
 		if err := tx.QueryRow(ctx, `INSERT INTO testagram_local.stories
-			(author_id,media_key,media_type,visibility,expires_at)
-			VALUES($1::uuid,$2,'image',$3,now()+interval '24 hours') RETURNING id::text`,
-			ownerID, storyMediaKeys[fixture.visibility], fixture.visibility).Scan(fixture.target); err != nil {
+			(author_id,media_key,media_type,visibility,expires_at,client_story_id)
+			VALUES($1::uuid,$2,'image',$3,now()+interval '24 hours',$4) RETURNING id::text`,
+			ownerID, storyMediaKeys[fixture.visibility], fixture.visibility, storyClientIDs[fixture.visibility]).Scan(fixture.target); err != nil {
 			t.Fatalf("insert %s story: %v", fixture.visibility, err)
 		}
 	}
@@ -566,6 +571,24 @@ func TestSocialStoriesAndDraftsEnforceOwnerVisibilityAndBlocks(t *testing.T) {
 	assertStoryVisible("followers story hidden from stranger", strangerID, followerStoryID, false)
 	assertStoryVisible("close friends story hidden without membership", followerID, closeFriendsStoryID, false)
 	assertStoryVisible("owner can view own close friends story", ownerID, closeFriendsStoryID, true)
+
+	// Replaying the same author-scoped client story ID must not create a
+	// second story row.
+	if _, err := tx.Exec(ctx, `INSERT INTO testagram_local.stories
+		(author_id,media_key,media_type,visibility,expires_at,client_story_id)
+		VALUES($1::uuid,$2,'image','public',now()+interval '24 hours',$3)
+		ON CONFLICT(author_id,client_story_id) WHERE client_story_id IS NOT NULL DO NOTHING`,
+		ownerID, storyMediaKeys["public"], storyClientIDs["public"]); err != nil {
+		t.Fatalf("replay story idempotency key: %v", err)
+	}
+	var replayCount int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM testagram_local.stories
+		WHERE author_id=$1::uuid AND client_story_id=$2`, ownerID, storyClientIDs["public"]).Scan(&replayCount); err != nil {
+		t.Fatal(err)
+	}
+	if replayCount != 1 {
+		t.Fatalf("story idempotency created %d rows, want 1", replayCount)
+	}
 
 	assertStoryMediaVisible := func(name, mediaKey, viewerID string, want bool) {
 		t.Helper()
