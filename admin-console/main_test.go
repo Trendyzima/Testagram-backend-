@@ -202,3 +202,26 @@ func TestSignOutClearsStaffCookieAfterBackendRevocation(t *testing.T) {
 	cookies := rec.Result().Cookies()
 	if len(cookies) != 1 || cookies[0].MaxAge >= 0 || cookies[0].Value != "" { t.Fatalf("successful sign-out did not clear staff cookie: %#v", cookies) }
 }
+
+func TestPrepublicationModerationRoutesRequireNativeStaffSession(t *testing.T) {
+	a := testApp(t)
+	handler := a.routes()
+	cases := []struct {
+		method string
+		path   string
+	}{
+		{method: http.MethodGet, path: "/api/admin/moderation/prepublication"},
+		{method: http.MethodPost, path: "/api/admin/moderation/prepublication/550e8400-e29b-41d4-a716-446655440001/decision"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			request := httptest.NewRequest(tc.method, tc.path, strings.NewReader(`{"decision":"approve","reason":"Reviewed and complies with policy"}`))
+			request.Header.Set("Origin", a.publicOrigin)
+			handler.ServeHTTP(recorder, request)
+			if recorder.Code != http.StatusUnauthorized {
+				t.Fatalf("unauthenticated moderation request status=%d body=%s; want 401", recorder.Code, recorder.Body.String())
+			}
+		})
+	}
+}

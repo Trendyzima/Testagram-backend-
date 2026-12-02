@@ -88,6 +88,7 @@ function renderDashboard(user) {
   refreshOverview();
   loadApprovalQueue();
   loadIdentityReviewQueue();
+  loadPrepublicationQueue();
   loadAuditHistory();
   if (user.role === "owner") loadStaffDirectory();
   loadWebAuthnReadiness();
@@ -290,6 +291,8 @@ async function authenticateStaffAuthenticator() {
     const result=await api("/api/admin/webauthn/assertion/finish",{challenge:begin.challenge,response:credentialJSON(credential)});
     byId("stepup-state").textContent="Backend-issued MFA elevation expires at "+new Date(result.expires_at*1000).toLocaleTimeString()+".";
     notice("Phishing-resistant WebAuthn verification succeeded.","success");
+    await loadIdentityReviewQueue();
+    await loadPrepublicationQueue();
     if (currentUser && currentUser.role === "owner") await loadPendingInvitations();
   } catch(e){notice(e.message,"error");} finally{busy(form,false);}
 }
@@ -616,6 +619,87 @@ async function loadIdentityReviewQueue() {
   }
 }
 byId("identity-review-refresh").addEventListener("click", loadIdentityReviewQueue);
+
+async function loadPrepublicationQueue() {
+  const list = byId("prepublication-review-list");
+  if (!list) return;
+  list.replaceChildren();
+  try {
+    const response = await api("/api/admin/moderation/prepublication");
+    const data = response.data && typeof response.data === "object" ? response.data : response;
+    const items = Array.isArray(data.items) ? data.items : [];
+    if (!items.length) {
+      const empty = document.createElement("p");
+      empty.className = "field-help";
+      empty.textContent = "No submissions are currently waiting for pre-publication review.";
+      list.appendChild(empty);
+      return;
+    }
+    for (const item of items) {
+      const card = document.createElement("article");
+      card.className = "approval-item";
+      const heading = document.createElement("b");
+      heading.textContent = "Submission " + item.id;
+      const detail = document.createElement("p");
+      detail.textContent = "Author " + item.author_id + " · requested visibility: " + item.requested_visibility;
+      const content = document.createElement("p");
+      content.textContent = item.content;
+      content.style.whiteSpace = "pre-wrap";
+      content.style.overflowWrap = "anywhere";
+      const moderation = document.createElement("small");
+      const result = item.moderation && typeof item.moderation === "object" ? item.moderation : {};
+      moderation.textContent = "Automated moderation: " + String(result.action || "review") +
+        (result.reason ? " · " + String(result.reason) : "");
+      const created = document.createElement("small");
+      created.textContent = "Submitted " + new Date(item.created_at).toLocaleString();
+      const form = document.createElement("form");
+      form.className = "form compact";
+      const reason = document.createElement("input");
+      reason.required = true;
+      reason.minLength = 8;
+      reason.maxLength = 2000;
+      reason.placeholder = "Decision reason (8–2000 characters)";
+      form.appendChild(reason);
+      for (const decision of ["approve", "reject"]) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = decision === "approve" ? "button button-primary" : "button button-secondary";
+        button.textContent = decision === "approve" ? "Approve and publish" : "Reject submission";
+        button.addEventListener("click", async () => {
+          if (reason.value.trim().length < 8) {
+            notice("Enter a decision reason of at least 8 characters.", "error");
+            reason.focus();
+            return;
+          }
+          button.disabled = true;
+          try {
+            const result = await api("/api/admin/moderation/prepublication/" +
+              encodeURIComponent(item.id) + "/decision", {
+                decision,
+                reason: reason.value.trim()
+              });
+            const decisionData = result.data && typeof result.data === "object" ? result.data : result;
+            notice("Pre-publication review " + (decisionData.status || decision) + " was committed.", "success");
+            await loadPrepublicationQueue();
+            await loadAuditHistory();
+          } catch (error) {
+            notice(error.message, "error");
+            button.disabled = false;
+          }
+        });
+        form.appendChild(button);
+      }
+      card.append(heading, detail, content, moderation, created, form);
+      list.appendChild(card);
+    }
+  } catch (error) {
+    const failed = document.createElement("p");
+    failed.className = "field-help";
+    failed.textContent = error.message;
+    list.appendChild(failed);
+  }
+}
+byId("prepublication-refresh").addEventListener("click", loadPrepublicationQueue);
 
 async function loadAuditHistory() {
   const list = byId("audit-list");

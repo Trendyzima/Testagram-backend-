@@ -198,6 +198,8 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("GET /api/admin/sensitive-actions", a.handleSensitiveActionQueue)
 	mux.HandleFunc("GET /api/admin/audit", a.handleAdminAudit)
 	mux.HandleFunc("GET /api/admin/identity/review-queue", a.handleIdentityReviewQueue)
+	mux.HandleFunc("GET /api/admin/moderation/prepublication", a.handlePrepublicationModerationQueue)
+	mux.HandleFunc("POST /api/admin/moderation/prepublication/{review_id}/decision", a.handlePrepublicationModerationDecision)
 	mux.HandleFunc("GET /api/admin/identity/sessions/{session_id}/evidence/{evidence_id}", a.handleIdentityReviewEvidence)
 	mux.HandleFunc("POST /api/admin/identity/sessions/{session_id}/decision", a.handleIdentityReviewDecision)
 	mux.HandleFunc("POST /internal/admin/authorize", a.handleInternalAuthorize)
@@ -492,6 +494,19 @@ func (a *app) identityProxy(w http.ResponseWriter, r *http.Request, backendPath 
 
 func (a *app) handleIdentityReviewQueue(w http.ResponseWriter, r *http.Request) {
 	a.identityProxy(w, r, "/api/admin/identity/review-queue", false)
+}
+
+func (a *app) handlePrepublicationModerationQueue(w http.ResponseWriter, r *http.Request) {
+	a.identityProxy(w, r, "/api/admin/moderation/prepublication", false)
+}
+
+func (a *app) handlePrepublicationModerationDecision(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
+		return
+	}
+	backendPath := "/api/admin/moderation/prepublication/" + url.PathEscape(r.PathValue("review_id")) + "/decision"
+	a.identityProxy(w, r, backendPath, false)
 }
 
 func (a *app) handleIdentityReviewEvidence(w http.ResponseWriter, r *http.Request) {
