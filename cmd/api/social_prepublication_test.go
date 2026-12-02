@@ -48,3 +48,21 @@ func TestSocialPrepublicationAuthorCanPublish(t *testing.T) {
 		})
 	}
 }
+
+
+func TestSocialPrepublicationPlatformEventIsMinimalOperationalTelemetry(t *testing.T) {
+	event := socialPrepublicationPlatformEvent("approved", "followers")
+	if event.EventName != "social.moderation.review.decided" {
+		t.Fatalf("unexpected event name %q", event.EventName)
+	}
+	if event.Properties["status"] != "approved" ||
+		event.Properties["visibility"] != "followers" ||
+		event.Properties["source"] != "backend_prepublication_review" {
+		t.Fatalf("unexpected operational properties: %#v", event.Properties)
+	}
+	for _, forbidden := range []string{"content", "author_id", "reviewer_id", "reason", "post_id"} {
+		if _, exists := event.Properties[forbidden]; exists {
+			t.Errorf("operational event must not contain sensitive field %q", forbidden)
+		}
+	}
+}
