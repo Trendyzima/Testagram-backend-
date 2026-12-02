@@ -37,7 +37,9 @@ Native identity application, private evidence, review, approval and provisioning
 
 - Current profile operations use `/api/me/profile`.
 - Home and public feed routes use `/api/feed/home` and `/api/feed/public`; the production router also retains `/v1/feed/home` and `/v1/feed/public` compatibility paths.
-- Social post creation uses the native social API under `/api/social/posts`; moderation is enforced within native post creation. There is no standalone legacy moderation preflight route.
+- Social post creation uses the native social API under `/api/social/posts`. A submission that does not receive an explicit moderation pass is durably stored as a private pre-publication review and returns `202 Accepted`; it is not a post and cannot enter feeds, notifications, search, media delivery or federation until staff approval.
+- Authors can check only their own pre-publication status with `GET /api/social/moderation/reviews/{review_id}`. Native staff with `moderation.manage`, a live staff session and fresh WebAuthn MFA can read `GET /api/admin/moderation/prepublication` and decide with `POST /api/admin/moderation/prepublication/{review_id}/decision` (`approve` or `reject`, with a reason).
+- Approval atomically creates the canonical post, idempotency record, opted-in federation outbox event and consented notification work, then records the staff decision and append-only audit event. A missing moderation engine therefore queues for human review instead of allowing publication or dropping the submission.
 - Native media upload, completion, private delivery, restore, replication and lifecycle handlers are implemented in `cmd/api/media.go` and `cmd/api/fresh_media_bridge.go`. Exact route contracts must be taken from the current router and the shared API contract control plane, not from superseded route lists.
 
 Do not restore removed legacy `/v1/me`, `/v1/me/legal`, `/v1/moderation/check`, `/v1/posts` or old media paths as aliases without a reviewed client migration and contract tests.

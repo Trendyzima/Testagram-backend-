@@ -217,24 +217,49 @@ func (s *service) socialPostCreate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"id": postID, "idempotent_replay": true}, "error": nil, "request_id": requestID})
 		return
 	}
-	if s.moderation == nil {
-		writeJSON(w, http.StatusServiceUnavailable, errorBody("POST_MODERATION_UNAVAILABLE", "Post publishing is temporarily unavailable because content moderation is not configured", requestID))
+	if reviewID, reviewStatus, reviewFound, reviewErr := existingSocialPrepublicationReview(r.Context(), s.db, userID, keyHash, requestHash); reviewErr != nil {
+		if strings.Contains(reviewErr.Error(), "idempotency key already used") {
+			writeJSON(w, http.StatusConflict, errorBody("IDEMPOTENCY_CONFLICT", "This Idempotency-Key was already used for different content", requestID))
+		} else {
+			writeJSON(w, http.StatusServiceUnavailable, errorBody("POST_REVIEW_LOOKUP_FAILED", "Submission review status is temporarily unavailable", requestID))
+		}
+		return
+	} else if reviewFound {
+		if reviewStatus == "rejected" || reviewStatus == "cancelled" {
+			writeJSON(w, http.StatusConflict, errorBody("POST_REVIEW_REJECTED", "This submission was rejected and cannot be replayed", requestID))
+			return
+		}
+		if reviewStatus == "pending" {
+			writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "data": map[string]any{"review_id": reviewID, "status": "pending", "created": false, "publication": "withheld_pending_review"}, "error": nil, "request_id": requestID})
+			return
+		}
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("POST_REVIEW_INCONSISTENT", "Approved submission is awaiting its committed post record", requestID))
 		return
 	}
-	moderationCtx, cancelModeration := context.WithTimeout(r.Context(), 12*time.Second)
-	moderation, moderationErr := s.moderation.Analyze(moderationCtx, input.Content)
-	cancelModeration()
-	if moderationErr != nil {
-		writeJSON(w, http.StatusServiceUnavailable, errorBody("POST_MODERATION_UNAVAILABLE", "Content moderation is temporarily unavailable; no post was published", requestID))
-		return
+	moderation := socialModerationResult{Action: "review", Reason: "Native Testagram staff review is required before publication"}
+	if s.moderation != nil {
+		moderationCtx, cancelModeration := context.WithTimeout(r.Context(), 12*time.Second)
+		moderationResult, moderationErr := s.moderation.Analyze(moderationCtx, input.Content)
+		cancelModeration()
+		if moderationErr != nil {
+			writeJSON(w, http.StatusServiceUnavailable, errorBody("POST_MODERATION_UNAVAILABLE", "Content moderation is temporarily unavailable; no post was published", requestID))
+			return
+		}
+		moderation = moderationResult
 	}
 	if moderation.Action != "pass" {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
-			"ok":         false,
-			"data":       moderation,
-			"error":      map[string]string{"code": "CONTENT_REQUIRES_REVIEW", "message": moderation.Reason},
-			"request_id": requestID,
-		})
+		reviewID, created, queueErr := s.enqueueSocialPrepublicationReview(r.Context(), userID, keyHash, requestHash, input, moderation, requestID)
+		if queueErr != nil {
+			if strings.Contains(queueErr.Error(), "idempotency key already used") {
+				writeJSON(w, http.StatusConflict, errorBody("IDEMPOTENCY_CONFLICT", "This Idempotency-Key was already used for different content", requestID))
+			} else if strings.Contains(queueErr.Error(), "was rejected") {
+				writeJSON(w, http.StatusConflict, errorBody("POST_REVIEW_REJECTED", "This submission was rejected and cannot be replayed", requestID))
+			} else {
+				writeJSON(w, http.StatusServiceUnavailable, errorBody("POST_REVIEW_QUEUE_UNAVAILABLE", "The private pre-publication review could not be saved", requestID))
+			}
+			return
+		}
+		writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "data": map[string]any{"review_id": reviewID, "status": "pending", "created": created, "publication": "withheld_pending_review"}, "error": nil, "request_id": requestID})
 		return
 	}
 
@@ -265,6 +290,29 @@ func (s *service) socialPostCreate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"id": postID, "idempotent_replay": true}, "error": nil, "request_id": requestID})
+		return
+	}
+	if reviewID, reviewStatus, reviewFound, reviewErr := existingSocialPrepublicationReview(r.Context(), tx, userID, keyHash, requestHash); reviewErr != nil {
+		if strings.Contains(reviewErr.Error(), "idempotency key already used") {
+			writeJSON(w, http.StatusConflict, errorBody("IDEMPOTENCY_CONFLICT", "This Idempotency-Key was already used for different content", requestID))
+		} else {
+			writeJSON(w, http.StatusServiceUnavailable, errorBody("POST_REVIEW_LOOKUP_FAILED", "Submission review status is temporarily unavailable", requestID))
+		}
+		return
+	} else if reviewFound {
+		if reviewStatus == "pending" {
+			if err := tx.Commit(r.Context()); err != nil {
+				writeJSON(w, http.StatusServiceUnavailable, errorBody("POST_CREATE_FAILED", "Pending review could not be confirmed", requestID))
+				return
+			}
+			writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "data": map[string]any{"review_id": reviewID, "status": "pending", "created": false, "publication": "withheld_pending_review"}, "error": nil, "request_id": requestID})
+			return
+		}
+		if reviewStatus == "rejected" || reviewStatus == "cancelled" {
+			writeJSON(w, http.StatusConflict, errorBody("POST_REVIEW_REJECTED", "This submission was rejected and cannot be replayed", requestID))
+			return
+		}
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("POST_REVIEW_INCONSISTENT", "Approved submission is awaiting its committed post record", requestID))
 		return
 	}
 	var createdAt time.Time

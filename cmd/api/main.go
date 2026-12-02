@@ -545,6 +545,8 @@ func (s *service) routes() http.Handler {
 	mux.HandleFunc("OPTIONS /api/admin/moderation/{path...}", s.mediaPreflight)
 	mux.HandleFunc("GET /api/admin/moderation/reports", s.socialModerationQueue)
 	mux.HandleFunc("POST /api/admin/moderation/reports/{report_id}/triage", s.socialModerationTriage)
+	mux.HandleFunc("GET /api/admin/moderation/prepublication", s.socialPrepublicationQueue)
+	mux.HandleFunc("POST /api/admin/moderation/prepublication/{review_id}/decision", s.socialPrepublicationDecision)
 	// Independent authentication routes use Testagram-owned PostgreSQL; external caches are not part of this request path.
 	for _, action := range []string{"signup", "resend-verification", "verify-email", "login", "refresh", "logout", "logout-all", "forgot-password", "reset-password"} {
 		action := action
@@ -616,6 +618,7 @@ func (s *service) routes() http.Handler {
 	mux.HandleFunc("POST /api/social/reports", s.socialReportCreate)
 	mux.HandleFunc("GET /api/social/reports/{report_id}", s.socialReportStatus)
 	mux.HandleFunc("POST /api/social/moderation/appeals", s.socialAppealCreate)
+	mux.HandleFunc("GET /api/social/moderation/reviews/{review_id}", s.socialPrepublicationReviewStatus)
 	mux.HandleFunc("GET /api/social/moderation/appeals/{appeal_id}", s.socialAppealStatus)
 	mux.HandleFunc("GET /api/social/posts/{post_id}", s.socialPostRead)
 	mux.HandleFunc("GET /api/social/bookmarks", s.socialBookmarksFeed)
