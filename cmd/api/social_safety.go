@@ -657,6 +657,32 @@ func (s *service) socialModerationTriage(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"id": reportID, "status": "triaged", "severity": input.Severity, "assigned_reviewer_id": reviewer.ID}, "error": nil, "request_id": requestID(r)})
 }
 
+func socialModerationReviewerOwnsTarget(ctx context.Context, tx pgx.Tx, reviewerID, targetType, targetID string) (bool, error) {
+	var owns bool
+	var err error
+	switch targetType {
+	case "account":
+		return reviewerID == targetID, nil
+	case "post":
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM testagram_local.posts WHERE id=$1::uuid AND author_id=$2::uuid)`, targetID, reviewerID).Scan(&owns)
+	case "reply":
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM testagram_local.replies WHERE id=$1::uuid AND user_id=$2::uuid)`, targetID, reviewerID).Scan(&owns)
+	case "thread":
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM testagram_local.threads WHERE id=$1::uuid AND owner_id=$2::uuid)`, targetID, reviewerID).Scan(&owns)
+	case "message":
+		err = tx.QueryRow(ctx, `SELECT EXISTS(
+			SELECT 1 FROM testagram_local.messages m
+			JOIN testagram_local.conversation_members cm ON cm.conversation_id=m.conversation_id
+			WHERE m.id=$1::uuid AND (m.sender_id=$2::uuid OR (cm.user_id=$2::uuid AND cm.left_at IS NULL))
+		)`, targetID, reviewerID).Scan(&owns)
+	case "story":
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM testagram_local.stories WHERE id=$1::uuid AND author_id=$2::uuid)`, targetID, reviewerID).Scan(&owns)
+	default:
+		return false, errors.New("unsupported moderation target type")
+	}
+	return owns, err
+}
+
 type socialModerationActionInput struct {
 	Action    string     `json:"action"`
 	Reason    string     `json:"reason"`
@@ -715,10 +741,11 @@ func (s *service) socialModerationApply(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	defer tx.Rollback(context.Background())
-	var targetType, targetID, reportStatus string
-	err = tx.QueryRow(ctx, `SELECT target_type,target_id::text,status
+	var targetType, targetID, reportStatus, reporterID, assignedReviewerID string
+	err = tx.QueryRow(ctx, `SELECT target_type,target_id::text,status,reporter_id::text,
+		COALESCE(assigned_reviewer_user_id::text,'')
 		FROM testagram_local.social_reports WHERE id=$1::uuid FOR UPDATE`, reportID).
-		Scan(&targetType, &targetID, &reportStatus)
+		Scan(&targetType, &targetID, &reportStatus, &reporterID, &assignedReviewerID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeJSON(w, http.StatusNotFound, errorBody("REPORT_NOT_FOUND", "Report was not found", requestID(r)))
 		return
@@ -729,6 +756,23 @@ func (s *service) socialModerationApply(w http.ResponseWriter, r *http.Request) 
 	}
 	if reportStatus != "triaged" {
 		writeJSON(w, http.StatusConflict, errorBody("REPORT_NOT_TRIAGED", "Only a triaged report can receive a moderation action", requestID(r)))
+		return
+	}
+	if reporterID == reviewer.ID {
+		writeJSON(w, http.StatusForbidden, errorBody("MODERATION_CONFLICT_OF_INTEREST", "A reviewer cannot enforce an action on their own report", requestID(r)))
+		return
+	}
+	if assignedReviewerID == "" || assignedReviewerID != reviewer.ID {
+		writeJSON(w, http.StatusConflict, errorBody("REPORT_NOT_ASSIGNED_TO_REVIEWER", "The report must be assigned to the acting reviewer before enforcement", requestID(r)))
+		return
+	}
+	ownsTarget, ownershipErr := socialModerationReviewerOwnsTarget(ctx, tx, reviewer.ID, targetType, targetID)
+	if ownershipErr != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("MODERATION_CONFLICT_CHECK_FAILED", "Reviewer conflict-of-interest could not be checked", requestID(r)))
+		return
+	}
+	if ownsTarget {
+		writeJSON(w, http.StatusForbidden, errorBody("MODERATION_CONFLICT_OF_INTEREST", "A reviewer cannot enforce an action against their own account or content", requestID(r)))
 		return
 	}
 	if input.Action == "suspend_account" && targetType != "account" {
@@ -911,6 +955,19 @@ func (s *service) socialModerationAppealDecide(w http.ResponseWriter, r *http.Re
 	if err!=nil { writeJSON(w,http.StatusServiceUnavailable,errorBody("APPEAL_DECISION_FAILED","Appeal could not be loaded",requestID(r)));return }
 	if appealStatus!="pending" { writeJSON(w,http.StatusConflict,errorBody("APPEAL_ALREADY_DECIDED","Only pending appeals can be decided",requestID(r)));return }
 	if reviewer.ID==originalReviewer { writeJSON(w,http.StatusConflict,errorBody("INDEPENDENT_REVIEW_REQUIRED","The original enforcement reviewer cannot decide the appeal",requestID(r)));return }
+	if reviewer.ID == appellantID {
+		writeJSON(w, http.StatusForbidden, errorBody("MODERATION_CONFLICT_OF_INTEREST", "A reviewer cannot decide their own appeal", requestID(r)))
+		return
+	}
+	ownsTarget, ownershipErr := socialModerationReviewerOwnsTarget(ctx, tx, reviewer.ID, targetType, targetID)
+	if ownershipErr != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("APPEAL_CONFLICT_CHECK_FAILED", "Reviewer conflict-of-interest could not be checked", requestID(r)))
+		return
+	}
+	if ownsTarget {
+		writeJSON(w, http.StatusForbidden, errorBody("MODERATION_CONFLICT_OF_INTEREST", "A reviewer cannot decide an appeal involving their own account or content", requestID(r)))
+		return
+	}
 	var restorationID any
 	if input.Decision=="reversed" {
 		var active bool
