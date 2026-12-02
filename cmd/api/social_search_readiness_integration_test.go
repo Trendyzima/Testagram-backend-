@@ -90,6 +90,19 @@ func TestSocialSearchSchemaReadinessPostgresIntegration(t *testing.T) {
 	if !visible[publicPost] || visible[protectedPost] {
 		t.Fatalf("anonymous search visibility mismatch: public=%t protected=%t", visible[publicPost], visible[protectedPost])
 	}
+	mediaRows, err := tx.Query(ctx, advancedSearchPostsSQL("p.created_at DESC,p.id DESC"), nil, "search fixture", 20, true, nil, nil, nil, nil, false)
+	if err != nil {
+		t.Fatalf("media-only search must safely handle non-array media JSON: %v", err)
+	}
+	if mediaRows.Next() {
+		mediaRows.Close()
+		t.Fatal("non-array media metadata must not match media-only search")
+	}
+	if err := mediaRows.Err(); err != nil {
+		mediaRows.Close()
+		t.Fatalf("iterate media-only search fixture: %v", err)
+	}
+	mediaRows.Close()
 
 	// Execute the exact production video-only predicate against the PostgreSQL
 	// fixture. The media owner is TEXT while the post author is UUID.
