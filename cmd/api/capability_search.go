@@ -145,4 +145,3 @@ func (s *service) nativeUnifiedSearch(w http.ResponseWriter, r *http.Request, re
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"users": users, "posts": posts, "hashtags": []any{}, "threads": []any{}, "communities": []any{}, "replies": []any{}, "fediverse": []any{}, "instances": []any{}, "next_cursor": nil, "partial": kind != "all" && kind != "people" && kind != "posts" && kind != "latest" && kind != "top" && kind != "media"}, "error": nil, "request_id": requestID})
 	return true
 }
-
