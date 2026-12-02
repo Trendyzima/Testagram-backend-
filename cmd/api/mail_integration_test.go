@@ -550,6 +550,10 @@ func TestNativeSignupCreatesUnverifiedIdentityAndQueuesVerificationEmail(t *test
 	if resentOTP == otpAccount.otp {
 		t.Fatal("resend reused the previously consumed OTP")
 	}
+	oldLink := verify(map[string]string{"token": otpAccount.token})
+	if oldLink.Code != http.StatusBadRequest || !strings.Contains(oldLink.Body.String(), "INVALID_TOKEN") {
+		t.Fatalf("old verification link remained valid after resend: status=%d body=%s", oldLink.Code, oldLink.Body.String())
+	}
 	oldOTP := verify(map[string]string{"email": otpAccount.email, "token": otpAccount.otp})
 	if oldOTP.Code != http.StatusBadRequest || !strings.Contains(oldOTP.Body.String(), "INVALID_OTP") {
 		t.Fatalf("old OTP remained valid after resend: status=%d body=%s", oldOTP.Code, oldOTP.Body.String())
