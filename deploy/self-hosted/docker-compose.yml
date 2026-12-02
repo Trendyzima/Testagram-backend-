@@ -101,6 +101,7 @@ services:
       - ../../migrations/20261108_wallet_mpesa_topups.sql:/docker-entrypoint-initdb.d/075_wallet_mpesa_topups.sql:ro
       - ../../migrations/20261201_social_safety_lifecycle.sql:/docker-entrypoint-initdb.d/076_social_safety_lifecycle.sql:ro
       - ../../migrations/20261202_client_backend_rls_policies.sql:/docker-entrypoint-initdb.d/077_client_backend_rls_policies.sql:ro
+      - ../../migrations/20261202_social_moderation_visibility_guard.sql:/docker-entrypoint-initdb.d/078_social_moderation_visibility_guard.sql:ro
       - ../../migrations/20261202_social_product_backend_rls.sql:/docker-entrypoint-initdb.d/078_social_product_backend_rls.sql:ro
       - ../../migrations/20261202_story_idempotency.sql:/docker-entrypoint-initdb.d/079_story_idempotency.sql:ro
       - ../../migrations/20261202_communication_wallet_notification_rls.sql:/docker-entrypoint-initdb.d/079_communication_wallet_notification_rls.sql:ro
