@@ -136,6 +136,7 @@ func TestOrderHomeFeedByRankingFallsBackForPartialOrInvalidResponses(t *testing.
 		"empty":      nil,
 		"partial":    {{ID: "post-1", Score: 0.8}},
 		"unknown ID": {{ID: "post-1", Score: 0.8}, {ID: "foreign-post", Score: 0.7}},
+		"duplicate ranked ID": {{ID: "post-1", Score: 0.8}, {ID: "post-1", Score: 0.7}},
 	}
 	for name, ranked := range cases {
 		t.Run(name, func(t *testing.T) {
