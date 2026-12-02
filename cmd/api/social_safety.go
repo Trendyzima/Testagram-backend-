@@ -314,8 +314,9 @@ func (s *service) socialAppealCreate(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback(context.Background())
 	var targetType, targetID, action string
 	var actionID string
+	var reportID *string
 	err = tx.QueryRow(ctx, `
-		SELECT a.target_type,a.target_id::text,a.action,a.id::text
+		SELECT a.target_type,a.target_id::text,a.action,a.id::text,a.report_id::text
 		FROM testagram_local.social_moderation_actions a
 		WHERE a.id=$1::uuid
 		  AND a.action IN ('limit_reach','remove_content','suspend_account')
@@ -326,7 +327,7 @@ func (s *service) socialAppealCreate(w http.ResponseWriter, r *http.Request) {
 		      AND restored.action='restore_content' AND restored.created_at>a.created_at
 		  )
 		FOR SHARE OF a
-	`, input.ActionID).Scan(&targetType, &targetID, &action, &actionID)
+	`, input.ActionID).Scan(&targetType, &targetID, &action, &actionID, &reportID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeJSON(w, http.StatusNotFound, errorBody("APPEAL_ACTION_NOT_FOUND", "The enforcement action is unavailable for appeal", rid))
 		return
@@ -382,6 +383,15 @@ func (s *service) socialAppealCreate(w http.ResponseWriter, r *http.Request) {
 	`, actionID, appealID, userID, action, rid); err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, errorBody("APPEAL_AUDIT_FAILED", "Appeal audit could not be recorded", rid))
 		return
+	}
+	if reportID != nil {
+		tag, updateErr := tx.Exec(ctx, `UPDATE testagram_local.social_reports
+			SET status='appealed',updated_at=now()
+			WHERE id=$1::uuid AND status='actioned'`, *reportID)
+		if updateErr != nil || tag.RowsAffected() != 1 {
+			writeJSON(w, http.StatusConflict, errorBody("APPEAL_REPORT_STATE_CONFLICT", "The related report is no longer eligible for appeal tracking", rid))
+			return
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, errorBody("APPEAL_CREATE_FAILED", "Appeal could not be committed", rid))
