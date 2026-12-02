@@ -31,3 +31,20 @@ func TestNormalizeSocialDraftPayload(t *testing.T) {
 		})
 	}
 }
+
+func TestValidStoryMediaKeyIsOwnerBoundAndCanonical(t *testing.T) {
+	valid := "users/11111111-1111-4111-8111-111111111111/0123456789abcdef0123456789abcdef"
+	if !validStoryMediaKey("11111111-1111-4111-8111-111111111111", valid) {
+		t.Fatal("canonical owner-bound story media key should be accepted")
+	}
+	for _, key := range []string{
+		"users/22222222-2222-4222-8222-222222222222/0123456789abcdef0123456789abcdef",
+		"users/11111111-1111-4111-8111-111111111111/0123456789ABCDEF0123456789ABCDEF",
+		"users/11111111-1111-4111-8111-111111111111/short",
+		"users/11111111-1111-4111-8111-111111111111/0123456789abcdef0123456789abcdef/extra",
+	} {
+		if validStoryMediaKey("11111111-1111-4111-8111-111111111111", key) {
+			t.Fatalf("non-canonical or foreign media key was accepted: %s", key)
+		}
+	}
+}
