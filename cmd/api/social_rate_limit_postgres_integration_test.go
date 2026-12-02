@@ -58,7 +58,7 @@ func TestSocialIPRateLimitPostgresIntegration(t *testing.T) {
 
 	// Use a deterministic, private documentation address with a changing final
 	// octet so independent CI executions never share a committed rate bucket.
-	ip := fmt.Sprintf("203.0.113.%d", time.Now().UTC().UnixNano()%250+1)
+	ip := fmt.Sprintf("2001:db8::%x", time.Now().UTC().UnixNano())
 	sharedIPHash, err := socialIPRateLimitBucketHash(ip)
 	if err != nil {
 		t.Fatalf("derive keyed social IP bucket: %v", err)
@@ -77,7 +77,7 @@ func TestSocialIPRateLimitPostgresIntegration(t *testing.T) {
 		}
 	}
 
-	otherIP := "198.51.100.29"
+	otherIP := "2001:db8::feed"
 	otherIPHash, err := socialIPRateLimitBucketHash(otherIP)
 	if err != nil {
 		t.Fatalf("derive independent network bucket: %v", err)
