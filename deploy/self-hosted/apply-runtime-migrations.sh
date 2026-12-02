@@ -29,22 +29,20 @@ docker run --rm -v "$backup_dir:/backup:ro" postgres:17-alpine \
 
 echo "Verified pre-migration backup: $backup"
 echo "SHA-256: $(cut -d ' ' -f1 "$checksum")"
-read -r -p "Type APPLY-RUNTIME-MIGRATIONS to apply social data policies, messaging, notifications, polls, TV, media and wallet migrations: " confirm
+read -r -p "Type APPLY-RUNTIME-MIGRATIONS to apply prerequisite schemas, social data policies, messaging, notifications, polls, TV, media, wallet invariants and the least-privilege runtime database role: " confirm
 if [[ "$confirm" != "APPLY-RUNTIME-MIGRATIONS" ]]; then
   echo "Cancelled. Backup retained; no migrations were applied."
   exit 0
 fi
 
 migrations=(
+  # Owning schemas first. The RLS/ledger migrations below must never precede these.
+  20261106_social_core.sql
+  20261109_threads_browsing_history.sql
+  20261109_thread_interactions.sql
   20261108_testagram_polls.sql
-  20261202_client_backend_rls_policies.sql
+  20261120_social_platform_product_foundation.sql
   20261201_social_safety_lifecycle.sql
-  20261202_social_product_backend_rls.sql
-  20261202_story_idempotency.sql
-  20261202_communication_wallet_notification_rls.sql
-  20261202_communication_outbox_lease_fencing.sql
-  20261202_wallet_ledger_invariants.sql
-  20261202_runtime_backend_role.sql
   20261108_communication_core.sql
   20261122_communication_media_encryption_truth.sql
   20261125_unverified_communication_e2ee_fail_closed.sql
@@ -54,6 +52,17 @@ migrations=(
   20261130_media_replica_readiness_recovery.sql
   20261108_wallet_audio_spaces.sql
   20261108_wallet_mpesa_topups.sql
+
+  # Enforcement and invariant migrations run only after every owned table exists.
+  20261202_client_backend_rls_policies.sql
+  20261202_social_product_backend_rls.sql
+  20261202_story_idempotency.sql
+  20261202_communication_wallet_notification_rls.sql
+  20261202_communication_outbox_lease_fencing.sql
+  20261202_wallet_ledger_invariants.sql
+
+  # Must be last: grants and RLS policies are applied across the complete schema.
+  20261202_runtime_backend_role.sql
 )
 
 for migration in "${migrations[@]}"; do
