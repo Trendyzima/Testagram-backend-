@@ -378,12 +378,28 @@ FROM testagram_local.posts p
 JOIN testagram_local.accounts a ON a.user_id=p.author_id
 WHERE p.deleted_at IS NULL
   AND a.account_status='active'
-  AND (p.author_id=$1::uuid
-       OR (p.visibility='public' AND NOT a.protected_account)
-       OR (p.visibility='followers' AND EXISTS (
+  AND NOT testagram_local.social_moderation_action_active('account',a.user_id,'suspend_account')
+  AND NOT testagram_local.social_moderation_action_active('post',p.id,'remove_content')
+  AND (
+    p.author_id=$1::uuid
+    OR (
+      (
+        (p.visibility='public' AND NOT a.protected_account)
+        OR (p.visibility='followers' AND EXISTS (
           SELECT 1 FROM testagram_local.follows f
           WHERE f.follower_id=$1::uuid AND f.following_id=p.author_id AND f.status='accepted'
-       )))
+        ))
+      )
+      AND (
+        (NOT testagram_local.social_moderation_action_active('account',a.user_id,'limit_reach')
+         AND NOT testagram_local.social_moderation_action_active('post',p.id,'limit_reach'))
+        OR EXISTS (
+          SELECT 1 FROM testagram_local.follows f
+          WHERE f.follower_id=$1::uuid AND f.following_id=p.author_id AND f.status='accepted'
+        )
+      )
+    )
+  )
   AND NOT EXISTS (
       SELECT 1 FROM testagram_local.blocks b
       WHERE (b.blocker_id=$1::uuid AND b.blocked_id=p.author_id)
@@ -588,12 +604,28 @@ JOIN testagram_local.accounts a ON a.user_id=p.author_id
 WHERE p.id::text = ANY($2::text[])
   AND p.deleted_at IS NULL
   AND a.account_status='active'
-  AND (p.author_id=$1::uuid
-       OR (p.visibility='public' AND NOT a.protected_account)
-       OR (p.visibility='followers' AND EXISTS (
+  AND NOT testagram_local.social_moderation_action_active('account',a.user_id,'suspend_account')
+  AND NOT testagram_local.social_moderation_action_active('post',p.id,'remove_content')
+  AND (
+    p.author_id=$1::uuid
+    OR (
+      (
+        (p.visibility='public' AND NOT a.protected_account)
+        OR (p.visibility='followers' AND EXISTS (
           SELECT 1 FROM testagram_local.follows f
           WHERE f.follower_id=$1::uuid AND f.following_id=p.author_id AND f.status='accepted'
-       )))
+        ))
+      )
+      AND (
+        (NOT testagram_local.social_moderation_action_active('account',a.user_id,'limit_reach')
+         AND NOT testagram_local.social_moderation_action_active('post',p.id,'limit_reach'))
+        OR EXISTS (
+          SELECT 1 FROM testagram_local.follows f
+          WHERE f.follower_id=$1::uuid AND f.following_id=p.author_id AND f.status='accepted'
+        )
+      )
+    )
+  )
   AND NOT EXISTS (
       SELECT 1 FROM testagram_local.blocks b
       WHERE (b.blocker_id=$1::uuid AND b.blocked_id=p.author_id)
