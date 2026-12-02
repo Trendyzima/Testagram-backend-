@@ -44,6 +44,7 @@ migrations=(
   20261202_communication_wallet_notification_rls.sql
   20261202_communication_outbox_lease_fencing.sql
   20261202_wallet_ledger_invariants.sql
+  20261202_runtime_backend_role.sql
   20261108_communication_core.sql
   20261122_communication_media_encryption_truth.sql
   20261125_unverified_communication_e2ee_fail_closed.sql
@@ -84,6 +85,16 @@ SELECT
   AND (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='testagram_local' AND c.relname IN ('social_lists','social_list_members','social_list_posts','post_drafts','scheduled_posts','stories','story_views','story_reactions','social_reports','social_moderation_actions','social_moderation_appeals','social_safety_events') AND c.relrowsecurity) = 12
   AND EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname='testagram_local' AND indexname='social_stories_author_client_id_uidx')
   AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='testagram_local' AND table_name='stories' AND column_name='client_story_id')
+  AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname='testagram_app' AND rolcanlogin AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolinherit)
+  AND NOT EXISTS (SELECT 1 FROM pg_auth_members m JOIN pg_roles r ON r.oid=m.member WHERE r.rolname='testagram_app')
+  AND NOT EXISTS (SELECT 1 FROM pg_class c JOIN pg_roles r ON r.oid=c.relowner WHERE r.rolname='testagram_app' AND c.relkind IN ('r','p','v','m','S','f'))
+  AND NOT EXISTS (
+    SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+    WHERE c.relkind IN ('r','p') AND c.relrowsecurity
+      AND n.nspname NOT IN ('pg_catalog','information_schema')
+      AND n.nspname NOT LIKE 'pg_toast%' AND n.nspname NOT LIKE 'pg_temp_%'
+      AND NOT EXISTS (SELECT 1 FROM pg_policies p WHERE p.schemaname=n.nspname AND p.tablename=c.relname AND p.roles @> ARRAY['testagram_app']::name[])
+  )
   AND to_regclass('testagram_local.messages') IS NOT NULL
   AND to_regclass('testagram_local.call_sessions') IS NOT NULL
   AND to_regclass('testagram_local.communication_outbox') IS NOT NULL
