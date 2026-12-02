@@ -2,19 +2,23 @@ package main
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 const socialInteractionSummarySQL = "SELECT p.likes_count,p.replies_count,p.reposts_count," +
@@ -104,21 +108,59 @@ func (s *service) socialAuth(w http.ResponseWriter, r *http.Request) (string, st
 	return strings.ToLower(userID), requestID, true
 }
 
-func (s *service) socialRateLimit(ctx context.Context, userID, action string, maxAttempts int) (bool, error) {
-	digest := sha256.Sum256([]byte(action + ":" + userID))
+type socialRateLimitQueryer interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+}
+
+func socialRateLimitBucket(ctx context.Context, queryer socialRateLimitQueryer, action, bucketHash string, maxAttempts int) (bool, error) {
 	var attempts int
-	err := s.db.QueryRow(ctx, `INSERT INTO testagram_auth.rate_limits(action,bucket_hash,window_start,attempts)
+	err := queryer.QueryRow(ctx, `INSERT INTO testagram_auth.rate_limits(action,bucket_hash,window_start,attempts)
 		VALUES($1,$2,date_trunc('minute',now()),1)
 		ON CONFLICT(action,bucket_hash,window_start) DO UPDATE
 		SET attempts=testagram_auth.rate_limits.attempts+1
-		RETURNING attempts`, action, hex.EncodeToString(digest[:])).Scan(&attempts)
+		RETURNING attempts`, action, bucketHash).Scan(&attempts)
 	if err != nil {
 		return false, err
 	}
 	if attempts == 1 {
-		_, _ = s.db.Exec(ctx, "DELETE FROM testagram_auth.rate_limits WHERE action=$1 AND window_start < now() - interval '1 day'", action)
+		_, _ = queryer.Exec(ctx, "DELETE FROM testagram_auth.rate_limits WHERE action=$1 AND window_start < now() - interval '1 day'", action)
 	}
 	return attempts <= maxAttempts, nil
+}
+
+func socialIPRateLimitBucketHash(value string) (string, error) {
+	ip := net.ParseIP(strings.TrimSpace(value))
+	secret := strings.TrimSpace(os.Getenv("TESTAGRAM_AUTH_JWT_SECRET"))
+	if ip == nil || len(secret) < 32 {
+		return "", errors.New("trusted client IP or native authentication key is unavailable")
+	}
+	mac := hmac.New(sha256.New, []byte(secret))
+	_, _ = mac.Write([]byte("testagram-social-ip-rate-limit-v1\x00"))
+	_, _ = mac.Write([]byte(ip.String()))
+	return hex.EncodeToString(mac.Sum(nil)), nil
+}
+
+var socialIPRateLimitPolicy = map[string]int{
+	"social-post-create": 60,
+	"social-report":      20,
+	"social-appeal":      10,
+	"social-follow":      120,
+	"social-reply":       90,
+	"social-repost":      120,
+}
+
+func (s *service) socialRateLimit(ctx context.Context, userID, action string, maxAttempts int) (bool, error) {
+	digest := sha256.Sum256([]byte(action + ":" + userID))
+	return socialRateLimitBucket(ctx, s.db, action, hex.EncodeToString(digest[:]), maxAttempts)
+}
+
+func (s *service) socialIPRateLimit(ctx context.Context, r *http.Request, action string, maxAttempts int) (bool, error) {
+	bucketHash, err := socialIPRateLimitBucketHash(authClientIP(r))
+	if err != nil {
+		return false, err
+	}
+	return socialRateLimitBucket(ctx, s.db, action+"-ip", bucketHash, maxAttempts)
 }
 
 func (s *service) socialWriteAllowed(w http.ResponseWriter, r *http.Request, userID, requestID, action string, maxAttempts int) bool {
@@ -130,6 +172,18 @@ func (s *service) socialWriteAllowed(w http.ResponseWriter, r *http.Request, use
 	if !allowed {
 		writeJSON(w, http.StatusTooManyRequests, errorBody("SOCIAL_RATE_LIMITED", "Too many actions; wait a minute and try again", requestID))
 		return false
+	}
+	if ipLimit, protected := socialIPRateLimitPolicy[action]; protected {
+		ipAllowed, ipErr := s.socialIPRateLimit(r.Context(), r, action, ipLimit)
+		if ipErr != nil {
+			writeJSON(w, http.StatusServiceUnavailable, errorBody("SOCIAL_RATE_LIMIT_UNAVAILABLE", "Social abuse protection is temporarily unavailable", requestID))
+			return false
+		}
+		if !ipAllowed {
+			w.Header().Set("Retry-After", "60")
+			writeJSON(w, http.StatusTooManyRequests, errorBody("SOCIAL_IP_RATE_LIMITED", "Too many actions from this network; wait a minute and try again", requestID))
+			return false
+		}
 	}
 	return true
 }

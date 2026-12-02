@@ -55,6 +55,46 @@ RETURNING attempts`, rateBucket).Scan(&attempts)
 		}
 	}
 
+	// A keyed, IP-scoped social abuse bucket is shared by different accounts
+	// on the same network while storing no raw client address.
+	previousSecret := os.Getenv("TESTAGRAM_AUTH_JWT_SECRET")
+	if err := os.Setenv("TESTAGRAM_AUTH_JWT_SECRET", "integration-only-social-rate-limit-secret-32-bytes"); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if previousSecret == "" {
+			_ = os.Unsetenv("TESTAGRAM_AUTH_JWT_SECRET")
+		} else {
+			_ = os.Setenv("TESTAGRAM_AUTH_JWT_SECRET", previousSecret)
+		}
+	}()
+	sharedIPHash, err := socialIPRateLimitBucketHash("203.0.113.77")
+	if err != nil {
+		t.Fatalf("derive keyed social IP bucket: %v", err)
+	}
+	if strings.Contains(sharedIPHash, "203.0.113.77") || len(sharedIPHash) != 64 {
+		t.Fatalf("social IP bucket is not an opaque SHA-256 HMAC: %q", sharedIPHash)
+	}
+	for want := 1; want <= 3; want++ {
+		allowed, err := socialRateLimitBucket(ctx, tx, "social-report-ip", sharedIPHash, 2)
+		if err != nil {
+			t.Fatalf("increment shared social IP rate limit: %v", err)
+		}
+		if allowed != (want <= 2) {
+			t.Fatalf("shared IP attempt %d allowed=%v, want %v", want, allowed, want <= 2)
+		}
+	}
+	otherIPHash, err := socialIPRateLimitBucketHash("203.0.113.78")
+	if err != nil {
+		t.Fatalf("derive second social IP bucket: %v", err)
+	}
+	if otherIPHash == sharedIPHash {
+		t.Fatal("different client IPs unexpectedly share a social rate-limit bucket")
+	}
+	if allowed, err := socialRateLimitBucket(ctx, tx, "social-report-ip", otherIPHash, 2); err != nil || !allowed {
+		t.Fatalf("separate client IP should receive its own budget: allowed=%v err=%v", allowed, err)
+	}
+
 	suffix := fmt.Sprintf("%09d", time.Now().UnixNano()%1_000_000_000)
 	var viewerID, authorID, protectedAuthorID string
 	for _, fixture := range []struct {
