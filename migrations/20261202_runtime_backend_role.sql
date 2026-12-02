@@ -74,6 +74,8 @@ END;
 $grants$;
 
 GRANT EXECUTE ON FUNCTION testagram_local.social_moderation_action_active(TEXT,UUID,TEXT) TO testagram_app;
+REVOKE UPDATE,DELETE ON testagram_local.social_moderation_actions,testagram_local.social_safety_events FROM testagram_app;
+REVOKE DELETE ON testagram_local.social_reports,testagram_local.social_moderation_appeals FROM testagram_app;
 
 DO $policies$
 DECLARE item RECORD;
