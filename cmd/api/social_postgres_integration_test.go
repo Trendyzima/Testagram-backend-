@@ -576,6 +576,7 @@ func TestSocialStoriesAndDraftsEnforceOwnerVisibilityAndBlocks(t *testing.T) {
 		t.Fatalf("insert owner-to-viewer block: %v", err)
 	}
 	assertStoryVisible("owner block hides public story", strangerID, publicStoryID, false)
+	assertStoryMediaVisible("owner block denies public story media", storyMediaKeys["public"], strangerID, false)
 	if _, err := tx.Exec(ctx, `DELETE FROM testagram_local.blocks WHERE blocker_id=$1::uuid AND blocked_id=$2::uuid`,
 		ownerID, strangerID); err != nil {
 		t.Fatal(err)
@@ -585,6 +586,7 @@ func TestSocialStoriesAndDraftsEnforceOwnerVisibilityAndBlocks(t *testing.T) {
 		t.Fatalf("insert viewer-to-owner block: %v", err)
 	}
 	assertStoryVisible("viewer block hides public story", strangerID, publicStoryID, false)
+	assertStoryMediaVisible("viewer block denies public story media", storyMediaKeys["public"], strangerID, false)
 
 	var draftID string
 	if err := tx.QueryRow(ctx, `INSERT INTO testagram_local.post_drafts
