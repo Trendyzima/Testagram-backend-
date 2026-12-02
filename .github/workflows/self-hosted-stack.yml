@@ -109,6 +109,7 @@ jobs:
         working-directory: deploy/self-hosted
         env:
           TESTAGRAM_MAIL_ENCRYPTION_KEY: 0000000000000000000000000000000000000000000000000000000000000000
+          TESTAGRAM_APP_PASSWORD: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
         run: docker compose config --quiet
       - name: Validate pinned Go CDN and private Backend origin wiring
         working-directory: deploy/self-hosted
@@ -216,6 +217,7 @@ jobs:
         working-directory: deploy/self-hosted
         env:
           TESTAGRAM_MAIL_ENCRYPTION_KEY: 0000000000000000000000000000000000000000000000000000000000000000
+          TESTAGRAM_APP_PASSWORD: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
         run: |
           docker compose config > /tmp/testagram-compose.yml
           if grep -Eq 'published: "(5432|6379|8787|8095|9001|9090)"' /tmp/testagram-compose.yml; then
@@ -267,6 +269,7 @@ jobs:
         working-directory: deploy/self-hosted
         env:
           TESTAGRAM_MAIL_ENCRYPTION_KEY: 0000000000000000000000000000000000000000000000000000000000000000
+          TESTAGRAM_APP_PASSWORD: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
         run: |
           set -euo pipefail
           docker compose up -d postgres
