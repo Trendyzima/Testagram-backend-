@@ -42,6 +42,7 @@ migrations=(
   20261202_social_product_backend_rls.sql
   20261202_communication_wallet_notification_rls.sql
   20261202_communication_outbox_lease_fencing.sql
+  20261202_wallet_ledger_invariants.sql
   20261108_communication_core.sql
   20261122_communication_media_encryption_truth.sql
   20261125_unverified_communication_e2ee_fail_closed.sql
@@ -75,6 +76,10 @@ SELECT
   AND (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='testagram_local' AND c.relname IN ('conversations','conversation_members','messages','message_reactions','message_stars','call_sessions','call_participants','communication_outbox','wallets','wallet_transfers','wallet_ledger_entries','wallet_transactions','wallet_topups','audio_spaces','audio_space_participants','audio_space_speaker_requests','audio_space_superchats','notification_events','notification_deliveries','push_devices','notification_preferences','notification_reaction_aggregates','notification_push_attempts') AND c.relrowsecurity) = 23
   AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='testagram_local' AND table_name='communication_outbox' AND column_name='lease_token')
   AND EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname='testagram_local' AND indexname='testagram_local_communication_outbox_reclaim_idx')
+  AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='testagram_local.wallet_transfers'::regclass AND tgname='wallet_transfers_ledger_pair_check' AND NOT tgisinternal)
+  AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='testagram_local.wallet_ledger_entries'::regclass AND tgname='wallet_ledger_entries_pair_check' AND NOT tgisinternal)
+  AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='testagram_local.wallet_transfers'::regclass AND tgname='wallet_transfers_immutable' AND NOT tgisinternal)
+  AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='testagram_local.wallet_ledger_entries'::regclass AND tgname='wallet_ledger_entries_immutable' AND NOT tgisinternal)
   AND (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='testagram_local' AND c.relname IN ('social_lists','social_list_members','social_list_posts','post_drafts','scheduled_posts','stories','story_views','story_reactions','social_reports','social_moderation_actions','social_moderation_appeals','social_safety_events') AND c.relrowsecurity) = 12
   AND to_regclass('testagram_local.messages') IS NOT NULL
   AND to_regclass('testagram_local.call_sessions') IS NOT NULL
