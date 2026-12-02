@@ -73,6 +73,8 @@ BEGIN
 END;
 $grants$;
 
+GRANT EXECUTE ON FUNCTION testagram_local.social_moderation_action_active(TEXT,UUID,TEXT) TO testagram_app;
+
 DO $policies$
 DECLARE item RECORD;
 policy_name TEXT;
