@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Trendyzima/Testagram-backend-/internal/platformclient"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -98,6 +99,18 @@ func (s *service) enqueueSocialPrepublicationReview(ctx context.Context, authorI
 		return "", false, err
 	}
 	return reviewID, true, nil
+}
+
+
+func socialPrepublicationPlatformEvent(status, visibility string) platformclient.Event {
+	return platformclient.Event{
+		EventName: "social.moderation.review.decided",
+		Properties: map[string]any{
+			"status": status,
+			"visibility": visibility,
+			"source": "backend_prepublication_review",
+		},
+	}
 }
 
 func (s *service) socialPrepublicationReviewStatus(w http.ResponseWriter, r *http.Request) {
@@ -371,6 +384,16 @@ func (s *service) socialPrepublicationDecision(w http.ResponseWriter, r *http.Re
 	if err := tx.Commit(ctx); err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, errorBody("REVIEW_DECISION_FAILED", "Decision could not be committed", requestID(r)))
 		return
+	}
+	// PostgreSQL's append-only review event is the authoritative audit record.
+	// Data Centre receives a best-effort operational signal only; its outage
+	// must never roll back or misreport an already committed moderation decision.
+	if s.platformAPI != nil {
+		platformCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		if err := s.platformAPI.PublishEvent(platformCtx, socialPrepublicationPlatformEvent(newStatus, visibility)); err != nil {
+			log.Printf("platform moderation decision event delivery failed: %v", err)
+		}
+		cancel()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"id": reviewID, "status": newStatus, "post_id": postID}, "error": nil, "request_id": requestID(r)})
 }
