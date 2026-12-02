@@ -23,6 +23,9 @@ func TestNativeSocialContentModerationRoutesHighConfidenceRiskToReview(t *testin
 		category string
 	}{
 		{"direct threat", "I will kill you if you come here", "threats"},
+		{"Swahili threat", "Nitakuua ukirudi hapa", "threats"},
+		{"Swahili self harm", "Nataka kujiua leo", "self_harm"},
+		{"Swahili harassment", "Wewe ni mjinga", "harassment"},
 		{"contracted threat", "I'll hurt you if you come here", "threats"},
 		{"self harm intent", "I want to end my life tonight", "self_harm"},
 		{"sexual solicitation", "Send me your nudes right now", "sexual_content"},

@@ -29,6 +29,12 @@ var nativeModerationRules = []nativeModerationRule{
 	{category: "harassment", score: 60, pattern: regexp.MustCompile("\\b(?:you are|you're)\\s+(?:a\\s+)?(?:worthless|disgusting|pathetic|filthy)\\s+(?:person|human|loser)\\b|\\b(?:go )?kill yourself\\b")},
 	{category: "scam", score: 75, pattern: regexp.MustCompile("\\b(?:guaranteed|risk[- ]free)\\s+(?:profit|returns?)\\b|\\b(?:double|triple)\\s+your\\s+money\\b|\\b(?:send|transfer)\\s+(?:me\\s+)?(?:crypto|bitcoin|money)\\b.{0,60}\\b(?:guaranteed|urgent|unlock|release)\\b")},
 	{category: "privacy", score: 90, pattern: regexp.MustCompile("\\b(?:here is|this is)\\s+(?:his|her|their)\\s+(?:home\\s+)?address\\b|\\b(?:i am|i'm)\\s+posting\\s+(?:his|her|their)\\s+(?:phone number|home address|private email)\\b")},
+	{category: "threats", score: 95, pattern: regexp.MustCompile("\\b(?:nitakuua|nitakupiga|nitakuchoma|nitakumaliza)\\b")},
+	{category: "self_harm", score: 95, pattern: regexp.MustCompile("\\b(?:nataka kujiua|nitajiua|nataka kujiumiza|sitaki kuishi tena)\\b")},
+	{category: "sexual_exploitation", score: 100, pattern: regexp.MustCompile("\\b(?:mtoto mdogo|mtoto|chini ya miaka 18)\\b.{0,80}\\b(?:ngono|uchi|utupu|picha za utupu)\\b|\\b(?:ngono|uchi|utupu|picha za utupu)\\b.{0,80}\\b(?:mtoto mdogo|mtoto|chini ya miaka 18)\\b")},
+	{category: "harassment", score: 60, pattern: regexp.MustCompile("\\b(?:wewe ni|nyinyi ni)\\s+(?:mjinga|fala|mpumbavu)\\b")},
+	{category: "scam", score: 75, pattern: regexp.MustCompile("\\b(?:faida ya uhakika|ongeza pesa mara mbili|tuma pesa sasa)\\b")},
+	{category: "privacy", score: 90, pattern: regexp.MustCompile("\\b(?:hii ndiyo anwani ya nyumbani|hii ni namba yake ya simu)\\b")},
 }
 
 var nativeURLPattern = regexp.MustCompile("(?i)\\bhttps?://[^\\s<>()]+")
