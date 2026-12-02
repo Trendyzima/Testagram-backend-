@@ -76,6 +76,10 @@ func TestSocialSearchSchemaReadinessPostgresIntegration(t *testing.T) {
 			rows.Close()
 			t.Fatalf("scan production posts-search fixture: %v", err)
 		}
+		if following {
+			rows.Close()
+			t.Fatal("anonymous search must never return is_following=true")
+		}
 		visible[id] = true
 	}
 	if err := rows.Err(); err != nil {
