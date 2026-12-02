@@ -17,10 +17,11 @@ import (
 )
 
 type socialModerationResult struct {
-	OverallScore int            `json:"overall_score"`
-	Categories   map[string]int `json:"categories"`
-	Action       string         `json:"action"`
-	Reason       string         `json:"reason"`
+	EngineVersion string         `json:"engine_version"`
+	OverallScore  int            `json:"overall_score"`
+	Categories    map[string]int `json:"categories"`
+	Action        string         `json:"action"`
+	Reason        string         `json:"reason"`
 }
 
 type socialContentModeration interface {
