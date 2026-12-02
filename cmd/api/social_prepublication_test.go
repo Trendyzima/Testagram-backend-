@@ -26,11 +26,11 @@ func TestNormalizeSocialPrepublicationDecision(t *testing.T) {
 
 func TestSocialPrepublicationAuthorCanPublish(t *testing.T) {
 	cases := []struct {
-		name      string
-		status    string
-		protected bool
+		name       string
+		status     string
+		protected  bool
 		visibility string
-		want      bool
+		want       bool
 	}{
 		{name: "active public account", status: "active", visibility: "public", want: true},
 		{name: "active followers account", status: "active", protected: true, visibility: "followers", want: true},
