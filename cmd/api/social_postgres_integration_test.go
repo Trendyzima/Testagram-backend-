@@ -479,3 +479,118 @@ func TestSocialListVisibilityRespectsBlocksInBothDirections(t *testing.T) {
 		t.Fatalf("rollback social list visibility fixture: %v", err)
 	}
 }
+
+func TestSocialStoriesAndDraftsEnforceOwnerVisibilityAndBlocks(t *testing.T) {
+	databaseURL := os.Getenv("TESTAGRAM_TEST_DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("TESTAGRAM_TEST_DATABASE_URL is not configured")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	conn, err := pgx.Connect(ctx, databaseURL)
+	if err != nil {
+		t.Fatalf("connect to PostgreSQL integration database: %v", err)
+	}
+	defer conn.Close(context.Background())
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(context.Background())
+
+	suffix := fmt.Sprintf("%09d", time.Now().UnixNano()%1_000_000_000)
+	var ownerID, followerID, strangerID string
+	for _, fixture := range []struct {
+		username string
+		target   *string
+	}{
+		{"ci_story_owner_" + suffix, &ownerID},
+		{"ci_story_follower_" + suffix, &followerID},
+		{"ci_story_stranger_" + suffix, &strangerID},
+	} {
+		if err := tx.QueryRow(ctx, `INSERT INTO testagram_local.accounts(user_id,username)
+			VALUES(gen_random_uuid(),$1) RETURNING user_id::text`, fixture.username).Scan(fixture.target); err != nil {
+			t.Fatalf("insert story account %s: %v", fixture.username, err)
+		}
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO testagram_local.follows(follower_id,following_id,status)
+		VALUES($1::uuid,$2::uuid,'accepted')`, followerID, ownerID); err != nil {
+		t.Fatalf("insert accepted story follow: %v", err)
+	}
+
+	var publicStoryID, followerStoryID, closeFriendsStoryID string
+	for _, fixture := range []struct {
+		visibility string
+		target      *string
+	}{
+		{"public", &publicStoryID},
+		{"followers", &followerStoryID},
+		{"close_friends", &closeFriendsStoryID},
+	} {
+		if err := tx.QueryRow(ctx, `INSERT INTO testagram_local.stories
+			(author_id,media_key,media_type,visibility,expires_at)
+			VALUES($1::uuid,$2,'image',$3,now()+interval '24 hours') RETURNING id::text`,
+			ownerID, "users/"+ownerID+"/"+strings.Repeat("a", 32), fixture.visibility).Scan(fixture.target); err != nil {
+			t.Fatalf("insert %s story: %v", fixture.visibility, err)
+		}
+	}
+
+	assertStoryVisible := func(name, viewerID, storyID string, want bool) {
+		t.Helper()
+		got, _, err := socialStoryVisibleWithLock(ctx, tx, storyID, viewerID)
+		if err != nil {
+			t.Fatalf("%s: story visibility query failed: %v", name, err)
+		}
+		if got != want {
+			t.Fatalf("%s: story visible=%v want %v", name, got, want)
+		}
+	}
+	assertStoryVisible("public story visible to stranger", strangerID, publicStoryID, true)
+	assertStoryVisible("followers story visible to accepted follower", followerID, followerStoryID, true)
+	assertStoryVisible("followers story hidden from stranger", strangerID, followerStoryID, false)
+	assertStoryVisible("close friends story hidden without membership", followerID, closeFriendsStoryID, false)
+	assertStoryVisible("owner can view own close friends story", ownerID, closeFriendsStoryID, true)
+
+	if _, err := tx.Exec(ctx, `INSERT INTO testagram_local.blocks(blocker_id,blocked_id)
+		VALUES($1::uuid,$2::uuid)`, ownerID, strangerID); err != nil {
+		t.Fatalf("insert owner-to-viewer block: %v", err)
+	}
+	assertStoryVisible("owner block hides public story", strangerID, publicStoryID, false)
+	if _, err := tx.Exec(ctx, `DELETE FROM testagram_local.blocks WHERE blocker_id=$1::uuid AND blocked_id=$2::uuid`,
+		ownerID, strangerID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO testagram_local.blocks(blocker_id,blocked_id)
+		VALUES($1::uuid,$2::uuid)`, strangerID, ownerID); err != nil {
+		t.Fatalf("insert viewer-to-owner block: %v", err)
+	}
+	assertStoryVisible("viewer block hides public story", strangerID, publicStoryID, false)
+
+	var draftID string
+	if err := tx.QueryRow(ctx, `INSERT INTO testagram_local.post_drafts
+		(author_id,content,client_draft_id) VALUES($1::uuid,'private owner draft',$2) RETURNING id::text`,
+		ownerID, "draft-"+suffix).Scan(&draftID); err != nil {
+		t.Fatalf("insert private draft: %v", err)
+	}
+	for _, fixture := range []struct {
+		name   string
+		viewer string
+		want   bool
+	}{
+		{"owner can read draft", ownerID, true},
+		{"other account cannot read draft", followerID, false},
+	} {
+		var visible bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(
+			SELECT 1 FROM testagram_local.post_drafts WHERE id=$1::uuid AND author_id=$2::uuid
+		)`, draftID, fixture.viewer).Scan(&visible); err != nil {
+			t.Fatalf("%s: draft owner check failed: %v", fixture.name, err)
+		}
+		if visible != fixture.want {
+			t.Fatalf("%s: draft visible=%v want %v", fixture.name, visible, fixture.want)
+		}
+	}
+	if err := tx.Rollback(ctx); err != nil {
+		t.Fatalf("rollback story/draft fixture: %v", err)
+	}
+}
