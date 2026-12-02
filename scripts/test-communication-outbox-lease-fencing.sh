@@ -17,9 +17,9 @@ CREATE TABLE testagram_local.communication_outbox (
 );
 INSERT INTO testagram_local.communication_outbox(event_key,status,attempts,claimed_by,lease_until)
 VALUES ('expired-event','processing',1,'dead-worker',now()-interval '1 minute');
-UPDATE testagram_local.communication_outbox SET lease_token='old-lease-token' WHERE event_key='expired-event';
 SQL
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f migrations/20261202_communication_outbox_lease_fencing.sql
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -c "UPDATE testagram_local.communication_outbox SET lease_token='old-lease-token' WHERE event_key='expired-event'"
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
 DO $verify$
 DECLARE old_token TEXT; new_token TEXT; rows_changed BIGINT;
