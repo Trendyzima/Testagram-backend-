@@ -1,214 +1,79 @@
-package main
+{­r‡^Ò‹­¦ë\XÚØYÙHXZ[‚‚š[\Ü
+‚H˜ÛÛ^‚‚H›ÜÈ‚‚Hœİš[™ÜÈ‚‚H\İ[™È‚‚H[YH‚‚‚H™Ú]X‹˜ÛÛKÚ˜XÚØËÜŞİH‚ŠB‚™[˜È\İÛØÚX[ÙX\˜ÚØÚ[XT™XY[™\ÜÔÜİÜ™\Ò[YÜ˜][ÛŠ
+\İ[™Ë•
+HÂ‚Y]X˜\ÙUT“HÜË‘Ù][Š•TÕQÔSWÕTÕÑUPTÑWÕT“ŠB‚ZYˆ]X˜\ÙUT“OHˆˆÂ‚B]”ÚÚ\
+•TÕQÔSWÕTÕÑUPTÑWÕT“\È›İÛÛ™šYİ\™YŠB‚_B‚‚XİØ[˜Ù[HÛÛ^•Ú][Y[İ]
+ÛÛ^˜XÚÙÜ›İ[™
 
-import (
-	"context"
-	"os"
-	"strings"
-	"testing"
-	"time"
+KŒ
+[YK”ÙXÛÛ™
+B‚YY™\ˆØ[˜Ù[
 
-	"github.com/jackc/pgx/v5"
-)
+B‚‚XÛÛ›‹\œˆHŞÛÛ›™Xİ
+İ]X˜\ÙUT“
+B‚ZYˆ\œˆOHš[Â‚B]‘˜][Š˜ÛÛ›™XİÈÜİÜ™TÔS[YÜ˜][Ûˆ]X˜\ÙNˆ	]ˆ‹\œŠB‚_B‚YY™\ˆÛÛ›‹ÛÜÙJÛÛ^˜XÚÙÜ›İ[™
 
-func TestSocialSearchSchemaReadinessPostgresIntegration(t *testing.T) {
-	databaseURL := os.Getenv("TESTAGRAM_TEST_DATABASE_URL")
-	if databaseURL == "" {
-		t.Skip("TESTAGRAM_TEST_DATABASE_URL is not configured")
-	}
+JB‚‚]\œˆHÛÛ›‹™YÚ[Šİ
+B‚ZYˆ\œˆOHš[Â‚B]‘˜][Š˜™YÚ[ˆ™XY[™\ÜÈš^\™H˜[œØXİ[Ûˆ	]ˆ‹\œŠB‚_B‚YY™\ˆ”›Û˜XÚÊÛÛ^˜XÚÙÜ›İ[™
 
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
+JB‚‚\™XYK\œˆHÛØÚX[ÙX\˜ÚØÚ[XT™XYJİ
+B‚ZYˆ\œˆOHš[Â‚B]‘˜][Š˜ÚXÚÈÛÛ\]HÛØÚX[\ÙX\˜ÚØÚ[XNˆ	]ˆ‹\œŠB‚_B‚ZYˆ\™XYHÂ‚B]‘˜][
+˜ÛÛ\]HÛØÚX[\ÙX\˜Ú[™YYXHØÚ[XHÚ]ÑSPÕš]š[YÙ\È]\İ™\Ü™XYHŠB‚_B‚‚KËÈ^\˜Ú\ÙHH^Xİ›ÙXİ[ÛˆÜİË\ÙX\˜Úİ][Y[[˜ÛY[™È[›Û[[İ\Â‚KËÈš\ÚXš[]Hš[\š[™È[™›Û‹X\œ˜^H”ÓÓˆYYXHY]Y]K‚‚\X›XĞ]]ÜˆHŒLMNLH‚‚\›İXİY]]ÜˆHŒLMNLˆ‚‚\X›XÔÜİHŒLMNLLH‚‚\›İXİYÜİHŒLMNLLˆ‚‚ZYˆË\œˆH‘^XÊİS”ÑT•S•È\İYÜ˜[WÛØØ[˜XØÛİ[Â‚BJ\Ù\—ÚY\Ù\›˜[YK\Ü^WÛ˜[YK]˜]\—ÚÙ^K›İXİYØXØÛİ[XØÛİ[Üİ]\Ë\ØÛİ™\˜X›WØWİ\Ù\›˜[YJB‚BUSQTÈ
+	N]ZY	ÜX›XËX]]Ü‰Ë	ÔX›XÈ]]Ü‰Ë	ÉË˜[ÙK	ØXİ]™IËYJK‚BH
+	]ZY	Ü›İXİYX]]Ü‰Ë	Ô›İXİY]]Ü‰Ë	ÉËYK	ØXİ]™IËYJX‚B\X›XĞ]]Ü‹›İXİY]]ÜŠNÈ\œˆOHš[Â‚B]‘˜][ŠœÙYYÜİ\ÙX\˜ÚXØÛİ[š^\™\Îˆ	]ˆ‹\œŠB‚_B‚ZYˆË\œˆH‘^XÊİS”ÑT•S•È\İYÜ˜[WÛØØ[œÜİÂ‚BJY]]Ü—ÚY^š\ÚXš[]KYYXWÚYË[™İXYÙKÜ™X]YØ][]YØ]ZÙ\×ØÛİ[™\Y\×ØÛİ[™\Üİ×ØÛİ[
+B‚BUSQTÈ
+	N]ZY	]ZY	ÜÙX\˜Úš^\™HX›XÈÜİ	Ë	ÜX›XÉË	ŞßIÎšœÛÛ˜‹	Ù[‰Ë›İÊ
+K•S
+K‚BH
+	Î]ZY	]ZY	ÜÙX\˜Úš^\™H›İXİYÜİ	Ë	ÜX›XÉË	Ö×IÎšœÛÛ˜‹	Ù[‰Ë›İÊ
+K•S
+X‚B\X›XÔÜİX›XĞ]]Ü‹›İXİYÜİ›İXİY]]ÜŠNÈ\œˆOHš[Â‚B]‘˜][ŠœÙYYÜİ\ÙX\˜ÚÜİš^\™\Îˆ	]ˆ‹\œŠB‚_B‚\›İÜË\œˆH”]Y\JİY˜[˜ÙYÙX\˜ÚÜİÔÔS
+œ˜Ü™X]YØ]TĞËšYTĞÈŠKš[œÙX\˜Úš^\™H‹Œ˜[ÙKš[š[š[š[˜[ÙJB‚ZYˆ\œˆOHš[Â‚B]‘˜][Š™^Xİ]H›ÙXİ[Ûˆ[›Û[[İ\ÈÜİË\ÙX\˜ÚÔSˆ	]ˆ‹\œŠB‚_B‚]š\ÚX›HHX\Üİš[™×X›ÛÛßB‚Y›Üˆ›İÜË“™^
 
-	conn, err := pgx.Connect(ctx, databaseURL)
-	if err != nil {
-		t.Fatalf("connect to PostgreSQL integration database: %v", err)
-	}
-	defer conn.Close(context.Background())
+HÂ‚B]˜\ˆY]]Ü’Q›ÙKš\ÚXš[]K[™İXYÙHİš[™Â‚B]˜\ˆYYXH×X]B‚B]˜\ˆÜ™X]Y][YK•[YB‚B]˜\ˆZÙ\Ë™\Y\Ë™\ÜİÈ[‚B]˜\ˆ\Ù\›˜[YK\Ü^S˜[YK]˜]\ˆİš[™Â‚B]˜\ˆ›İXİY›ÛİÚ[™È›ÛÛ‚BZYˆ\œˆH›İÜË”ØØ[Š	šY	˜]]Ü’Q	˜›ÙK	š\ÚXš[]K	›YYXK	›[™İXYÙK	˜Ü™X]Y]‚BBI›ZÙ\Ë	œ™\Y\Ë	œ™\ÜİË	\Ù\›˜[YK	™\Ü^S˜[YK	˜]˜]\‹	œ›İXİY	™›ÛİÚ[™ÊNÈ\œˆOHš[Â‚BB\›İÜËÛÜÙJ
+B‚BB]‘˜][ŠœØØ[ˆ›ÙXİ[ÛˆÜİË\ÙX\˜Úš^\™Nˆ	]ˆ‹\œŠB‚B_B‚BZYˆ›ÛİÚ[™ÈÂ‚BB\›İÜËÛÜÙJ
+B‚BB]‘˜][
+˜[›Û[[İ\ÈÙX\˜Ú]\İ™]™\ˆ™]\›ˆ\×Ù›ÛİÚ[™Ï]YHŠB‚B_B‚B]š\ÚX›VÚYHHYB‚_B‚ZYˆ\œˆH›İÜË‘\œŠ
+NÈ\œˆOHš[Â‚B\›İÜËÛÜÙJ
+B‚B]‘˜][Šš]\˜]H›ÙXİ[ÛˆÜİË\ÙX\˜Úš^\™Nˆ	]ˆ‹\œŠB‚_B‚\›İÜËÛÜÙJ
+B‚ZYˆ]š\ÚX›VÜX›XÔÜİHš\ÚX›VÜ›İXİYÜİHÂ‚B]‘˜][Š˜[›Û[[İ\ÈÙX\˜Úš\ÚXš[]HZ\ÛX]ÚˆX›XÏI]›İXİYI]‹š\ÚX›VÜX›XÔÜİKš\ÚX›VÜ›İXİYÜİJB‚_B‚‚KËÈ^Xİ]HH^Xİ›ÙXİ[ÛˆšY[Ë[Û›H™YXØ]HYØZ[œİHÜİÜ™TÔS‚KËÈš^\™KˆHYYXHİÛ™\ˆ\ÈVÚ[HHÜİ]]Üˆ\ÈURQ‚‚\™YXØ]HHİš[™ÜË”™\XÙP[
+Y˜[˜ÙYÙX\˜ÚšY[ÓÛ›T™YXØ]K‰H‹‰HŠB‚\™YXØ]TÔSH”ÑSPÕˆ
+È™YXØ]H
+Èˆ”“ÓH
+ÑSPÕÙ[—Ü˜[™ÛWİ]ZY
 
-	tx, err := conn.Begin(ctx)
-	if err != nil {
-		t.Fatalf("begin readiness fixture transaction: %v", err)
-	}
-	defer tx.Rollback(context.Background())
-
-	ready, err := socialSearchSchemaReady(ctx, tx)
-	if err != nil {
-		t.Fatalf("check complete social-search schema: %v", err)
-	}
-	if !ready {
-		t.Fatal("complete social-search and media schema with SELECT privileges must report ready")
-	}
-
-	// Exercise the exact production posts-search statement, including anonymous
-	// visibility filtering and non-array JSON media metadata.
-	publicAuthor := "00000000-0000-4000-8000-000000000001"
-	protectedAuthor := "00000000-0000-4000-8000-000000000002"
-	publicPost := "00000000-0000-4000-8000-000000000011"
-	protectedPost := "00000000-0000-4000-8000-000000000012"
-	if _, err := tx.Exec(ctx, `INSERT INTO testagram_local.accounts
-		(user_id,username,display_name,avatar_key,protected_account,account_status,discoverable_by_username)
-		VALUES ($1::uuid,'public-author','Public Author','',false,'active',true),
-		       ($2::uuid,'protected-author','Protected Author','',true,'active',true)`,
-		publicAuthor, protectedAuthor); err != nil {
-		t.Fatalf("seed post-search account fixtures: %v", err)
-	}
-	if _, err := tx.Exec(ctx, `INSERT INTO testagram_local.posts
-		(id,author_id,text,visibility,media_ids,language,created_at,deleted_at,likes_count,replies_count,reposts_count)
-		VALUES ($1::uuid,$2::uuid,'search fixture public post','public','[]'::jsonb,'en',now(),NULL,0,0,0),
-		       ($3::uuid,$4::uuid,'search fixture protected post','public','[]'::jsonb,'en',now(),NULL,0,0,0)`,
-		publicPost, publicAuthor, protectedPost, protectedAuthor); err != nil {
-		t.Fatalf("seed post-search post fixtures: %v", err)
-	}
-	rows, err := tx.Query(ctx, advancedSearchPostsSQL("p.created_at DESC,p.id DESC"), nil, "search fixture", 20, false, nil, nil, nil, nil, false)
-	if err != nil {
-		t.Fatalf("execute production anonymous posts-search SQL: %v", err)
-	}
-	visible := map[string]bool{}
-	for rows.Next() {
-		var id, authorID, body, visibility, language string
-		var media []byte
-		var createdAt time.Time
-		var likes, replies, reposts int64
-		var username, displayName, avatar string
-		var protected, following bool
-		if err := rows.Scan(&id, &authorID, &body, &visibility, &media, &language, &createdAt,
-			&likes, &replies, &reposts, &username, &displayName, &avatar, &protected, &following); err != nil {
-			rows.Close()
-			t.Fatalf("scan production posts-search fixture: %v", err)
-		}
-		if following {
-			rows.Close()
-			t.Fatal("anonymous search must never return is_following=true")
-		}
-		visible[id] = true
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		t.Fatalf("iterate production posts-search fixture: %v", err)
-	}
-	rows.Close()
-	if !visible[publicPost] || visible[protectedPost] {
-		t.Fatalf("anonymous search visibility mismatch: public=%t protected=%t", visible[publicPost], visible[protectedPost])
-	}
-
-	// Execute the exact production video-only predicate against the PostgreSQL
-	// fixture. The media owner is TEXT while the post author is UUID.
-	predicate := strings.ReplaceAll(advancedSearchVideoOnlyPredicate, "$9", "$1")
-	predicateSQL := "SELECT " + predicate + " FROM (SELECT gen_random_uuid() AS author_id, '[]'::jsonb AS media_ids) p"
-	var predicateResult bool
-	if err := tx.QueryRow(ctx, predicateSQL, false).Scan(&predicateResult); err != nil {
-		t.Fatalf("execute production video-only search predicate: %v", err)
-	}
-	if !predicateResult {
-		t.Fatal("video-only predicate must be true when video_only is disabled")
-	}
-
-	if _, err := tx.Exec(ctx, `ALTER TABLE testagram_media.assets ALTER COLUMN owner_id TYPE uuid USING NULL::uuid`); err != nil {
-		t.Fatalf("temporarily change media owner_id to UUID: %v", err)
-	}
-	ready, err = socialSearchSchemaReady(ctx, tx)
-	if err != nil {
-		t.Fatalf("check readiness with a mismatched media owner ID type: %v", err)
-	}
-	if ready {
-		t.Fatal("readiness must fail when media owner_id violates the TEXT contract")
-	}
-	if _, err := tx.Exec(ctx, `ALTER TABLE testagram_media.assets ALTER COLUMN owner_id TYPE text USING owner_id::text`); err != nil {
-		t.Fatalf("restore media owner_id TEXT type: %v", err)
-	}
-
-	if _, err := tx.Exec(ctx, `ALTER TABLE testagram_media.assets RENAME COLUMN checksum_sha256 TO checksum_readiness_probe`); err != nil {
-		t.Fatalf("temporarily remove a required media checksum column: %v", err)
-	}
-	ready, err = socialSearchSchemaReady(ctx, tx)
-	if err != nil {
-		t.Fatalf("check readiness with a missing media column: %v", err)
-	}
-	if ready {
-		t.Fatal("readiness must fail when a required media metadata column is missing")
-	}
-	if _, err := tx.Exec(ctx, `ALTER TABLE testagram_media.assets RENAME COLUMN checksum_readiness_probe TO checksum_sha256`); err != nil {
-		t.Fatalf("restore required media checksum column: %v", err)
-	}
-
-	if _, err := tx.Exec(ctx, `ALTER TABLE testagram_local.posts RENAME COLUMN media_ids TO media_ids_readiness_probe`); err != nil {
-		t.Fatalf("temporarily remove a required search column: %v", err)
-	}
-	ready, err = socialSearchSchemaReady(ctx, tx)
-	if err != nil {
-		t.Fatalf("check readiness with a missing search column: %v", err)
-	}
-	if ready {
-		t.Fatal("readiness must fail when a required post-search column is missing")
-	}
-	if _, err := tx.Exec(ctx, `ALTER TABLE testagram_local.posts RENAME COLUMN media_ids_readiness_probe TO media_ids`); err != nil {
-		t.Fatalf("restore required search column: %v", err)
-	}
-
-	if _, err := tx.Exec(ctx, `ALTER TABLE testagram_local.mutes RENAME TO mutes_readiness_probe`); err != nil {
-		t.Fatalf("temporarily remove a required search relation: %v", err)
-	}
-	ready, err = socialSearchSchemaReady(ctx, tx)
-	if err != nil {
-		t.Fatalf("check readiness with a missing search relation: %v", err)
-	}
-	if ready {
-		t.Fatal("readiness must fail when a required post-search relation is missing")
-	}
-	if _, err := tx.Exec(ctx, `ALTER TABLE testagram_local.mutes_readiness_probe RENAME TO mutes`); err != nil {
-		t.Fatalf("restore required search relation: %v", err)
-	}
-
-	if _, err := tx.Exec(ctx, `ALTER TABLE testagram_media.storage_replicas RENAME TO storage_replicas_readiness_probe`); err != nil {
-		t.Fatalf("temporarily remove a required media replica relation: %v", err)
-	}
-	ready, err = socialSearchSchemaReady(ctx, tx)
-	if err != nil {
-		t.Fatalf("check readiness with a missing media replica relation: %v", err)
-	}
-	if ready {
-		t.Fatal("readiness must fail when the media replica relation is missing")
-	}
-	if _, err := tx.Exec(ctx, `ALTER TABLE testagram_media.storage_replicas_readiness_probe RENAME TO storage_replicas`); err != nil {
-		t.Fatalf("restore required media replica relation: %v", err)
-	}
-
-	if _, err := tx.Exec(ctx, `CREATE ROLE testagram_search_readiness_probe NOLOGIN`); err != nil {
-		t.Fatalf("create isolated least-privilege probe role: %v", err)
-	}
-	if _, err := tx.Exec(ctx, `GRANT USAGE ON SCHEMA testagram_local, testagram_media TO testagram_search_readiness_probe`); err != nil {
-		t.Fatalf("grant probe schema usage: %v", err)
-	}
-	if _, err := tx.Exec(ctx, `GRANT SELECT ON testagram_local.accounts, testagram_local.posts, testagram_local.follows, testagram_local.blocks, testagram_local.mutes, testagram_media.assets, testagram_media.storage_replicas TO testagram_search_readiness_probe`); err != nil {
-		t.Fatalf("grant probe search reads: %v", err)
-	}
-	if _, err := tx.Exec(ctx, `SET LOCAL ROLE testagram_search_readiness_probe`); err != nil {
-		t.Fatalf("assume complete probe role: %v", err)
-	}
-	ready, err = socialSearchSchemaReady(ctx, tx)
-	if err != nil {
-		t.Fatalf("check readiness for complete least-privilege role: %v", err)
-	}
-	if !ready {
-		t.Fatal("least-privilege role with the required reads must report ready")
-	}
-	if _, err := tx.Exec(ctx, `RESET ROLE`); err != nil {
-		t.Fatalf("reset probe role: %v", err)
-	}
-	if _, err := tx.Exec(ctx, `REVOKE SELECT ON testagram_media.storage_replicas FROM testagram_search_readiness_probe`); err != nil {
-		t.Fatalf("remove one required search read privilege: %v", err)
-	}
-	if _, err := tx.Exec(ctx, `SET LOCAL ROLE testagram_search_readiness_probe`); err != nil {
-		t.Fatalf("re-assume restricted probe role: %v", err)
-	}
-	ready, err = socialSearchSchemaReady(ctx, tx)
-	if err != nil {
-		t.Fatalf("check readiness for restricted role: %v", err)
-	}
-	if ready {
-		t.Fatal("readiness must fail when the application role lacks a required SELECT privilege")
-	}
-	if _, err := tx.Exec(ctx, `RESET ROLE`); err != nil {
-		t.Fatalf("reset restricted probe role: %v", err)
-	}
-}
+HTÈ]]Ü—ÚY	Ö×IÎšœÛÛ˜ˆTÈYYXWÚYÊH‚‚]˜\ˆ™YXØ]T™\İ[›ÛÛ‚ZYˆ\œˆH”]Y\T›İÊİ™YXØ]TÔS˜[ÙJK”ØØ[Š	œ™YXØ]T™\İ[
+NÈ\œˆOHš[Â‚B]‘˜][Š™^Xİ]H›ÙXİ[ÛˆšY[Ë[Û›HÙX\˜Ú™YXØ]Nˆ	]ˆ‹\œŠB‚_B‚ZYˆ\™YXØ]T™\İ[Â‚B]‘˜][
+šY[Ë[Û›H™YXØ]H]\İ™HYHÚ[ˆšY[×ÛÛ›H\È\ØX›YŠB‚_B‚‚ZYˆË\œˆH‘^XÊİSTˆP“H\İYÜ˜[WÛYYXK˜\ÜÙ]ÈSTˆÓÓSSˆİÛ™\—ÚYTH]ZYTÒS‘È•S]ZY
+NÈ\œˆOHš[Â‚B]‘˜][Š[\Ü˜\š[HÚ[™ÙHYYXHİÛ™\—ÚYÈURQˆ	]ˆ‹\œŠB‚_B‚\™XYK\œˆHÛØÚX[ÙX\˜ÚØÚ[XT™XYJİ
+B‚ZYˆ\œˆOHš[Â‚B]‘˜][Š˜ÚXÚÈ™XY[™\ÜÈÚ]HZ\ÛX]ÚYYYXHİÛ™\ˆQ\Nˆ	]ˆ‹\œŠB‚_B‚ZYˆ™XYHÂ‚B]‘˜][
+œ™XY[™\ÜÈ]\İ˜Z[Ú[ˆYYXHİÛ™\—ÚYš[Û]\ÈHVÛÛ˜XİŠB‚_B‚ZYˆË\œˆH‘^XÊİSTˆP“H\İYÜ˜[WÛYYXK˜\ÜÙ]ÈSTˆÓÓSSˆİÛ™\—ÚYTH^TÒS‘ÈİÛ™\—ÚY^
+NÈ\œˆOHš[Â‚B]‘˜][Šœ™\İÜ™HYYXHİÛ™\—ÚYV\Nˆ	]ˆ‹\œŠB‚_B‚‚ZYˆË\œˆH‘^XÊİSTˆP“H\İYÜ˜[WÛYYXK˜\ÜÙ]È‘SSQHÓÓSSˆÚXÚÜİ[WÜÚLMˆÈÚXÚÜİ[WÜ™XY[™\Ü×Ü›Ø™X
+NÈ\œˆOHš[Â‚B]‘˜][Š[\Ü˜\š[H™[[İ™HH™\]Z\™YYYXHÚXÚÜİ[HÛÛ[[ˆ	]ˆ‹\œŠB‚_B‚\™XYK\œˆHÛØÚX[ÙX\˜ÚØÚ[XT™XYJİ
+B‚ZYˆ\œˆOHš[Â‚B]‘˜][Š˜ÚXÚÈ™XY[™\ÜÈÚ]HZ\ÜÚ[™ÈYYXHÛÛ[[ˆ	]ˆ‹\œŠB‚_B‚ZYˆ™XYHÂ‚B]‘˜][
+œ™XY[™\ÜÈ]\İ˜Z[Ú[ˆH™\]Z\™YYYXHY]Y]HÛÛ[[ˆ\ÈZ\ÜÚ[™ÈŠB‚_B‚ZYˆË\œˆH‘^XÊİSTˆP“H\İYÜ˜[WÛYYXK˜\ÜÙ]È‘SSQHÓÓSSˆÚXÚÜİ[WÜ™XY[™\Ü×Ü›Ø™HÈÚXÚÜİ[WÜÚLM˜
+NÈ\œˆOHš[Â‚B]‘˜][Šœ™\İÜ™H™\]Z\™YYYXHÚXÚÜİ[HÛÛ[[ˆ	]ˆ‹\œŠB‚_B‚‚ZYˆË\œˆH‘^XÊİSTˆP“H\İYÜ˜[WÛØØ[œÜİÈ‘SSQHÓÓSSˆYYXWÚYÈÈYYXWÚY×Ü™XY[™\Ü×Ü›Ø™X
+NÈ\œˆOHš[Â‚B]‘˜][Š[\Ü˜\š[H™[[İ™HH™\]Z\™YÙX\˜ÚÛÛ[[ˆ	]ˆ‹\œŠB‚_B‚\™XYK\œˆHÛØÚX[ÙX\˜ÚØÚ[XT™XYJİ
+B‚ZYˆ\œˆOHš[Â‚B]‘˜][Š˜ÚXÚÈ™XY[™\ÜÈÚ]HZ\ÜÚ[™ÈÙX\˜ÚÛÛ[[ˆ	]ˆ‹\œŠB‚_B‚ZYˆ™XYHÂ‚B]‘˜][
+œ™XY[™\ÜÈ]\İ˜Z[Ú[ˆH™\]Z\™YÜİ\ÙX\˜ÚÛÛ[[ˆ\ÈZ\ÜÚ[™ÈŠB‚_B‚ZYˆË\œˆH‘^XÊİSTˆP“H\İYÜ˜[WÛØØ[œÜİÈ‘SSQHÓÓSSˆYYXWÚY×Ü™XY[™\Ü×Ü›Ø™HÈYYXWÚYØ
+NÈ\œˆOHš[Â‚B]‘˜][Šœ™\İÜ™H™\]Z\™YÙX\˜ÚÛÛ[[ˆ	]ˆ‹\œŠB‚_B‚‚ZYˆË\œˆH‘^XÊİSTˆP“H\İYÜ˜[WÛØØ[›]]\È‘SSQHÈ]]\×Ü™XY[™\Ü×Ü›Ø™X
+NÈ\œˆOHš[Â‚B]‘˜][Š[\Ü˜\š[H™[[İ™HH™\]Z\™YÙX\˜Ú™[][Ûˆ	]ˆ‹\œŠB‚_B‚\™XYK\œˆHÛØÚX[ÙX\˜ÚØÚ[XT™XYJİ
+B‚ZYˆ\œˆOHš[Â‚B]‘˜][Š˜ÚXÚÈ™XY[™\ÜÈÚ]HZ\ÜÚ[™ÈÙX\˜Ú™[][Ûˆ	]ˆ‹\œŠB‚_B‚ZYˆ™XYHÂ‚B]‘˜][
+œ™XY[™\ÜÈ]\İ˜Z[Ú[ˆH™\]Z\™YÜİ\ÙX\˜Ú™[][Ûˆ\ÈZ\ÜÚ[™ÈŠB‚_B‚ZYˆË\œˆH‘^XÊİSTˆP“H\İYÜ˜[WÛØØ[›]]\×Ü™XY[™\Ü×Ü›Ø™H‘SSQHÈ]]\Ø
+NÈ\œˆOHš[Â‚B]‘˜][Šœ™\İÜ™H™\]Z\™YÙX\˜Ú™[][Ûˆ	]ˆ‹\œŠB‚_B‚‚ZYˆË\œˆH‘^XÊİSTˆP“H\İYÜ˜[WÛYYXKœİÜ˜YÙWÜ™\XØ\È‘SSQHÈİÜ˜YÙWÜ™\XØ\×Ü™XY[™\Ü×Ü›Ø™X
+NÈ\œˆOHš[Â‚B]‘˜][Š[\Ü˜\š[H™[[İ™HH™\]Z\™YYYXH™\XØH™[][Ûˆ	]ˆ‹\œŠB‚_B‚\™XYK\œˆHÛØÚX[ÙX\˜ÚØÚ[XT™XYJİ
+B‚ZYˆ\œˆOHš[Â‚B]‘˜][Š˜ÚXÚÈ™XY[™\ÜÈÚ]HZ\ÜÚ[™ÈYYXH™\XØH™[][Ûˆ	]ˆ‹\œŠB‚_B‚ZYˆ™XYHÂ‚B]‘˜][
+œ™XY[™\ÜÈ]\İ˜Z[Ú[ˆHYYXH™\XØH™[][Ûˆ\ÈZ\ÜÚ[™ÈŠB‚_B‚ZYˆË\œˆH‘^XÊİSTˆP“H\İYÜ˜[WÛYYXKœİÜ˜YÙWÜ™\XØ\×Ü™XY[™\Ü×Ü›Ø™H‘SSQHÈİÜ˜YÙWÜ™\XØ\Ø
+NÈ\œˆOHš[Â‚B]‘˜][Šœ™\İÜ™H™\]Z\™YYYXH™\XØH™[][Ûˆ	]ˆ‹\œŠB‚_B‚‚ZYˆË\œˆH‘^XÊİÔ‘PUH“ÓH\İYÜ˜[WÜÙX\˜ÚÜ™XY[™\Ü×Ü›Ø™H“ÓÑÒS˜
+NÈ\œˆOHš[Â‚B]‘˜][Š˜Ü™X]H\ÛÛ]YX\İ\š]š[YÙH›Ø™H›ÛNˆ	]ˆ‹\œŠB‚_B‚ZYˆË\œˆH‘^XÊİÔS•TĞQÑHÓˆĞÒSPH\İYÜ˜[WÛØØ[\İYÜ˜[WÛYYXHÈ\İYÜ˜[WÜÙX\˜ÚÜ™XY[™\Ü×Ü›Ø™X
+NÈ\œˆOHš[Â‚B]‘˜][Š™Ü˜[›Ø™HØÚ[XH\ØYÙNˆ	]ˆ‹\œŠB‚_B‚ZYˆË\œˆH‘^XÊİÔS•ÑSPÕÓˆ\İYÜ˜[WÛØØ[˜XØÛİ[Ë\İYÜ˜[WÛØØ[œÜİË\İYÜ˜[WÛØØ[™›ÛİÜË\İYÜ˜[WÛØØ[˜›ØÚÜË\İYÜ˜[WÛØØ[›]]\Ë\İYÜ˜[WÛYYXK˜\ÜÙ]Ë\İYÜ˜[WÛYYXKœİÜ˜YÙWÜ™\XØ\ÈÈ\İYÜ˜[WÜÙX\˜ÚÜ™XY[™\Ü×Ü›Ø™X
+NÈ\œˆOHš[Â‚B]‘˜][Š™Ü˜[›Ø™HÙX\˜Ú™XYÎˆ	]ˆ‹\œŠB‚_B‚ZYˆË\œˆH‘^XÊİÑUĞĞS“ÓH\İYÜ˜[WÜÙX\˜ÚÜ™XY[™\Ü×Ü›Ø™X
+NÈ\œˆOHš[Â‚B]‘˜][Š˜\Üİ[YHÛÛ\]H›Ø™H›ÛNˆ	]ˆ‹\œŠB‚_B‚\™XYK\œˆHÛØÚX[ÙX\˜ÚØÚ[XT™XYJİ
+B‚ZYˆ\œˆOHš[Â‚B]‘˜][Š˜ÚXÚÈ™XY[™\ÜÈ›ÜˆÛÛ\]HX\İ\š]š[YÙH›ÛNˆ	]ˆ‹\œŠB‚_B‚ZYˆ\™XYHÂ‚B]‘˜][
+›X\İ\š]š[YÙH›ÛHÚ]H™\]Z\™Y™XYÈ]\İ™\Ü™XYHŠB‚_B‚ZYˆË\œˆH‘^XÊİ‘TÑU“ÓX
+NÈ\œˆOHš[Â‚B]‘˜][Šœ™\Ù]›Ø™H›ÛNˆ	]ˆ‹\œŠB‚_B‚ZYˆË\œˆH‘^XÊİ‘U“ÒÑHÑSPÕÓˆ\İYÜ˜[WÛYYXKœİÜ˜YÙWÜ™\XØ\È”“ÓH\İYÜ˜[WÜÙX\˜ÚÜ™XY[™\Ü×Ü›Ø™X
+NÈ\œˆOHš[Â‚B]‘˜][Šœ™[[İ™HÛ™H™\]Z\™YÙX\˜Ú™XYš]š[YÙNˆ	]ˆ‹\œŠB‚_B‚ZYˆË\œˆH‘^XÊİÑUĞĞS“ÓH\İYÜ˜[WÜÙX\˜ÚÜ™XY[™\Ü×Ü›Ø™X
+NÈ\œˆOHš[Â‚B]‘˜][Šœ™KX\Üİ[YH™\İšXİY›Ø™H›ÛNˆ	]ˆ‹\œŠB‚_B‚\™XYK\œˆHÛØÚX[ÙX\˜ÚØÚ[XT™XYJİ
+B‚ZYˆ\œˆOHš[Â‚B]‘˜][Š˜ÚXÚÈ™XY[™\ÜÈ›Üˆ™\İšXİY›ÛNˆ	]ˆ‹\œŠB‚_B‚ZYˆ™XYHÂ‚B]‘˜][
+œ™XY[™\ÜÈ]\İ˜Z[Ú[ˆH\XØ][Ûˆ›ÛHXÚÜÈH™\]Z\™YÑSPÕš]š[YÙHŠB‚_B‚ZYˆË\œˆH‘^XÊİ‘TÑU“ÓX
+NÈ\œˆOHš[Â‚B]‘˜][Šœ™\Ù]™\İšXİY›Ø™H›ÛNˆ	]ˆ‹\œŠB‚_BŸB§r›§³mtó4
