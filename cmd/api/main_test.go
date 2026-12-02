@@ -381,11 +381,11 @@ func TestSanitizeOriginalName(t *testing.T) {
 
 func TestPublicMediaAttachmentRequiresPublicEligiblePost(t *testing.T) {
 	cases := []struct {
-		name string
-		visibility string
+		name          string
+		visibility    string
 		accountStatus string
-		protected bool
-		want bool
+		protected     bool
+		want          bool
 	}{
 		{name: "active public account and public post", visibility: "public", accountStatus: "active", want: true},
 		{name: "followers post", visibility: "followers", accountStatus: "active", want: false},
