@@ -17,6 +17,7 @@ CREATE TABLE testagram_local.communication_outbox (
 );
 INSERT INTO testagram_local.communication_outbox(event_key,status,attempts,claimed_by,lease_until)
 VALUES ('expired-event','processing',1,'dead-worker',now()-interval '1 minute');
+UPDATE testagram_local.communication_outbox SET lease_token='old-lease-token' WHERE event_key='expired-event';
 SQL
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f migrations/20261202_communication_outbox_lease_fencing.sql
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
@@ -24,7 +25,7 @@ DO $verify$
 DECLARE old_token TEXT; new_token TEXT; rows_changed BIGINT;
 BEGIN
   SELECT lease_token INTO old_token FROM testagram_local.communication_outbox WHERE event_key='expired-event';
-  IF old_token IS NOT NULL THEN RAISE EXCEPTION 'new lease token must start NULL for legacy row'; END IF;
+  IF old_token <> 'old-lease-token' THEN RAISE EXCEPTION 'fixture did not preserve the previous lease token'; END IF;
 
   UPDATE testagram_local.communication_outbox
   SET status='processing',claimed_by='new-worker',lease_token=gen_random_uuid()::text,
@@ -34,10 +35,10 @@ BEGIN
   IF rows_changed<>1 THEN RAISE EXCEPTION 'expired processing row was not reclaimed'; END IF;
 
   SELECT lease_token INTO new_token FROM testagram_local.communication_outbox WHERE event_key='expired-event';
-  IF new_token IS NULL OR length(new_token)<32 THEN RAISE EXCEPTION 'reclaimed row has no fresh fencing token'; END IF;
+  IF new_token IS NULL OR length(new_token)<32 OR new_token='old-lease-token' THEN RAISE EXCEPTION 'reclaimed row has no fresh fencing token'; END IF;
 
   UPDATE testagram_local.communication_outbox SET status='sent'
-  WHERE event_key='expired-event' AND claimed_by='dead-worker' AND lease_token IS NULL;
+  WHERE event_key='expired-event' AND claimed_by='dead-worker' AND lease_token='old-lease-token';
   GET DIAGNOSTICS rows_changed = ROW_COUNT;
   IF rows_changed<>0 THEN RAISE EXCEPTION 'stale worker unexpectedly acknowledged reclaimed row'; END IF;
 
