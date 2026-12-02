@@ -75,7 +75,7 @@ func (s *service) claimCommunicationOutbox(ctx context.Context, workerID string,
 	rows, err := s.db.Query(ctx, `WITH due AS (
 		SELECT id FROM testagram_local.communication_outbox
 		WHERE ((status IN ('pending','failed') AND next_attempt_at<=now())
-		   OR (status='processing' AND lease_until<now()))
+		   OR (status='processing' AND (lease_until IS NULL OR lease_until<now())))
 		ORDER BY next_attempt_at,created_at FOR UPDATE SKIP LOCKED LIMIT $2
 	)
 	UPDATE testagram_local.communication_outbox o
