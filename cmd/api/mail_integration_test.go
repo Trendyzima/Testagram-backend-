@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -474,10 +476,87 @@ func TestNativeSignupCreatesUnverifiedIdentityAndQueuesVerificationEmail(t *test
 	}
 
 	// The six-digit OTP path must provide the same activation guarantees.
+	// Five incorrect attempts consume the OTP; a successful resend must rotate
+	// both capabilities, reset the attempt counter and make the old code useless.
 	otpAccount := createAccount("otp")
-	otpVerified := verify(map[string]string{"email": otpAccount.email, "token": otpAccount.otp})
+	wrongOTP := "000000"
+	if wrongOTP == otpAccount.otp {
+		wrongOTP = "000001"
+	}
+	for attempt := 1; attempt <= 5; attempt++ {
+		wrong := verify(map[string]string{"email": otpAccount.email, "token": wrongOTP})
+		if wrong.Code != http.StatusBadRequest || !strings.Contains(wrong.Body.String(), "INVALID_OTP") {
+			t.Fatalf("wrong OTP attempt %d returned status=%d body=%s", attempt, wrong.Code, wrong.Body.String())
+		}
+	}
+	// Isolate the persistent per-identity OTP attempt ceiling from the separate
+	// per-minute HTTP rate limiter so this assertion specifically exercises the
+	// five-attempt lockout, not the sixth-request rate-limit response.
+	emailBucketHash := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(otpAccount.email))))
+	if _, err := db.Exec(ctx, `
+		DELETE FROM testagram_auth.rate_limits
+		WHERE action='verify-otp-email' AND bucket_hash=$1
+	`, hex.EncodeToString(emailBucketHash[:])); err != nil {
+		t.Fatal(err)
+	}
+	locked := verify(map[string]string{"email": otpAccount.email, "token": otpAccount.otp})
+	if locked.Code != http.StatusBadRequest || !strings.Contains(locked.Body.String(), "INVALID_OTP") {
+		t.Fatalf("OTP was not locked after five incorrect attempts: status=%d body=%s", locked.Code, locked.Body.String())
+	}
+	var beforeResendID int64
+	if err := db.QueryRow(ctx, "SELECT COALESCE(max(id),0) FROM testagram_mail.outbox").Scan(&beforeResendID); err != nil {
+		t.Fatal(err)
+	}
+	resendBody, err := json.Marshal(map[string]string{"email": otpAccount.email})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resendRequest := httptest.NewRequest(http.MethodPost, "/api/auth/resend-verification", strings.NewReader(string(resendBody)))
+	resendRequest.RemoteAddr = "192.0.2.221:12345"
+	resendResponse := httptest.NewRecorder()
+	if !svc.authRespond(resendResponse, resendRequest, "resend-verification") {
+		t.Fatal("resend-verification route was not handled")
+	}
+	if resendResponse.Code != http.StatusAccepted || !strings.Contains(resendResponse.Body.String(), "If the address has an unverified Testagram account") {
+		t.Fatalf("eligible verification resend status=%d body=%s", resendResponse.Code, resendResponse.Body.String())
+	}
+	var resendPayloadCiphertext, resendPayloadNonce []byte
+	var resendOutboxID int64
+	if err := db.QueryRow(ctx, `
+		SELECT id,payload_ciphertext,payload_nonce FROM testagram_mail.outbox
+		WHERE id>$1 ORDER BY id DESC LIMIT 1
+	`, beforeResendID).Scan(&resendOutboxID, &resendPayloadCiphertext, &resendPayloadNonce); err != nil {
+		t.Fatalf("resend did not commit a new verification email: %v", err)
+	}
+	aead, err := mailCipher()
+	if err != nil {
+		t.Fatal(err)
+	}
+	resendPlain, err := aead.Open(nil, resendPayloadNonce, resendPayloadCiphertext, []byte("testagram-mail-v1"))
+	if err != nil {
+		t.Fatalf("resend verification email could not be decrypted: %v", err)
+	}
+	var resent queuedMail
+	if err := json.Unmarshal(resendPlain, &resent); err != nil {
+		t.Fatal(err)
+	}
+	const resentOTPPrefix = "Enter this verification code in Testagram:</p><p>"
+	resentOTPStart := strings.Index(resent.HTML, resentOTPPrefix)
+	if resentOTPStart < 0 || len(resent.HTML) < resentOTPStart+len(resentOTPPrefix)+6 {
+		t.Fatalf("resent verification email is missing its six-digit OTP: %s", resent.HTML)
+	}
+	resentOTPStart += len(resentOTPPrefix)
+	resentOTP := resent.HTML[resentOTPStart : resentOTPStart+6]
+	if resentOTP == otpAccount.otp {
+		t.Fatal("resend reused the previously consumed OTP")
+	}
+	oldOTP := verify(map[string]string{"email": otpAccount.email, "token": otpAccount.otp})
+	if oldOTP.Code != http.StatusBadRequest || !strings.Contains(oldOTP.Body.String(), "INVALID_OTP") {
+		t.Fatalf("old OTP remained valid after resend: status=%d body=%s", oldOTP.Code, oldOTP.Body.String())
+	}
+	otpVerified := verify(map[string]string{"email": otpAccount.email, "token": resentOTP})
 	if otpVerified.Code != http.StatusOK || !strings.Contains(otpVerified.Body.String(), "Email verified") {
-		t.Fatalf("OTP email verification status=%d body=%s", otpVerified.Code, otpVerified.Body.String())
+		t.Fatalf("resent OTP email verification status=%d body=%s", otpVerified.Code, otpVerified.Body.String())
 	}
 	otpReplay := verify(map[string]string{"email": otpAccount.email, "token": otpAccount.otp})
 	if otpReplay.Code != http.StatusBadRequest || !strings.Contains(otpReplay.Body.String(), "INVALID_OTP") {
