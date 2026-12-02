@@ -23,7 +23,7 @@ class FakeAPI:
         self.calls.append((method, path, body, idempotency_key))
         if method == "GET" and path == "/v1/machines/machine-123":
             return self.machine
-        if method == "POST" and path.endswith(("/stop", "/start", "/resume")):
+        if method == "POST" and path.endswith(("/stop", "/start", "/resume", "/wake")):
             action = path.rsplit("/", 1)[-1]
             self.machine["state"] = "stopped" if action == "stop" else "running"
             self.machine["operationId"] = None
@@ -350,7 +350,8 @@ class WatchdogTests(unittest.TestCase):
     def test_idle_suspended_machine_is_not_force_resumed_without_separate_approval(self):
         api = FakeAPI({
             "id": "machine-123", "name": "testagramdb", "state": "suspended",
-            "desiredState": "running", "operationId": None
+            "desiredState": "running", "operationId": None,
+            "autoSuspendedAt": "2026-12-02T09:00:00Z"
         })
         with (
             patch.object(watchdog, "API", return_value=api),
@@ -369,6 +370,73 @@ class WatchdogTests(unittest.TestCase):
         actions = [call[1].rsplit("/", 1)[-1] for call in api.calls if call[0] == "POST"]
         self.assertEqual(actions, [])
         notify.assert_not_called()
+
+    def test_explicitly_approved_auto_suspension_uses_dedicated_wake_endpoint(self):
+        api = FakeAPI({
+            "id": "machine-123", "name": "testagramdb", "state": "suspended",
+            "desiredState": "running", "operationId": None,
+            "autoSuspendedAt": "2026-12-02T09:00:00Z",
+        })
+        with (
+            patch.object(watchdog, "API", return_value=api),
+            patch.object(watchdog, "load_state", return_value={}),
+            patch.object(watchdog, "save_state"),
+            patch.object(watchdog, "wait_for_service", return_value="public API liveness verified"),
+            patch.object(watchdog, "notify") as notify,
+            patch.object(watchdog, "API_KEY", "test-key"),
+            patch.object(watchdog, "AUTO_RECOVERY_RAW", "true"),
+            patch.object(watchdog, "RESUME_SUSPENDED_RAW", "true"),
+            patch.object(watchdog, "DRY_RUN", False),
+            patch.object(watchdog, "MACHINE_ID", "machine-123"),
+            patch.object(watchdog, "HEALTH_URL", "https://example.test/healthz"),
+        ):
+            self.assertEqual(watchdog.main(), 0)
+        actions = [call[1].rsplit("/", 1)[-1] for call in api.calls if call[0] == "POST"]
+        self.assertEqual(actions, ["wake"])
+        self.assertTrue(any(call[0] == "GET" and call[1] == "/v1/operations/op-1" for call in api.calls))
+        notify.assert_called_once()
+
+    def test_explicit_approval_rejects_malformed_auto_suspend_marker(self):
+        api = FakeAPI({
+            "id": "machine-123", "name": "testagramdb", "state": "suspended",
+            "desiredState": "running", "operationId": None,
+            "autoSuspendedAt": "not-a-time",
+        })
+        with (
+            patch.object(watchdog, "API", return_value=api),
+            patch.object(watchdog, "load_state", return_value={}),
+            patch.object(watchdog, "save_state"),
+            patch.object(watchdog, "notify") as notify,
+            patch.object(watchdog, "API_KEY", "test-key"),
+            patch.object(watchdog, "AUTO_RECOVERY_RAW", "true"),
+            patch.object(watchdog, "RESUME_SUSPENDED_RAW", "true"),
+            patch.object(watchdog, "DRY_RUN", False),
+            patch.object(watchdog, "MACHINE_ID", "machine-123"),
+        ):
+            with self.assertRaisesRegex(watchdog.WatchdogError, "invalid autoSuspendedAt"):
+                watchdog.main()
+        self.assertFalse(any(call[0] == "POST" for call in api.calls))
+        notify.assert_not_called()
+
+    def test_explicit_approval_does_not_wake_suspension_without_auto_marker(self):
+        api = FakeAPI({
+            "id": "machine-123", "name": "testagramdb", "state": "suspended",
+            "desiredState": "running", "operationId": None,
+        })
+        with (
+            patch.object(watchdog, "API", return_value=api),
+            patch.object(watchdog, "load_state", return_value={}),
+            patch.object(watchdog, "save_state"),
+            patch.object(watchdog, "notify"),
+            patch.object(watchdog, "API_KEY", "test-key"),
+            patch.object(watchdog, "AUTO_RECOVERY_RAW", "true"),
+            patch.object(watchdog, "RESUME_SUSPENDED_RAW", "true"),
+            patch.object(watchdog, "DRY_RUN", False),
+            patch.object(watchdog, "MACHINE_ID", "machine-123"),
+        ):
+            self.assertEqual(watchdog.main(), 0)
+        actions = [call for call in api.calls if call[0] == "POST"]
+        self.assertEqual(actions, [])
 
     def test_intentionally_suspended_machine_is_never_resumed(self):
         api = FakeAPI({
@@ -425,7 +493,8 @@ class WatchdogTests(unittest.TestCase):
         self.assertIn("vars.INSTABOX_MACHINE_NAME || 'testagramdb'", workflow)
         self.assertIn("https://api.testagram.site/healthz", workflow)
         self.assertIn("provider reports VPS running but public API liveness failed three consecutive probes", Path("scripts/instabox_watchdog.py").read_text())
-        self.assertIn("idle-suspended", Path("scripts/instabox_watchdog.py").read_text())
+        self.assertIn("autoSuspendedAt", Path("scripts/instabox_watchdog.py").read_text())
+        self.assertIn('lifecycle(api, "wake")', Path("scripts/instabox_watchdog.py").read_text())
         self.assertNotIn("WATCHDOG_FAILURES_REQUIRED", workflow)
         self.assertNotIn("WATCHDOG_RESTART_COOLDOWN_SECONDS", workflow)
         self.assertNotIn("TESTAGRAM_READINESS_URL", workflow)

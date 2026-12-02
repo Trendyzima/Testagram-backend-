@@ -96,7 +96,7 @@ jobs:
             echo "- Machine: configured through repository variable"
             echo "- Schedule: disabled; free-plan idle pause must not be defeated by scheduled traffic"
             echo "- Recovery: operator-dispatched only; automatic lifecycle recovery is opt-in and defaults off"
-            echo "- Suspended machines are left to native wake-on-request unless WATCHDOG_RESUME_SUSPENDED_ENABLED is separately enabled"
+            echo "- Only provider-confirmed auto-suspended machines can use the explicit watchdog /wake override; manual pauses remain untouched"
             echo "- Idle-paused machines should wake on real user requests through InstaBox native wake-on-use"
             echo "- No scheduled health pings, pause/resume cycling, or artificial activity"
             echo "- Recovery requires provider desiredState=running; intentional stopped/suspended states are never overridden" >> "$GITHUB_STEP_SUMMARY"

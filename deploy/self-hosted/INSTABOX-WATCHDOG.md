@@ -13,11 +13,12 @@ The external watchdog is now **manual-dispatch only**. It no longer runs on a fi
 
 The `Instabox VPS Watchdog` workflow can be started manually from GitHub Actions. It defaults to dry-run and `WATCHDOG_AUTO_RECOVERY_ENABLED=false`.
 
-1. Confirm the provider state is actually `stopped` or manually `suspended`, not an ordinary idle pause that native wake-on-request should handle.
-2. Confirm the reason for the state and that an operator-approved recovery is appropriate under the active InstaBox plan.
+1. Read the exact provider state, `desiredState`, `autoSuspendedAt`, active operation and `cooldownUntil` fields.
+2. Ordinary idle auto-pause should normally recover through genuine Testagram traffic and the provider's native wake-on-request. Do not wake it just to keep it warm.
 3. Run the workflow manually with dry-run enabled first.
-4. Only if a lifecycle operation is genuinely required, explicitly set the repository variable `WATCHDOG_AUTO_RECOVERY_ENABLED=true` and dispatch with dry-run disabled. This is an operator action, not an unattended schedule.
-5. Verify the provider operation result, public application liveness, PostgreSQL recovery, and durable-work reconciliation. Do not interpret provider state alone as application readiness.
+4. For an explicitly approved automatic-pause wake only, set both `WATCHDOG_AUTO_RECOVERY_ENABLED=true` and `WATCHDOG_RESUME_SUSPENDED_ENABLED=true`, then dispatch with dry-run disabled. The watchdog requires `desiredState=running` and a valid provider `autoSuspendedAt` marker, and calls `POST /wake`. It never calls `/resume` on a manually paused machine.
+5. An unexpected stopped machine is started only when `desiredState=running`; a manual stop/pause is respected. Provider cooldowns are never bypassed.
+6. Verify the provider operation result, public application liveness, PostgreSQL recovery, and durable-work reconciliation. Do not interpret provider state alone as application readiness.
 
 The workflow uses the existing InstaBox credential stored in GitHub Actions secrets. Never print, paste, commit, or place that credential in Flutter, browser code, or public configuration.
 

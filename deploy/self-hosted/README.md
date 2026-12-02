@@ -258,6 +258,22 @@ availability choice, not a prerequisite for the supported idle-pause recovery
 mode. The workflow rejects missing or malformed provider idle-policy metadata,
 not a valid positive auto-suspend interval.
 
+During an explicitly approved deployment, `scripts/instabox-machine-lifecycle.py`
+classifies the provider's current machine state before any lifecycle mutation:
+
+- Running with `desiredState=running`: do not restart it
+- Suspended with `desiredState=running` and `autoSuspendedAt`: call the dedicated
+  `/wake` endpoint, preserving the machine's memory and processes
+- Stopped with `desiredState=running`: call `/start` because the stopped machine
+  must boot fresh
+- Manual pause/stop (`desiredState` is not `running`), missing auto-suspend
+  marker, active conflicting operation, or provider `cooldownUntil`: refuse the
+  deployment and preserve operator/provider intent
+
+The workflow polls the returned provider operation and then rechecks machine
+identity, `desiredState`, runtime readiness and the application health gates.
+It never treats every non-running state as permission to call `/start`.
+
 The deployment health acceptance also runs
 `scripts/audit-postgres-runtime.py` against the live PostgreSQL 17 container.
 It records version, connection limits, memory/WAL settings, autovacuum,

@@ -16,14 +16,14 @@ InstaBox now supports wake-on-use for a machine that paused itself due to inacti
 
 Official references:
 - https://instabox.sh/blog/wake-on-use
-- https://instabox.sh/docs/idle-suspend
+- https://instabox.sh/docs/machines/auto-pause.md
 - https://instabox.sh/docs/api/ports
 
 ## 2. Existing external watchdog: Free-plan-safe policy
 
 The repository previously contained a five-minute scheduled watchdog that probed the public API and defaulted automatic provider resume/start actions to enabled. That behavior is not appropriate for this Free-plan machine: scheduled public probes can act as artificial keepalive traffic, and scheduled pause/resume cycling can defeat the provider's idle/max-run controls.
 
-The watchdog workflow is now operator-dispatched only. Its automatic lifecycle recovery switch defaults to `false`; a human operator must explicitly authorize a recovery run. Even when recovery is enabled, the watchdog requires the provider `desiredState` to remain `running` before it can start or resume a machine. An intentional operator stop/suspend is never overridden. For ordinary idle pause, rely on InstaBox native wake-on-request from genuine Testagram user traffic; the watchdog does not force-resume an idle-paused machine. Keep the separate read-only machine metadata workflow manual-only. Do not add a cron schedule or periodic public health probe to keep the Free machine awake. The Flutter repository also had 15-minute schedules for the public domain/ActivityPub smoke test and the TV health monitor; Flutter PR [#121](https://github.com/Trendyzima/testagram-flutter-client-/pull/121) removes those unattended triggers and adds CI assertions. Keep both checks available for deliberate manual dispatch.
+The watchdog workflow is now operator-dispatched only. Its automatic lifecycle recovery switch defaults to `false`; a human operator must explicitly authorize a recovery run. Ordinary idle pause should normally wake through genuine Testagram traffic. If an operator explicitly enables both recovery switches, the watchdog requires `desiredState=running` and a valid provider `autoSuspendedAt` marker, then calls the dedicated `/wake` endpoint. It never uses `/resume` to override a manual pause. Unexpected stopped machines are started only when `desiredState=running`; manual stop/pause intent and provider cooldowns are respected. Keep the separate read-only machine metadata workflow manual-only. Do not add a cron schedule or periodic public health probe to keep the Free machine awake. The Flutter repository also had 15-minute schedules for the public domain/ActivityPub smoke test and the TV health monitor; Flutter PR [#121](https://github.com/Trendyzima/testagram-flutter-client-/pull/121) removes those unattended triggers and adds CI assertions. Keep both checks available for deliberate manual dispatch.
 
 ## 3. Confirm the machine state and endpoint path
 

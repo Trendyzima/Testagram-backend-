@@ -49,16 +49,29 @@ class InstaBoxDeploymentPollingTests(unittest.TestCase):
             )
 
 
-    def test_machine_start_reports_http_error_body_without_retrying_permanent_4xx(self):
+    def test_machine_lifecycle_reports_http_error_body_without_retrying_permanent_4xx(self):
         step = WORKFLOW.split("- name: Resolve and start the InstaBox machine", 1)[1].split("\n      - name:", 1)[0]
         self.assertIn('machine_status="$(curl --silent', step)
-        self.assertIn('start_status="$(curl --silent', step)
+        self.assertIn('lifecycle_status="$(curl --silent', step)
         self.assertIn("HTTP $machine_status", step)
-        self.assertIn("HTTP $start_status", step)
-        self.assertIn('jq -c', step)
+        self.assertIn("HTTP $lifecycle_status", step)
+        self.assertIn('lifecycle_endpoint="$API/v1/machines/$machine_id/wake"', step)
+        self.assertIn('lifecycle_endpoint="$API/v1/machines/$machine_id/start"', step)
+        self.assertIn("scripts/instabox-machine-lifecycle.py", step)
         self.assertIn("--retry 3 --retry-connrefused", step)
-        start_request = step.split('start_status="$(curl', 1)[1].split('started="$(cat', 1)[0]
-        self.assertNotIn("--retry-all-errors", start_request)
+        lifecycle_request = step.split('lifecycle_status="$(curl', 1)[1].split('lifecycle_payload=', 1)[0]
+        self.assertNotIn("--retry-all-errors", lifecycle_request)
+
+    def test_diagnostic_wake_uses_the_same_auto_suspend_policy(self):
+        step = WORKFLOW.split("- name: Validate InstaBox diagnostic access", 1)[1].split(
+            "- name: Inspect actual InstaBox SMTP egress", 1
+        )[0]
+        self.assertIn("scripts/instabox-machine-lifecycle.py", step)
+        self.assertIn('lifecycle_endpoint="https://api.instabox.sh/v1/machines/$INSTABOX_MACHINE_ID/wake"', step)
+        self.assertIn('lifecycle_endpoint="https://api.instabox.sh/v1/machines/$INSTABOX_MACHINE_ID/start"', step)
+        self.assertIn('if [[ "$desired_state" != "running" ]]', step)
+        self.assertIn('if [[ "$actual_machine_name" != "$INSTABOX_MACHINE_NAME" ]]', step)
+        self.assertNotIn('if [[ "$state" != "running" || "$ready" != "true" ]]; then', step)
 
     def test_success_marker_is_still_required(self):
         step = WORKFLOW.split("- name: Wait for deployment and report logs", 1)[1].split("\n      - name:", 1)[0]

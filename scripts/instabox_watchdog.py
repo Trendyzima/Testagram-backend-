@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from datetime import datetime, timezone
 import sys
 import time
 import urllib.error
@@ -272,7 +273,7 @@ def lifecycle(api: API, action: str) -> None:
     emit(f"requesting provider lifecycle action={action} machine={MACHINE_ID}")
     result = api.request("POST", f"/v1/machines/{quote(MACHINE_ID, safe='')}/{action}", {},
                          idempotency_key=key)
-    expected = "running" if action in ("start", "resume") else "stopped"
+    expected = "running" if action in ("start", "resume", "wake") else "stopped"
     wait_operation(api, result, expected)
     final = machine_snapshot(api)
     emit(f"provider lifecycle verified: action={action} state={final['state']} desiredState={final['desiredState']}")
@@ -310,13 +311,13 @@ def check_running_service(api: API, state: dict[str, Any]) -> str:
 
 
 def recover_suspended(api: API, state: dict[str, Any]) -> str:
-    """Force-resume a paused InstaBox machine after explicit operator authorization."""
+    """Wake only a provider-confirmed auto-suspended machine after explicit approval."""
     now = int(time.time())
-    # InstaBox idle suspension is an intentional cost-control behavior and
-    # must recover through native wake-on-request. A separate explicit switch
-    # is required before this watchdog may force-resume any suspended machine.
+    # Idle auto-suspension is normally recovered by genuine public traffic.
+    # The optional operator override may use /wake only when autoSuspendedAt
+    # proves the provider paused it; it never uses /resume on a manual pause.
     if AUTO_RECOVERY_RAW != "true" or RESUME_SUSPENDED_RAW != "true" or DRY_RUN:
-        return "suspended machine left to InstaBox native wake-on-request; explicit suspended-resume approval is disabled"
+        return "suspended machine left to InstaBox native wake-on-request; explicit auto-suspend wake approval is disabled"
     last_action_at = state.get("last_action_at", 0)
     try:
         last_action_at = int(last_action_at)
@@ -335,14 +336,37 @@ def recover_suspended(api: API, state: dict[str, Any]) -> str:
     if latest["state"] != "suspended":
         return (f"machine state changed during wake request "
                 f"(state={latest['state']}, desiredState={latest['desiredState']}); no action")
+    if latest["desiredState"] != "running":
+        return f"desiredState={latest['desiredState']}; respecting operator intent; no wake"
+    auto_suspended_at = latest.get("autoSuspendedAt")
+    if not isinstance(auto_suspended_at, str) or not auto_suspended_at:
+        return "suspended machine has no provider autoSuspendedAt marker; treating it as an operator pause and refusing wake"
+    try:
+        parsed_auto_suspended_at = datetime.fromisoformat(auto_suspended_at.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise WatchdogError("InstaBox returned an invalid autoSuspendedAt timestamp") from exc
+    if parsed_auto_suspended_at.tzinfo is None:
+        raise WatchdogError("InstaBox autoSuspendedAt timestamp is missing its timezone")
     if latest.get("operationId"):
-        return f"machine has active operation {latest['operationId']}; no resume"
+        return f"machine has active operation {latest['operationId']}; no wake"
 
-    state.update(last_action_at=now, last_action="resume")
+    cooldown_until = latest.get("cooldownUntil")
+    if cooldown_until:
+        try:
+            deadline = datetime.fromisoformat(cooldown_until.replace("Z", "+00:00"))
+        except (AttributeError, ValueError):
+            raise WatchdogError("Instabox returned an invalid cooldownUntil timestamp")
+        if deadline > datetime.now(timezone.utc):
+            raise WatchdogError(
+                f"Instabox provider cooldown is active until {cooldown_until}; "
+                "automatic wake is deferred until the provider permits it"
+            )
+
+    state.update(last_action_at=now, last_action="wake")
     save_state(state)
-    lifecycle(api, "resume")
+    lifecycle(api, "wake")
     application_status = wait_for_service()
-    return f"resumed suspended machine; {application_status}"
+    return f"woke auto-suspended machine; {application_status}"
 
 
 def recover_stopped(api: API, state: dict[str, Any]) -> str:
@@ -400,7 +424,6 @@ def main() -> int:
 
     cooldown_until = machine.get("cooldownUntil")
     if cooldown_until:
-        from datetime import datetime, timezone
         try:
             deadline = datetime.fromisoformat(cooldown_until.replace("Z", "+00:00"))
         except (AttributeError, ValueError):
@@ -418,7 +441,8 @@ def main() -> int:
     # Provider desiredState is the authoritative operator-intent boundary.
     # Never wake a machine that an operator intentionally stopped or suspended,
     # even when automatic recovery has been enabled for unexpected failures.
-    # Idle pause is handled by InstaBox native wake-on-request, not this watchdog.
+    # Native wake-on-request is the default idle-pause path. The optional
+    # watchdog override above is separately approved and requires autoSuspendedAt.
     if desired != "running":
         emit(f"desiredState={desired}; respecting provider/operator intent; no lifecycle action")
         return 0
@@ -431,9 +455,10 @@ def main() -> int:
             emit(result)
         return 0
     if machine_state == "suspended":
-        # An idle-suspended VPS is force-resumed under the operator-approved policy.
+        # Only provider-confirmed auto-suspension can use the dedicated wake
+        # endpoint; manual pause remains operator intent.
         result = recover_suspended(api, state)
-        if result.startswith("resumed"):
+        if result.startswith("woke"):
             notify(result, "recovery")
         else:
             emit(result)
