@@ -34,10 +34,12 @@ INSERT INTO testagram_local.wallet_ledger_entries(transfer_id,user_id,direction,
 COMMIT;
 SQL
 
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
 -- External M-Pesa top-up credits have no peer transfer row and remain valid
 -- when linked to their own verified topup_id.
 INSERT INTO testagram_local.wallet_ledger_entries(transfer_id,topup_id,user_id,direction,amount,currency)
 VALUES(NULL,'00000000-0000-4000-8000-000000000099','00000000-0000-4000-8000-000000000012','credit',100.00,'KES');
+SQL
 
 if psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
 BEGIN;
