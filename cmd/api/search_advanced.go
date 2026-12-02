@@ -135,6 +135,22 @@ func parseAdvancedSearchFilters(values map[string][]string) (advancedSearchFilte
 	return filters, nil
 }
 
+func advancedSearchPostsSQL(orderBy string) string {
+	return "SELECT p.id::text,p.author_id::text,p.text,p.visibility,p.media_ids,\n" +
+		"p.language,p.created_at,p.likes_count,p.replies_count,p.reposts_count,\n" +
+		"a.username,a.display_name,a.avatar_key,a.protected_account,\n" +
+		"COALESCE((p.author_id=$1::uuid OR EXISTS(SELECT 1 FROM testagram_local.follows f WHERE f.follower_id=$1::uuid AND f.following_id=p.author_id AND f.status='accepted')),false) AS is_following\n" +
+		"FROM testagram_local.posts p JOIN testagram_local.accounts a ON a.user_id=p.author_id\n" +
+		"WHERE p.deleted_at IS NULL AND a.account_status='active' AND p.text ILIKE '%' || $2 || '%'\n" +
+		"AND (NOT $4::boolean OR CASE WHEN jsonb_typeof(p.media_ids)='array' THEN jsonb_array_length(p.media_ids)>0 ELSE false END)\n" +
+		"AND (($1::uuid IS NULL AND p.visibility='public' AND NOT a.protected_account) OR ($1::uuid IS NOT NULL AND (p.author_id=$1::uuid OR (p.visibility='public' AND NOT a.protected_account) OR (p.visibility='followers' AND EXISTS(SELECT 1 FROM testagram_local.follows f WHERE f.follower_id=$1::uuid AND f.following_id=p.author_id AND f.status='accepted')))))\n" +
+		"AND ($1::uuid IS NULL OR NOT EXISTS(SELECT 1 FROM testagram_local.blocks b WHERE (b.blocker_id=$1::uuid AND b.blocked_id=p.author_id) OR (b.blocker_id=p.author_id AND b.blocked_id=$1::uuid)))\n" +
+		"AND ($1::uuid IS NULL OR NOT EXISTS(SELECT 1 FROM testagram_local.mutes m WHERE m.muter_id=$1::uuid AND m.muted_id=p.author_id))\n" +
+		"AND ($5::text IS NULL OR lower(a.username)=lower($5)) AND ($6::timestamptz IS NULL OR p.created_at >= $6)\n" +
+		"AND ($7::timestamptz IS NULL OR p.created_at < $7) AND ($8::text IS NULL OR lower(p.language)=lower($8))\n" +
+		"AND (" + advancedSearchVideoOnlyPredicate + ") ORDER BY " + orderBy + " LIMIT $3"
+}
+
 func (s *service) advancedSearchAPI(w http.ResponseWriter, r *http.Request) {
 	userID, requestID, ok := s.socialOptionalReadAuth(w, r)
 	if !ok {
@@ -184,34 +200,7 @@ func (s *service) advancedSearchAPI(w http.ResponseWriter, r *http.Request) {
 		if filters.Sort == "popular" {
 			orderBy = "(p.likes_count::bigint + 2*p.replies_count::bigint + 2*p.reposts_count::bigint) DESC,p.created_at DESC,p.id DESC"
 		}
-		postsSQL := `SELECT p.id::text,p.author_id::text,p.text,p.visibility,p.media_ids,
-			p.language,p.created_at,p.likes_count,p.replies_count,p.reposts_count,
-			a.username,a.display_name,a.avatar_key,a.protected_account,
-			(p.author_id=$1::uuid OR EXISTS(SELECT 1 FROM testagram_local.follows f
-				WHERE f.follower_id=$1::uuid AND f.following_id=p.author_id AND f.status='accepted')) AS is_following
-			FROM testagram_local.posts p
-			JOIN testagram_local.accounts a ON a.user_id=p.author_id
-			WHERE p.deleted_at IS NULL AND a.account_status='active'
-			  AND p.text ILIKE '%' || $2 || '%'
-			  AND (NOT $4::boolean OR jsonb_array_length(p.media_ids)>0)
-			  AND (
-				($1::uuid IS NULL AND p.visibility='public' AND NOT a.protected_account)
-				OR ($1::uuid IS NOT NULL AND (p.author_id=$1::uuid
-				  OR (p.visibility='public' AND NOT a.protected_account)
-				  OR (p.visibility='followers' AND EXISTS(SELECT 1 FROM testagram_local.follows f
-					WHERE f.follower_id=$1::uuid AND f.following_id=p.author_id AND f.status='accepted'))))
-			  )
-			  AND ($1::uuid IS NULL OR NOT EXISTS(SELECT 1 FROM testagram_local.blocks b
-				WHERE (b.blocker_id=$1::uuid AND b.blocked_id=p.author_id)
-				   OR (b.blocker_id=p.author_id AND b.blocked_id=$1::uuid)))
-			  AND ($1::uuid IS NULL OR NOT EXISTS(SELECT 1 FROM testagram_local.mutes m
-				WHERE m.muter_id=$1::uuid AND m.muted_id=p.author_id))
-			  AND ($5::text IS NULL OR lower(a.username)=lower($5))
-			  AND ($6::timestamptz IS NULL OR p.created_at >= $6)
-			  AND ($7::timestamptz IS NULL OR p.created_at < $7)
-			  AND ($8::text IS NULL OR lower(p.language)=lower($8))
-			  AND (` + advancedSearchVideoOnlyPredicate + `)
-			ORDER BY ` + orderBy + ` LIMIT $3`
+		postsSQL := advancedSearchPostsSQL(orderBy)
 		rows, err := s.db.Query(ctx, postsSQL, viewer, searchText, limit, filters.MediaOnly,
 			nullableAdvancedSearchString(filters.From), filters.Since, filters.Until,
 			nullableAdvancedSearchString(filters.Language), filters.VideoOnly)

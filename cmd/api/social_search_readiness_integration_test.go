@@ -54,12 +54,12 @@ func TestSocialSearchSchemaReadinessPostgresIntegration(t *testing.T) {
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO testagram_local.posts
 		(id,author_id,text,visibility,media_ids,language,created_at,deleted_at,likes_count,replies_count,reposts_count)
-		VALUES ($1::uuid,$2::uuid,'search fixture public post','public','{}'::jsonb,'en',now(),NULL,0,0,0),
+		VALUES ($1::uuid,$2::uuid,'search fixture public post','public','[]'::jsonb,'en',now(),NULL,0,0,0),
 		       ($3::uuid,$4::uuid,'search fixture protected post','public','[]'::jsonb,'en',now(),NULL,0,0,0)`,
 		publicPost, publicAuthor, protectedPost, protectedAuthor); err != nil {
 		t.Fatalf("seed post-search post fixtures: %v", err)
 	}
-	rows, err := tx.Query(ctx, socialPostSearchSQL, nil, "search fixture", 20, false)
+	rows, err := tx.Query(ctx, advancedSearchPostsSQL("p.created_at DESC,p.id DESC"), nil, "search fixture", 20, false, nil, nil, nil, nil, false)
 	if err != nil {
 		t.Fatalf("execute production anonymous posts-search SQL: %v", err)
 	}

@@ -25,33 +25,6 @@ func logPostSearchFailure(stage, requestID string, err error) {
 	log.Printf("event=post_search_failure stage=%s request_id=%q error_type=%T", stage, requestID, err)
 }
 
-const socialPostSearchSQL = `SELECT p.id::text,p.author_id::text,p.text,p.visibility,p.media_ids,
-        p.language,p.created_at,p.likes_count,p.replies_count,p.reposts_count,
-        a.username,a.display_name,a.avatar_key,a.protected_account,
-        COALESCE((p.author_id=$1::uuid OR EXISTS(SELECT 1 FROM testagram_local.follows f
-            WHERE f.follower_id=$1::uuid AND f.following_id=p.author_id AND f.status='accepted')),false) AS is_following
-        FROM testagram_local.posts p
-        JOIN testagram_local.accounts a ON a.user_id=p.author_id
-        WHERE p.deleted_at IS NULL AND a.account_status='active'
-          AND p.text ILIKE '%' || $2 || '%'
-          AND (NOT $4::boolean OR CASE
-            WHEN jsonb_typeof(p.media_ids)='array' THEN jsonb_array_length(p.media_ids)>0
-            ELSE false
-          END)
-          AND (
-            ($1::uuid IS NULL AND p.visibility='public' AND NOT a.protected_account)
-            OR ($1::uuid IS NOT NULL AND (p.author_id=$1::uuid
-              OR (p.visibility='public' AND NOT a.protected_account)
-              OR (p.visibility='followers' AND EXISTS(SELECT 1 FROM testagram_local.follows f
-                WHERE f.follower_id=$1::uuid AND f.following_id=p.author_id AND f.status='accepted'))))
-          )
-          AND ($1::uuid IS NULL OR NOT EXISTS(SELECT 1 FROM testagram_local.blocks b
-            WHERE (b.blocker_id=$1::uuid AND b.blocked_id=p.author_id)
-               OR (b.blocker_id=p.author_id AND b.blocked_id=$1::uuid)))
-          AND ($1::uuid IS NULL OR NOT EXISTS(SELECT 1 FROM testagram_local.mutes m
-            WHERE m.muter_id=$1::uuid AND m.muted_id=p.author_id))
-        ORDER BY p.created_at DESC,p.id DESC LIMIT $3`
-
 func (s *service) searchAPI(w http.ResponseWriter, r *http.Request) {
 	userID, requestID, ok := s.socialOptionalReadAuth(w, r)
 	if !ok {
@@ -91,7 +64,32 @@ func (s *service) searchAPI(w http.ResponseWriter, r *http.Request) {
 	users := make([]map[string]any, 0)
 
 	if kind == "all" || kind == "posts" {
-		rows, err := s.db.Query(ctx, socialPostSearchSQL, viewer, query, limit, mediaOnly)
+		rows, err := s.db.Query(ctx, `SELECT p.id::text,p.author_id::text,p.text,p.visibility,p.media_ids,
+			p.language,p.created_at,p.likes_count,p.replies_count,p.reposts_count,
+			a.username,a.display_name,a.avatar_key,a.protected_account,
+			COALESCE((p.author_id=$1::uuid OR EXISTS(SELECT 1 FROM testagram_local.follows f
+				WHERE f.follower_id=$1::uuid AND f.following_id=p.author_id AND f.status='accepted')),false) AS is_following
+			FROM testagram_local.posts p
+			JOIN testagram_local.accounts a ON a.user_id=p.author_id
+			WHERE p.deleted_at IS NULL AND a.account_status='active'
+			  AND p.text ILIKE '%' || $2 || '%'
+			  AND (NOT $4::boolean OR CASE
+				WHEN jsonb_typeof(p.media_ids)='array' THEN jsonb_array_length(p.media_ids)>0
+				ELSE false
+			  END)
+			  AND (
+				($1::uuid IS NULL AND p.visibility='public' AND NOT a.protected_account)
+				OR ($1::uuid IS NOT NULL AND (p.author_id=$1::uuid
+				  OR (p.visibility='public' AND NOT a.protected_account)
+				  OR (p.visibility='followers' AND EXISTS(SELECT 1 FROM testagram_local.follows f
+					WHERE f.follower_id=$1::uuid AND f.following_id=p.author_id AND f.status='accepted'))))
+			  )
+			  AND ($1::uuid IS NULL OR NOT EXISTS(SELECT 1 FROM testagram_local.blocks b
+				WHERE (b.blocker_id=$1::uuid AND b.blocked_id=p.author_id)
+				   OR (b.blocker_id=p.author_id AND b.blocked_id=$1::uuid)))
+			  AND ($1::uuid IS NULL OR NOT EXISTS(SELECT 1 FROM testagram_local.mutes m
+				WHERE m.muter_id=$1::uuid AND m.muted_id=p.author_id))
+			ORDER BY p.created_at DESC,p.id DESC LIMIT $3`, viewer, query, limit, mediaOnly)
 		if err != nil {
 			logPostSearchFailure("query", requestID, err)
 			writeJSON(w, http.StatusServiceUnavailable, errorBody("POST_SEARCH_FAILED", "Posts could not be searched", requestID))
