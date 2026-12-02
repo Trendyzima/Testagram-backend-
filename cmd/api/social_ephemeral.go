@@ -27,6 +27,7 @@ type socialDraftCreateInput struct {
 }
 
 type socialStoryCreateInput struct {
+	ClientStoryID string `json:"client_story_id"`
 	MediaKey   string `json:"media_key"`
 	Caption    string `json:"caption"`
 	Visibility string `json:"visibility"`
@@ -396,6 +397,24 @@ LIMIT 100`, uid)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"items": items}, "error": nil, "request_id": rid})
 }
 
+func (s *service) existingSocialStory(ctx context.Context, userID string, input socialStoryCreateInput) (string, time.Time, time.Time, bool, bool, error) {
+	var id, mediaKey, caption, visibility string
+	var createdAt, expiresAt time.Time
+	err := s.db.QueryRow(ctx, `SELECT id::text,media_key,caption,visibility,created_at,expires_at
+		FROM testagram_local.stories
+		WHERE author_id=$1::uuid AND client_story_id=$2`, userID, input.ClientStoryID).Scan(
+		&id, &mediaKey, &caption, &visibility, &createdAt, &expiresAt,
+	)
+	if err == pgx.ErrNoRows {
+		return "", time.Time{}, time.Time{}, false, false, nil
+	}
+	if err != nil {
+		return "", time.Time{}, time.Time{}, false, false, err
+	}
+	conflict := mediaKey != input.MediaKey || caption != input.Caption || visibility != input.Visibility
+	return id, createdAt, expiresAt, true, conflict, nil
+}
+
 func validStoryMediaKey(userID, key string) bool {
 	parts := strings.Split(key, "/")
 	if len(parts) != 3 || parts[0] != "users" || parts[1] != userID || len(parts[2]) != 32 {
@@ -425,13 +444,15 @@ func (s *service) socialStoryCreate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_STORY", "Story payload is invalid", rid))
 		return
 	}
+	input.ClientStoryID = strings.TrimSpace(input.ClientStoryID)
 	input.MediaKey = strings.TrimSpace(input.MediaKey)
 	input.Caption = strings.TrimSpace(input.Caption)
 	input.Visibility = strings.ToLower(strings.TrimSpace(input.Visibility))
 	if input.Visibility == "" {
 		input.Visibility = "followers"
 	}
-	if !validStoryMediaKey(uid, input.MediaKey) || len([]rune(input.Caption)) > 1000 {
+	if len(input.ClientStoryID) < 8 || len(input.ClientStoryID) > 128 ||
+		!validStoryMediaKey(uid, input.MediaKey) || len([]rune(input.Caption)) > 1000 {
 		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_STORY", "Story media key or caption is invalid", rid))
 		return
 	}
@@ -442,6 +463,34 @@ func (s *service) socialStoryCreate(w http.ResponseWriter, r *http.Request) {
 	if input.Visibility != "public" && input.Visibility != "followers" {
 		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_STORY_VISIBILITY", "Story visibility must be public or followers", rid))
 		return
+	}
+	if id, createdAt, expiresAt, found, conflict, err := s.existingSocialStory(r.Context(), uid, input); err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("STORY_CREATE_FAILED", "Story idempotency could not be checked", rid))
+		return
+	} else if found {
+		if conflict {
+			writeJSON(w, http.StatusConflict, errorBody("STORY_IDEMPOTENCY_CONFLICT", "This client_story_id was already used with different story content", rid))
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"id": id, "client_story_id": input.ClientStoryID, "author_id": uid, "media_key": input.MediaKey, "media_type": "image", "caption": input.Caption, "visibility": input.Visibility, "created_at": createdAt, "expires_at": expiresAt, "idempotent_replay": true}, "error": nil, "request_id": rid})
+		return
+	}
+	if input.Caption != "" {
+		if s.moderation == nil {
+			writeJSON(w, http.StatusServiceUnavailable, errorBody("STORY_MODERATION_UNAVAILABLE", "Story publishing is paused because text moderation is not configured", rid))
+			return
+		}
+		moderationCtx, cancelModeration := context.WithTimeout(r.Context(), 12*time.Second)
+		moderation, moderationErr := s.moderation.Analyze(moderationCtx, input.Caption)
+		cancelModeration()
+		if moderationErr != nil {
+			writeJSON(w, http.StatusServiceUnavailable, errorBody("STORY_MODERATION_UNAVAILABLE", "Story moderation is unavailable; no story was published", rid))
+			return
+		}
+		if moderation.Action != "pass" {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"ok": false, "data": moderation, "error": map[string]string{"code": "STORY_REQUIRES_REVIEW", "message": moderation.Reason}, "request_id": rid})
+			return
+		}
 	}
 	var mediaVisibility, contentType, storageProvider string
 	err := s.db.QueryRow(r.Context(), `
@@ -472,14 +521,24 @@ WHERE object_key=$1 AND owner_id=$2::uuid AND status='ready'`, input.MediaKey, u
 	var id string
 	var createdAt, expiresAt time.Time
 	err = s.db.QueryRow(r.Context(), `
-INSERT INTO testagram_local.stories(author_id,media_key,media_type,caption,visibility,expires_at)
-VALUES($1::uuid,$2,$3,$4,$5,now()+interval '24 hours')
-RETURNING id::text,created_at,expires_at`, uid, input.MediaKey, mediaType, input.Caption, input.Visibility).Scan(&id, &createdAt, &expiresAt)
+INSERT INTO testagram_local.stories(author_id,media_key,media_type,caption,visibility,expires_at,client_story_id)
+VALUES($1::uuid,$2,$3,$4,$5,now()+interval '24 hours',$6)
+ON CONFLICT(author_id,client_story_id) DO NOTHING
+RETURNING id::text,created_at,expires_at`, uid, input.MediaKey, mediaType, input.Caption, input.Visibility, input.ClientStoryID).Scan(&id, &createdAt, &expiresAt)
+	if err == pgx.ErrNoRows {
+		if existingID, existingCreated, existingExpires, found, conflict, lookupErr := s.existingSocialStory(r.Context(), uid, input); lookupErr == nil && found && !conflict {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"id": existingID, "client_story_id": input.ClientStoryID, "author_id": uid, "media_key": input.MediaKey, "media_type": mediaType, "caption": input.Caption, "visibility": input.Visibility, "created_at": existingCreated, "expires_at": existingExpires, "idempotent_replay": true}, "error": nil, "request_id": rid})
+			return
+		} else if lookupErr == nil && found && conflict {
+			writeJSON(w, http.StatusConflict, errorBody("STORY_IDEMPOTENCY_CONFLICT", "This client_story_id was already used with different story content", rid))
+			return
+		}
+	}
 	if err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, errorBody("STORY_CREATE_FAILED", "Story could not be created", rid))
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "data": map[string]any{"id": id, "author_id": uid, "media_key": input.MediaKey, "media_type": mediaType, "caption": input.Caption, "visibility": input.Visibility, "created_at": createdAt, "expires_at": expiresAt}, "error": nil, "request_id": rid})
+	writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "data": map[string]any{"id": id, "client_story_id": input.ClientStoryID, "author_id": uid, "media_key": input.MediaKey, "media_type": mediaType, "caption": input.Caption, "visibility": input.Visibility, "created_at": createdAt, "expires_at": expiresAt}, "error": nil, "request_id": rid})
 }
 
 func (s *service) socialStoryRead(w http.ResponseWriter, r *http.Request) {
