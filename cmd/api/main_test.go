@@ -154,6 +154,51 @@ func TestMetricsCountsRequests(t *testing.T) {
 	}
 }
 
+func TestCapabilityWriteRateLimitsFailClosedWhenPostgresIsUnavailable(t *testing.T) {
+	t.Setenv("ALLOWED_ORIGINS", "https://testagram.site")
+	request := httptest.NewRequest(http.MethodPost, "/api/capability", strings.NewReader(`{"capability":"testagram.wallet.mpesa.stk_push","input":{}}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", "Bearer testagram-user-session")
+	request.Header.Set("Origin", "https://testagram.site")
+	response := httptest.NewRecorder()
+	(&service{}).routes().ServeHTTP(response, request)
+
+	if response.Code != http.StatusServiceUnavailable {
+		t.Fatalf("write capability without rate-limit database returned %d, want %d: %s", response.Code, http.StatusServiceUnavailable, response.Body.String())
+	}
+	if !strings.Contains(response.Body.String(), "CAPABILITY_RATE_LIMIT_UNAVAILABLE") {
+		t.Fatalf("missing explicit rate-limit failure code: %s", response.Body.String())
+	}
+}
+
+func TestCapabilityWriteClassificationUsesReadAllowlist(t *testing.T) {
+	for _, capability := range []string{
+		"testagram.wallet.mpesa.stk_push",
+		"testagram.calls.end",
+		"testagram.messages.react",
+		"testagram.notifications.mark_read",
+		"testagram.audio_spaces.superchat",
+		"testagram.profile.update",
+		"testagram.unknown.future_operation",
+	} {
+		if !isWriteCapability(capability) {
+			t.Errorf("%q must receive the stricter write rate limit", capability)
+		}
+	}
+	for _, capability := range []string{
+		"testagram.capabilities.list",
+		"testagram.health.read",
+		"testagram.search.unified",
+		"testagram.conversations.list",
+		"testagram.wallet.mpesa.status",
+		"testagram.audio_spaces.list_live",
+	} {
+		if isWriteCapability(capability) {
+			t.Errorf("%q must receive the read rate limit", capability)
+		}
+	}
+}
+
 func TestCapabilityRequiresBearerForPrivateCalls(t *testing.T) {
 	s := &service{}
 	r := httptest.NewRequest(http.MethodPost, "/api/capability", strings.NewReader(`{"capability":"testagram.posts.create","input":{"content":"hello"}}`))
