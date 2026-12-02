@@ -43,25 +43,38 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f migrations/20261202_social_product
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f migrations/20261202_social_product_backend_rls.sql
 
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
-DO $trusted_roles$
-DECLARE role_name TEXT;
-table_name TEXT;
+SET ROLE service_role;
+DO $service_access$
+DECLARE table_name TEXT;
 n BIGINT;
 BEGIN
-  FOREACH role_name IN ARRAY ARRAY['service_role','testagram_app'] LOOP
-    EXECUTE format('SET ROLE %I',role_name);
-    FOREACH table_name IN ARRAY ARRAY[
-      'social_lists','social_list_members','social_list_posts','post_drafts',
-      'scheduled_posts','stories','story_views','story_reactions','social_reports',
-      'social_moderation_actions','social_moderation_appeals','social_safety_events'
-    ] LOOP
-      EXECUTE format('SELECT count(*) FROM testagram_local.%I',table_name) INTO n;
-      IF n <> 1 THEN RAISE EXCEPTION '% cannot read seeded row from %',role_name,table_name; END IF;
-    END LOOP;
-    RESET ROLE;
+  FOREACH table_name IN ARRAY ARRAY[
+    'social_lists','social_list_members','social_list_posts','post_drafts',
+    'scheduled_posts','stories','story_views','story_reactions','social_reports',
+    'social_moderation_actions','social_moderation_appeals','social_safety_events'
+  ] LOOP
+    EXECUTE format('SELECT count(*) FROM testagram_local.%I',table_name) INTO n;
+    IF n <> 1 THEN RAISE EXCEPTION 'service_role cannot read seeded row from %',table_name; END IF;
   END LOOP;
 END;
-$trusted_roles$;
+$service_access$;
+RESET ROLE;
+SET ROLE testagram_app;
+DO $app_access$
+DECLARE table_name TEXT;
+n BIGINT;
+BEGIN
+  FOREACH table_name IN ARRAY ARRAY[
+    'social_lists','social_list_members','social_list_posts','post_drafts',
+    'scheduled_posts','stories','story_views','story_reactions','social_reports',
+    'social_moderation_actions','social_moderation_appeals','social_safety_events'
+  ] LOOP
+    EXECUTE format('SELECT count(*) FROM testagram_local.%I',table_name) INTO n;
+    IF n <> 1 THEN RAISE EXCEPTION 'testagram_app cannot read seeded row from %',table_name; END IF;
+  END LOOP;
+END;
+$app_access$;
+RESET ROLE;
 DO $client_denial$
 DECLARE table_name TEXT;
 BEGIN
