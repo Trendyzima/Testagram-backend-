@@ -105,7 +105,7 @@ func (s *service) enqueueSocialPrepublicationReview(ctx context.Context, authorI
 func socialPrepublicationPlatformEvent(reviewID, status, visibility string) platformclient.Event {
 	return platformclient.Event{
 		IdempotencyKey: "moderation-review-decision:" + reviewID,
-		EventName: "social.moderation.review.decided",
+		EventName:      "social.moderation.review.decided",
 		Properties: map[string]any{
 			"status":     status,
 			"visibility": visibility,
