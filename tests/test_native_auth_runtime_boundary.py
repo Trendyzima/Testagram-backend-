@@ -81,6 +81,45 @@ class NativeAuthRuntimeBoundaryTests(unittest.TestCase):
         self.assertIn("logout revokes both access and refresh credentials", smoke)
         self.assertIn("logout-all revokes access and refresh credentials across the account", smoke)
 
+    def test_retired_external_moderation_vendor_is_absent_from_runtime(self):
+        runtime_roots = (
+            "cmd", "internal", "admin-console", "deploy", "cloudflare",
+            "infra", ".github/workflows", "scripts",
+        )
+        paths = [ROOT / name for name in RUNTIME_FILES]
+        for root_name in runtime_roots:
+            root = ROOT / root_name
+            if root.exists():
+                paths.extend(
+                    path for path in root.rglob("*")
+                    if path.is_file()
+                    and path.suffix.lower() in TEXT_SUFFIXES
+                    and not path.relative_to(ROOT).as_posix().startswith("scripts/archive/")
+                )
+
+        offenders = []
+        for path in sorted(set(paths)):
+            if not path.is_file():
+                continue
+            try:
+                content = path.read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                continue
+            for line_number, line in enumerate(content.splitlines(), start=1):
+                if "onspace" in line.lower() or "ai.onspace.ai" in line.lower():
+                    offenders.append(f"{path.relative_to(ROOT)}:{line_number}: retired moderation vendor reference")
+
+        self.assertEqual(
+            offenders,
+            [],
+            "The retired external moderation vendor must not re-enter runtime or deployment configuration:\\n"
+            + "\\n".join(offenders),
+        )
+        self.assertFalse(
+            (ROOT / "internal" / "moderation").exists(),
+            "The retired external moderation client package must remain removed",
+        )
+
     def test_retired_provider_is_absent_from_runtime_and_deployment_inputs(self):
         paths = [ROOT / name for name in RUNTIME_FILES]
         for root_name in RUNTIME_ROOTS:
