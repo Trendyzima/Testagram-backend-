@@ -29,7 +29,7 @@ docker run --rm -v "$backup_dir:/backup:ro" postgres:17-alpine \
 
 echo "Verified pre-migration backup: $backup"
 echo "SHA-256: $(cut -d ' ' -f1 "$checksum")"
-read -r -p "Type APPLY-RUNTIME-MIGRATIONS to apply messaging, notifications, polls, TV, media and wallet migrations: " confirm
+read -r -p "Type APPLY-RUNTIME-MIGRATIONS to apply social data policies, messaging, notifications, polls, TV, media and wallet migrations: " confirm
 if [[ "$confirm" != "APPLY-RUNTIME-MIGRATIONS" ]]; then
   echo "Cancelled. Backup retained; no migrations were applied."
   exit 0
@@ -38,6 +38,7 @@ fi
 migrations=(
   20261108_testagram_polls.sql
   20261202_client_backend_rls_policies.sql
+  20261202_social_product_backend_rls.sql
   20261108_communication_core.sql
   20261122_communication_media_encryption_truth.sql
   20261125_unverified_communication_e2ee_fail_closed.sql
@@ -66,6 +67,8 @@ SELECT
   to_regclass('testagram_local.polls') IS NOT NULL
   AND to_regclass('testagram_local.conversations') IS NOT NULL
   AND (SELECT count(*) FROM pg_policies WHERE schemaname='testagram_local' AND policyname IN ('polls_backend_service_access','poll_options_backend_service_access','poll_votes_backend_service_access','thread_reposts_backend_service_access','thread_likes_backend_service_access','thread_bookmarks_backend_service_access')) = 6
+  AND (SELECT count(*) FROM pg_policies WHERE schemaname='testagram_local' AND policyname IN ('social_lists_backend_service_access','social_list_members_backend_service_access','social_list_posts_backend_service_access','post_drafts_backend_service_access','scheduled_posts_backend_service_access','stories_backend_service_access','story_views_backend_service_access','story_reactions_backend_service_access','social_reports_backend_service_access','social_moderation_actions_backend_service_access','social_moderation_appeals_backend_service_access','social_safety_events_backend_service_access')) = 12
+  AND (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='testagram_local' AND c.relname IN ('social_lists','social_list_members','social_list_posts','post_drafts','scheduled_posts','stories','story_views','story_reactions','social_reports','social_moderation_actions','social_moderation_appeals','social_safety_events') AND c.relrowsecurity) = 12
   AND to_regclass('testagram_local.messages') IS NOT NULL
   AND to_regclass('testagram_local.call_sessions') IS NOT NULL
   AND to_regclass('testagram_local.communication_outbox') IS NOT NULL
