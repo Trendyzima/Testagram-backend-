@@ -150,6 +150,7 @@ func TestMediaCDNOriginPostgresIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open media-origin PostgreSQL pool: %v", err)
 	}
+	defer db.Close()
 	suffix := time.Now().UnixNano() % 0xffffffffffff
 	ownerID := fmt.Sprintf("00000000-0000-4000-8000-%012x", suffix)
 	viewerID := fmt.Sprintf("10000000-0000-4000-8000-%012x", suffix)
@@ -199,6 +200,11 @@ CREATE TABLE IF NOT EXISTS testagram_local.blocks (
 );`); err != nil {
 		t.Fatalf("prepare isolated story visibility fixtures: %v", err)
 	}
+	defer func() {
+		_, _ = db.Exec(context.Background(), "DELETE FROM testagram_local.stories WHERE author_id=$1::uuid", ownerID)
+		_, _ = db.Exec(context.Background(), "DELETE FROM testagram_local.accounts WHERE user_id IN ($1::uuid,$2::uuid)", ownerID, viewerID)
+		_, _ = db.Exec(context.Background(), "DELETE FROM testagram_media.assets WHERE owner_id=$1", ownerID)
+	}()
 	if _, err := db.Exec(ctx, `INSERT INTO testagram_local.accounts(user_id,account_status,protected_account)
 		VALUES($1::uuid,'active',false),($2::uuid,'active',false)`, ownerID, viewerID); err != nil {
 		t.Fatalf("insert CDN story accounts: %v", err)
@@ -214,12 +220,6 @@ CREATE TABLE IF NOT EXISTS testagram_local.blocks (
 	insertAsset(quarantinedKey, ownerID, "public", "quarantined")
 	insertAsset(deletedKey, ownerID, "public", "deleted")
 	insertAsset(mismatchedKey, ownerID, "public", "ready")
-	defer func() {
-		_, _ = db.Exec(context.Background(), "DELETE FROM testagram_local.stories WHERE author_id=$1::uuid", ownerID)
-		_, _ = db.Exec(context.Background(), "DELETE FROM testagram_local.accounts WHERE user_id IN ($1::uuid,$2::uuid)", ownerID, viewerID)
-		_, _ = db.Exec(context.Background(), "DELETE FROM testagram_media.assets WHERE owner_id=$1", ownerID)
-		db.Close()
-	}()
 
 	var mu sync.Mutex
 	var seenMethods []string
