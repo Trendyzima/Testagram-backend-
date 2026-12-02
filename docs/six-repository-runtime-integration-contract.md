@@ -36,7 +36,7 @@ Instabox VPS, operated through the Data Centre control plane, is the sole suppor
 - Internal endpoint: `POST /v1/feed/rank`; readiness: `GET /readyz`.
 - Backend sends `Authorization: Bearer <ALGORITHM_INTERNAL_TOKEN>`, `X-Testagram-API-Version: 1`, and `X-Request-ID`.
 - Candidate request is bounded to 200 candidates; requested result limit is at most 50.
-- Algorithm may return only IDs from the submitted candidate set. Backend validates the response and rechecks current visibility, blocks, follows and moderation before hydrating canonical posts.
+- Algorithm may return only IDs from the submitted candidate set. Backend validates the response and rechecks current visibility, blocks, follows and moderation before hydrating canonical posts. Ranking explanation values are a closed allowlist (`from-followed-account`, `recent`, `matches-interests`, `quality-signal`, `constructive-conversation`); unknown reason codes fail the ranking response and trigger the documented chronological fallback rather than reaching clients.
 - Deployment contract for the current `cmd/api` runtime: `ALGORITHM_URL=http://algorithm:8092` and `ALGORITHM_INTERNAL_TOKEN` must match Algorithm's `INTERNAL_TOKEN`. The retired Fresh API is not a supported runtime caller and must not be reintroduced as a compatibility fallback.
 
 ### Backend <-> Federated Content
