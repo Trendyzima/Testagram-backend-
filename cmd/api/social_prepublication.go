@@ -102,14 +102,13 @@ func (s *service) enqueueSocialPrepublicationReview(ctx context.Context, authorI
 	return reviewID, true, nil
 }
 
-
 func socialPrepublicationPlatformEvent(status, visibility string) platformclient.Event {
 	return platformclient.Event{
 		EventName: "social.moderation.review.decided",
 		Properties: map[string]any{
-			"status": status,
+			"status":     status,
 			"visibility": visibility,
-			"source": "backend_prepublication_review",
+			"source":     "backend_prepublication_review",
 		},
 	}
 }
