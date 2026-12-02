@@ -32,6 +32,7 @@ type FeatureFlag struct {
 }
 
 type Event struct {
+	IdempotencyKey string         `json:"idempotency_key,omitempty"`
 	EventName   string         `json:"event_name"`
 	UserID      *string        `json:"user_id,omitempty"`
 	SessionHash string         `json:"session_hash,omitempty"`
@@ -119,8 +120,12 @@ func (c *Client) GetPublicFeatureFlag(ctx context.Context, key string) (json.Raw
 
 func (c *Client) PublishEvent(ctx context.Context, event Event) error {
 	event.EventName = strings.TrimSpace(event.EventName)
+	event.IdempotencyKey = strings.TrimSpace(event.IdempotencyKey)
 	if event.EventName == "" || len(event.EventName) > 160 {
 		return errors.New("invalid platform event name")
+	}
+	if event.IdempotencyKey != "" && !validIdempotencyKey(event.IdempotencyKey) {
+		return errors.New("invalid platform event idempotency key")
 	}
 	if event.Properties == nil {
 		event.Properties = map[string]any{}
@@ -195,6 +200,19 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte, expec
 		return errors.New("platform API returned invalid JSON")
 	}
 	return nil
+}
+
+func validIdempotencyKey(key string) bool {
+	if key == "" || len(key) > 160 {
+		return false
+	}
+	for _, r := range key {
+		if !(r == '-' || r == '_' || r == '.' || r == ':' ||
+			(r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')) {
+			return false
+		}
+	}
+	return true
 }
 
 func validKey(key string) bool {
