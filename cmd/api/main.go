@@ -346,7 +346,7 @@ func (s *service) metricsText() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# HELP testagram_http_requests_total Total HTTP requests handled by this process.\n# TYPE testagram_http_requests_total counter\ntestagram_http_requests_total %d\n", s.requests.Load())
 	fmt.Fprintf(&b, "# HELP testagram_rate_limited_requests_total Requests denied by the shared rate limiter.\n# TYPE testagram_rate_limited_requests_total counter\ntestagram_rate_limited_requests_total %d\n", s.rateLimited.Load())
-	fmt.Fprintf(&b, "# HELP testagram_capability_rate_limit_errors_total PostgreSQL rate-limit check failures (fail-open).\n# TYPE testagram_capability_rate_limit_errors_total counter\ntestagram_capability_rate_limit_errors_total %d\n", s.capabilityRateLimitErrors.Load())
+	fmt.Fprintf(&b, "# HELP testagram_capability_rate_limit_errors_total PostgreSQL rate-limit check failures.\n# TYPE testagram_capability_rate_limit_errors_total counter\ntestagram_capability_rate_limit_errors_total %d\n", s.capabilityRateLimitErrors.Load())
 	fmt.Fprintf(&b, "# HELP testagram_algorithm_requests_total Requests sent to the private feed ranker.\n# TYPE testagram_algorithm_requests_total counter\ntestagram_algorithm_requests_total %d\n", s.algorithmRequests.Load())
 	fmt.Fprintf(&b, "# HELP testagram_algorithm_failures_total Ranker failures that triggered chronological fallback.\n# TYPE testagram_algorithm_failures_total counter\ntestagram_algorithm_failures_total %d\n", s.algorithmFailures.Load())
 
@@ -1055,13 +1055,39 @@ func capabilityRateLimitKey(r *http.Request, authorization string) string {
 	return "api:" + hex.EncodeToString(sum[:])
 }
 
+// isWriteCapability uses a read allowlist rather than suffix guessing. Capability
+// names such as wallet.mpesa.stk_push, calls.end and messages.react are writes
+// even though their names do not end in a conventional CRUD suffix. Unknown
+// capabilities receive the stricter write budget by default.
 func isWriteCapability(capability string) bool {
-	for _, suffix := range []string{".create", ".add", ".remove", ".update", ".delete", ".send", ".upload"} {
-		if strings.HasSuffix(capability, suffix) {
-			return true
-		}
+	switch strings.TrimSpace(capability) {
+	case "testagram.capabilities.list",
+		"testagram.health.read",
+		"testagram.news.trending",
+		"testagram.search.unified",
+		"testagram.conversations.list",
+		"testagram.messages.list",
+		"testagram.calls.list",
+		"testagram.calls.get",
+		"testagram.posts.like.state",
+		"testagram.posts.repost.state",
+		"testagram.notifications.list",
+		"testagram.notifications.rank",
+		"testagram.follow_requests.list",
+		"testagram.social.profile.resolve",
+		"testagram.wallet.mpesa.status",
+		"testagram.wallet.balance",
+		"testagram.wallet.transactions.list",
+		"testagram.wallet.recipient.resolve",
+		"testagram.wallet.transfer.status",
+		"testagram.audio_spaces.list_live",
+		"testagram.audio_spaces.pending_speaker_requests",
+		"testagram.audio_spaces.get",
+		"testagram.audio_spaces.my_status":
+		return false
+	default:
+		return true
 	}
-	return false
 }
 
 func (s *service) capability(w http.ResponseWriter, r *http.Request) {
@@ -1123,9 +1149,13 @@ func (s *service) capability(w http.ResponseWriter, r *http.Request) {
 	allowed, retryAfter, rateErr := s.checkCapabilityRateLimit(ctx, capabilityRateLimitKey(r, authorization), limit)
 	cancel()
 	if rateErr != nil {
-		// Rate limiting is defense in depth; a PostgreSQL outage must not take
-		// the capability gateway offline. Never log the caller's identity key.
+		// Reads may continue during a rate-limit-store outage, but every write
+		// fails closed. Never log the caller's identity key.
 		s.capabilityRateLimitErrors.Add(1)
+		if isWriteCapability(body.Capability) {
+			writeJSON(w, http.StatusServiceUnavailable, errorBody("CAPABILITY_RATE_LIMIT_UNAVAILABLE", "Write protection is temporarily unavailable", id))
+			return
+		}
 	} else if !allowed {
 		s.rateLimited.Add(1)
 		if retryAfter < 1 {
