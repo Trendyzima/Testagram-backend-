@@ -1,0 +1,40 @@
+name: Least-privilege Backend runtime database role
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "migrations/20261202_runtime_backend_role.sql"
+      - "scripts/test-runtime-backend-role.sh"
+      - ".github/workflows/runtime-backend-role.yml"
+  push:
+    branches: [main]
+    paths:
+      - "migrations/20261202_runtime_backend_role.sql"
+      - "scripts/test-runtime-backend-role.sh"
+      - ".github/workflows/runtime-backend-role.yml"
+permissions:
+  contents: read
+jobs:
+  runtime-role:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Verify runtime role isolation and default grants
+        env:
+          DATABASE_URL: postgres://postgres:ci-only-password@localhost:5432/postgres?sslmode=disable
+        run: bash scripts/test-runtime-backend-role.sh
