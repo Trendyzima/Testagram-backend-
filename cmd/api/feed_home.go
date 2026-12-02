@@ -682,6 +682,12 @@ WHERE a.status='ready' AND a.object_key = ANY($1::text[])`, ids)
 			if !ok || asset.OwnerID != posts[i].UserID {
 				continue
 			}
+			protectedAccount, _ := posts[i].Author["protected_account"].(bool)
+			if !mediaVisibilityMatchesPost(asset.Visibility, posts[i].Visibility, protectedAccount) {
+				// A stale or corrupted post/media link must never turn a private
+				// object into a public URL or a viewer assertion for the wrong audience.
+				continue
+			}
 			mediaURL := ""
 			if asset.Visibility == "public" {
 				mediaURL = publicMediaURLForStorage(asset.ObjectKey, asset.OwnerID, asset.StorageNamespace, asset.StorageProvider)
