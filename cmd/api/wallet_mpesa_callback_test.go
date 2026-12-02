@@ -4,10 +4,10 @@ import "testing"
 
 func TestMpesaResultCodeMatches(t *testing.T) {
 	tests := []struct {
-		name string
-		result map[string]any
+		name     string
+		result   map[string]any
 		expected int
-		want bool
+		want     bool
 	}{
 		{"success matches", map[string]any{"ResponseCode": "0", "ResultCode": "0"}, 0, true},
 		{"provider failure matches", map[string]any{"ResponseCode": "0", "ResultCode": "1032"}, 1032, true},
