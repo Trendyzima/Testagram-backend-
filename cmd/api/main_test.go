@@ -300,18 +300,28 @@ func TestPrivateMediaDownloadURLFailsClosedWithoutIdentityDatabase(t *testing.T)
 	}
 }
 
-func TestMediaQuarantineRequiresOperatorToken(t *testing.T) {
+func TestMediaQuarantineIsPrivateAndRequiresOperatorToken(t *testing.T) {
 	t.Setenv("MEDIA_MODERATION_TOKEN", "")
-	r := httptest.NewRequest(http.MethodPost, "/internal/media/quarantine", strings.NewReader(`{"key":"users/user-123/0123456789abcdef0123456789abcdef","reason":"policy violation"}`))
-	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("X-Testagram-Moderator-ID", "moderator-1")
-	w := httptest.NewRecorder()
-	(&service{}).routes().ServeHTTP(w, r)
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("status=%d want=%d body=%s", w.Code, http.StatusUnauthorized, w.Body.String())
+	newRequest := func() *http.Request {
+		r := httptest.NewRequest(http.MethodPost, "/internal/media/quarantine", strings.NewReader(`{"key":"users/user-123/0123456789abcdef0123456789abcdef","reason":"policy violation"}`))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Testagram-Moderator-ID", "moderator-1")
+		return r
 	}
-	if !strings.Contains(w.Body.String(), "MODERATION_UNAUTHORIZED") {
-		t.Fatalf("expected moderation authorization error, got %s", w.Body.String())
+	s := &service{}
+	publicResponse := httptest.NewRecorder()
+	s.routes().ServeHTTP(publicResponse, newRequest())
+	if publicResponse.Code != http.StatusNotFound {
+		t.Fatalf("public listener status=%d want=%d body=%s", publicResponse.Code, http.StatusNotFound, publicResponse.Body.String())
+	}
+
+	privateResponse := httptest.NewRecorder()
+	s.internalRoutes().ServeHTTP(privateResponse, newRequest())
+	if privateResponse.Code != http.StatusUnauthorized {
+		t.Fatalf("private listener status=%d want=%d body=%s", privateResponse.Code, http.StatusUnauthorized, privateResponse.Body.String())
+	}
+	if !strings.Contains(privateResponse.Body.String(), "MODERATION_UNAUTHORIZED") {
+		t.Fatalf("expected moderation authorization error, got %s", privateResponse.Body.String())
 	}
 }
 
