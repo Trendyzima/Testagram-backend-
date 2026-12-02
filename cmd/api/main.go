@@ -1533,7 +1533,7 @@ func main() {
 	if federationBackendToken != "" && len(federationBackendToken) < 32 {
 		log.Fatal("FEDERATION_BACKEND_INTERNAL_TOKEN must contain at least 32 characters")
 	}
-	// No external moderation vendor is configured. Publishing stays fail-closed until the native moderation workflow is implemented and accepted.	
+	// No external moderation vendor is configured. Publishing stays fail-closed until the native moderation workflow is implemented and accepted.
 	federationPublicBaseURL, federationURLerr := normalizeFederationPublicBaseURL(env("FEDERATION_PUBLIC_BASE_URL", "https://federation.testagram.site"))
 	if federationURLerr != nil {
 		log.Fatalf("configure public Federation origin: %v", federationURLerr)
