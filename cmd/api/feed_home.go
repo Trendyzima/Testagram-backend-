@@ -277,9 +277,17 @@ func orderHomeFeedByRanking(posts []homeFeedPost, ranked []algorithmclient.Ranke
 		byID[post.ID] = post
 	}
 	ordered := make([]homeFeedPost, 0, len(posts))
+	seenRanked := make(map[string]struct{}, len(ranked))
 	for _, item := range ranked {
+		if item.ID == "" {
+			return posts, false
+		}
+		if _, duplicate := seenRanked[item.ID]; duplicate {
+			return posts, false
+		}
+		seenRanked[item.ID] = struct{}{}
 		post, ok := byID[item.ID]
-		if !ok {
+		if !ok || math.IsNaN(item.Score) || math.IsInf(item.Score, 0) {
 			return posts, false
 		}
 		post.RankingScore = item.Score
