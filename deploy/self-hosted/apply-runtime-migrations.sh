@@ -37,6 +37,7 @@ fi
 
 migrations=(
   20261108_testagram_polls.sql
+  20261202_client_backend_rls_policies.sql
   20261108_communication_core.sql
   20261122_communication_media_encryption_truth.sql
   20261125_unverified_communication_e2ee_fail_closed.sql
@@ -64,6 +65,7 @@ result="$(docker compose --env-file "$env_file" -f "$compose_file" exec -T postg
 SELECT
   to_regclass('testagram_local.polls') IS NOT NULL
   AND to_regclass('testagram_local.conversations') IS NOT NULL
+  AND (SELECT count(*) FROM pg_policies WHERE schemaname='testagram_local' AND policyname IN ('polls_backend_service_access','poll_options_backend_service_access','poll_votes_backend_service_access','thread_reposts_backend_service_access','thread_likes_backend_service_access','thread_bookmarks_backend_service_access')) = 6
   AND to_regclass('testagram_local.messages') IS NOT NULL
   AND to_regclass('testagram_local.call_sessions') IS NOT NULL
   AND to_regclass('testagram_local.communication_outbox') IS NOT NULL
