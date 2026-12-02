@@ -70,8 +70,10 @@ class EdgeProxySharedSecretTests(unittest.TestCase):
         end = self.workflow.index("      - name: Ensure Data Centre R2 media and metadata buckets exist", start)
         machine = self.workflow[start:end]
         self.assertIn('if [[ "$creation_succeeded" != true ]]', machine)
-        self.assertIn('if [[ "$start_succeeded" != true ]]', machine)
-        self.assertIn('if [[ "$state" != "running" || "$ready" != "true" ]]', machine)
+        self.assertIn('if [[ "$lifecycle_succeeded" != true ]]', machine)
+        self.assertIn('if [[ "$state" != "running" || "$ready" != "true" || "$desired_state" != "running" ]]', machine)
+        self.assertIn('lifecycle_endpoint="$API/v1/machines/$machine_id/wake"', machine)
+        self.assertIn('scripts/instabox-machine-lifecycle.py', machine)
         self.assertIn("did not become ready within 300 seconds", machine)
         self.assertIn("exit 1", machine)
 

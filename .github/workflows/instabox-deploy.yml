@@ -93,8 +93,9 @@ jobs:
           python3 tests/test_instabox_exec_transport.py -v
           python3 tests/test_instabox_python_runtime.py -v
           python3 tests/test_instabox_host_preflight.py -v
+          python3 tests/test_instabox_machine_lifecycle.py -v
           bash -n deploy/self-hosted/configure-instabox-docker-data-root.sh
-          python3 -m py_compile scripts/instabox-exec.py scripts/instabox-host-preflight.py scripts/verify-instabox-machine-spec.py scripts/audit-postgres-runtime.py
+          python3 -m py_compile scripts/instabox-exec.py scripts/instabox-host-preflight.py scripts/verify-instabox-machine-spec.py scripts/instabox-machine-lifecycle.py scripts/audit-postgres-runtime.py
       - name: Exercise native identity migrations against PostgreSQL
         run: |
           bash -n scripts/test-identity-registration-migration.sh
@@ -128,8 +129,7 @@ jobs:
           # and never retry permanent 4xx responses.
           inventory_response="$(mktemp)"
           machine_response="$(mktemp)"
-          start_response="$(mktemp)"
-          trap 'rm -f "$inventory_response" "$machine_response" "$start_response"' EXIT
+          trap 'rm -f "$inventory_response" "$machine_response"' EXIT
           inventory_status="$(curl --silent --show-error --connect-timeout 10 --max-time 30 \
             --retry 3 --retry-connrefused --retry-delay 2 --retry-max-time 45 \
             -o "$inventory_response" -w '%{http_code}' \
@@ -149,8 +149,8 @@ jobs:
           # This job only runs after confirm_diagnostic_wake or production
           # confirmation. Exec cannot inspect a paused machine, so wake it first.
           machine_status="$(mktemp)"
-          operation_response="$(mktemp)"
-          trap 'rm -f "$inventory_response" "$machine_response" "$start_response" "$machine_status" "$operation_response"' EXIT
+          lifecycle_response="$(mktemp)"
+          trap 'rm -f "$inventory_response" "$machine_response" "$machine_status" "$lifecycle_response"' EXIT
           status_code="$(curl --silent --show-error --connect-timeout 10 --max-time 30 \
             -o "$machine_status" -w '%{http_code}' \
             -H "X-API-Key: $INSTABOX_API_KEY" \
@@ -161,54 +161,114 @@ jobs:
             exit 1
           fi
           machine="$(cat "$machine_status")"
-          state="$(jq -r '.state // empty' <<<"$machine")"
-          ready="$(jq -r '.runtime.ready // false' <<<"$machine")"
-          if [[ "$state" != "running" || "$ready" != "true" ]]; then
-            echo "Waking the explicitly authorized InstaBox machine before the read-only network probe (state=$state, ready=$ready)."
-            start_status="$(curl --silent --show-error --connect-timeout 10 --max-time 30 \
+          lifecycle_decision="$(python3 scripts/instabox-machine-lifecycle.py <<<"$machine")" || {
+            echo "::error::InstaBox diagnostic lifecycle state is not safe."
+            jq -c '.' <<<"$lifecycle_decision" 2>/dev/null || true
+            exit 1
+          }
+          lifecycle_action="$(jq -r '.action // empty' <<<"$lifecycle_decision")"
+          echo "Authorized diagnostic lifecycle decision: $lifecycle_action"
+          if [[ "$lifecycle_action" == "wake" || "$lifecycle_action" == "start" ]]; then
+            if [[ "$lifecycle_action" == "wake" ]]; then
+              lifecycle_endpoint="https://api.instabox.sh/v1/machines/$INSTABOX_MACHINE_ID/wake"
+              lifecycle_label="wake"
+            else
+              lifecycle_endpoint="https://api.instabox.sh/v1/machines/$INSTABOX_MACHINE_ID/start"
+              lifecycle_label="start"
+            fi
+            lifecycle_status="$(curl --silent --show-error --connect-timeout 10 --max-time 30 \
               --retry 3 --retry-connrefused --retry-delay 2 --retry-max-time 45 \
-              -o "$start_response" -w '%{http_code}' -X POST \
+              -o "$lifecycle_response" -w '%{http_code}' -X POST \
               -H "X-API-Key: $INSTABOX_API_KEY" \
-              -H "Idempotency-Key: testagram-diagnostic-wake-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
-              -H "Content-Type: application/json" -d '{}' \
-              "https://api.instabox.sh/v1/machines/$INSTABOX_MACHINE_ID/start")"
-            if [[ "$start_status" != 2?? ]]; then
-              echo "::error::InstaBox diagnostic wake failed (HTTP $start_status)."
-              jq -c '.error // .message // .' "$start_response" 2>/dev/null || head -c 2000 "$start_response"
+              -H "Idempotency-Key: testagram-diagnostic-${lifecycle_label}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+              -H "Content-Type: application/json" -d '{}' "$lifecycle_endpoint")"
+            lifecycle_payload="$(cat "$lifecycle_response")"
+            operation_id=""
+            if [[ "$lifecycle_status" == 409 ]]; then
+              lifecycle_error_code="$(jq -r '.error.code // empty' <<<"$lifecycle_payload")"
+              if [[ "$lifecycle_error_code" == "operation_conflict" ]]; then
+                operation_id="$(jq -r '.error.operationId // empty' <<<"$lifecycle_payload")"
+              fi
+            elif [[ "$lifecycle_status" == 2?? ]]; then
+              operation_id="$(jq -r '.operation.id // .id // empty' <<<"$lifecycle_payload")"
+            else
+              echo "::error::InstaBox diagnostic $lifecycle_label failed (HTTP $lifecycle_status)."
+              jq -c '.error // .' <<<"$lifecycle_payload" 2>/dev/null || head -c 2000 "$lifecycle_response"
               exit 1
             fi
-            operation_id="$(jq -r '.id // empty' "$start_response")"
-            if [[ -z "$operation_id" ]]; then
-              echo "::error::InstaBox accepted the wake request without returning an operation ID."
-              jq -c '.' "$start_response"
+            if [[ -n "$operation_id" ]]; then
+              lifecycle_succeeded=false
+              for attempt in $(seq 1 60); do
+                operation_response="$(curl -fsS -H "X-API-Key: $INSTABOX_API_KEY" "https://api.instabox.sh/v1/operations/$operation_id")"
+                operation_state="$(jq -r '.state // empty' <<<"$operation_response")"
+                if [[ "$operation_state" == "succeeded" ]]; then
+                  lifecycle_succeeded=true
+                  break
+                fi
+                if [[ "$operation_state" == "failed" ]]; then
+                  echo "::error::InstaBox diagnostic $lifecycle_label operation failed."
+                  jq -c '.error // .' <<<"$operation_response"
+                  exit 1
+                fi
+                sleep 5
+              done
+              if [[ "$lifecycle_succeeded" != true ]]; then
+                echo "::error::InstaBox diagnostic $lifecycle_label timed out."
+                exit 1
+              fi
+            else
+              immediate_state="$(jq -r '.machine.state // .state // empty' <<<"$lifecycle_payload")"
+              immediate_ready="$(jq -r '.machine.runtime.ready // .runtime.ready // false' <<<"$lifecycle_payload")"
+              if [[ "$immediate_state" != "running" || "$immediate_ready" != "true" ]]; then
+                echo "::error::InstaBox diagnostic $lifecycle_label returned neither an operation nor a ready machine."
+                jq -c '.error // .' <<<"$lifecycle_payload" 2>/dev/null || true
+                exit 1
+              fi
+            fi
+          elif [[ "$lifecycle_action" != "none" && "$lifecycle_action" != "wait" ]]; then
+            echo "::error::Unsupported InstaBox diagnostic lifecycle action '$lifecycle_action'."
+            exit 1
+          fi
+
+          ready=false
+          for attempt in $(seq 1 60); do
+            status_code="$(curl --silent --show-error --connect-timeout 10 --max-time 30 \
+              -o "$machine_status" -w '%{http_code}' \
+              -H "X-API-Key: $INSTABOX_API_KEY" \
+              "https://api.instabox.sh/v1/machines/$INSTABOX_MACHINE_ID")"
+            if [[ "$status_code" != 2?? ]]; then
+              echo "::error::InstaBox status polling failed during diagnostic wake (HTTP $status_code)."
+              jq -c '.error // .message // .' "$machine_status" 2>/dev/null || head -c 2000 "$machine_status"
               exit 1
             fi
-            for attempt in $(seq 1 60); do
-              status_code="$(curl --silent --show-error --connect-timeout 10 --max-time 30 \
-                -o "$machine_status" -w '%{http_code}' \
-                -H "X-API-Key: $INSTABOX_API_KEY" \
-                "https://api.instabox.sh/v1/machines/$INSTABOX_MACHINE_ID")"
-              if [[ "$status_code" != 2?? ]]; then
-                echo "::error::InstaBox status polling failed during diagnostic wake (HTTP $status_code)."
-                jq -c '.error // .message // .' "$machine_status" 2>/dev/null || head -c 2000 "$machine_status"
-                exit 1
-              fi
-              machine="$(cat "$machine_status")"
-              state="$(jq -r '.state // empty' <<<"$machine")"
-              ready="$(jq -r '.runtime.ready // false' <<<"$machine")"
-              [[ "$state" == "running" && "$ready" == "true" ]] && break
-              if [[ "$state" == "error" ]]; then
-                echo "::error::InstaBox entered error state while waking for diagnostic."
-                jq -c '{name,state,runtime,operationId}' <<<"$machine"
-                exit 1
-              fi
-              sleep 5
-            done
-            if [[ "$state" != "running" || "$ready" != "true" ]]; then
-              echo "::error::InstaBox did not become running and ready within 300 seconds for the authorized diagnostic."
+            machine="$(cat "$machine_status")"
+            actual_machine_name="$(jq -r '.name // empty' <<<"$machine")"
+            state="$(jq -r '.state // empty' <<<"$machine")"
+            desired_state="$(jq -r '.desiredState // empty' <<<"$machine")"
+            ready="$(jq -r '.runtime.ready // false' <<<"$machine")"
+            if [[ "$actual_machine_name" != "$INSTABOX_MACHINE_NAME" ]]; then
+              echo "::error::InstaBox machine identity changed during diagnostic wake."
+              exit 1
+            fi
+            if [[ "$desired_state" != "running" ]]; then
+              echo "::error::InstaBox desiredState changed to '$desired_state'; respecting operator intent."
+              exit 1
+            fi
+            if [[ "$state" == "running" && "$ready" == "true" ]]; then
+              ready=true
+              break
+            fi
+            if [[ "$state" == "error" ]]; then
+              echo "::error::InstaBox entered error state while waking for diagnostic."
               jq -c '{name,state,runtime,operationId}' <<<"$machine"
               exit 1
             fi
+            sleep 5
+          done
+          if [[ "$ready" != true ]]; then
+            echo "::error::InstaBox did not become running and ready within 300 seconds for the authorized diagnostic."
+            jq -c '{name,state,desiredState,runtime,operationId}' <<<"$machine"
+            exit 1
           fi
           echo "InstaBox is running and ready; starting the read-only SMTP egress probe."
       - name: Inspect actual InstaBox SMTP egress after authorized wake
@@ -572,47 +632,77 @@ jobs:
             echo "::error::InstaBox machine identity, capacity, or idle-suspend policy does not meet Testagram's deployment requirements."
             exit 1
           fi
-          state="$(jq -r '.state // empty' <<<"$machine")"
-          if [[ "$state" != "running" ]]; then
-            # Lifecycle start is an idempotent write. Retry only connection failures
-            # and transient 5xx/429 responses; never retry a permanent 4xx.
-            start_status="$(curl --silent --show-error --connect-timeout 10 --max-time 30 \
+          # Distinguish provider-confirmed idle auto-suspension from a manual
+          # operator pause/stop. Only auto-suspended machines use /wake; only
+          # unexpectedly stopped machines with desiredState=running use /start.
+          # Provider cooldowns are honored rather than bypassed.
+          lifecycle_decision="$(python3 scripts/instabox-machine-lifecycle.py <<<"$machine")" || {
+            echo "::error::InstaBox lifecycle state is not safe for deployment."
+            jq -c '.' <<<"$lifecycle_decision" 2>/dev/null || true
+            exit 1
+          }
+          lifecycle_action="$(jq -r '.action // empty' <<<"$lifecycle_decision")"
+          echo "InstaBox lifecycle decision: $lifecycle_action ($(jq -r '.reason // empty' <<<"$lifecycle_decision"))"
+          if [[ "$lifecycle_action" == "wake" || "$lifecycle_action" == "start" ]]; then
+            if [[ "$lifecycle_action" == "wake" ]]; then
+              lifecycle_endpoint="$API/v1/machines/$machine_id/wake"
+              lifecycle_label="wake"
+            else
+              lifecycle_endpoint="$API/v1/machines/$machine_id/start"
+              lifecycle_label="start"
+            fi
+            lifecycle_status="$(curl --silent --show-error --connect-timeout 10 --max-time 30 \
               --retry 3 --retry-connrefused --retry-delay 2 --retry-max-time 45 \
               -o "$start_response" -w '%{http_code}' -X POST \
               -H "X-API-Key: $INSTABOX_API_KEY" \
-              -H "Idempotency-Key: testagram-start-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
-              -H "Content-Type: application/json" -d '{}' "$API/v1/machines/$machine_id/start")"
-            if [[ "$start_status" != 2?? ]]; then
-              echo "::error::InstaBox machine start request failed (HTTP $start_status)."
-              jq -c 'if type == "object" then (.error // .message // .) else . end' "$start_response" 2>/dev/null || head -c 2000 "$start_response"
-              exit 1
-            fi
-            started="$(cat "$start_response")"
-            operation_id="$(jq -r '.id // empty' <<<"$started")"
-            if [[ -z "$operation_id" ]]; then
-              echo "::error::InstaBox did not return a machine start operation."
-              jq -c '.error // .' <<<"$started"
-              exit 1
-            fi
-            start_succeeded=false
-            for attempt in $(seq 1 90); do
-              operation="$(curl -fsS -H "X-API-Key: $INSTABOX_API_KEY" "$API/v1/operations/$operation_id")"
-              operation_state="$(jq -r '.state // empty' <<<"$operation")"
-              if [[ "$operation_state" == "succeeded" ]]; then
-                start_succeeded=true
-                break
+              -H "Idempotency-Key: testagram-${lifecycle_label}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+              -H "Content-Type: application/json" -d '{}' "$lifecycle_endpoint")"
+            lifecycle_payload="$(cat "$start_response")"
+            operation_id=""
+            if [[ "$lifecycle_status" == 409 ]]; then
+              lifecycle_error_code="$(jq -r '.error.code // empty' <<<"$lifecycle_payload")"
+              if [[ "$lifecycle_error_code" == "operation_conflict" ]]; then
+                operation_id="$(jq -r '.error.operationId // empty' <<<"$lifecycle_payload")"
               fi
-              if [[ "$operation_state" == "failed" ]]; then
-                echo "::error::InstaBox machine start failed."
-                jq -c '.error // .' <<<"$operation"
+            elif [[ "$lifecycle_status" == 2?? ]]; then
+              operation_id="$(jq -r '.operation.id // .id // empty' <<<"$lifecycle_payload")"
+            else
+              echo "::error::InstaBox machine $lifecycle_label request failed (HTTP $lifecycle_status)."
+              jq -c '.error // .' <<<"$lifecycle_payload" 2>/dev/null || head -c 2000 "$start_response"
+              exit 1
+            fi
+            if [[ -z "$operation_id" ]]; then
+              immediate_ready="$(jq -r '.machine.runtime.ready // .runtime.ready // false' <<<"$lifecycle_payload")"
+              immediate_state="$(jq -r '.machine.state // .state // empty' <<<"$lifecycle_payload")"
+              if [[ "$immediate_state" != "running" || "$immediate_ready" != "true" ]]; then
+                echo "::error::InstaBox $lifecycle_label did not return an operation or a ready machine."
+                jq -c '.error // .' <<<"$lifecycle_payload" 2>/dev/null || true
                 exit 1
               fi
-              sleep 5
-            done
-            if [[ "$start_succeeded" != true ]]; then
-              echo "::error::Timed out waiting for InstaBox machine start to succeed."
-              exit 1
+            else
+              lifecycle_succeeded=false
+              for attempt in $(seq 1 90); do
+                operation="$(curl -fsS -H "X-API-Key: $INSTABOX_API_KEY" "$API/v1/operations/$operation_id")"
+                operation_state="$(jq -r '.state // empty' <<<"$operation")"
+                if [[ "$operation_state" == "succeeded" ]]; then
+                  lifecycle_succeeded=true
+                  break
+                fi
+                if [[ "$operation_state" == "failed" ]]; then
+                  echo "::error::InstaBox machine $lifecycle_label operation failed."
+                  jq -c '.error // .' <<<"$operation"
+                  exit 1
+                fi
+                sleep 5
+              done
+              if [[ "$lifecycle_succeeded" != true ]]; then
+                echo "::error::Timed out waiting for InstaBox machine $lifecycle_label operation."
+                exit 1
+              fi
             fi
+          elif [[ "$lifecycle_action" != "none" && "$lifecycle_action" != "wait" ]]; then
+            echo "::error::Unsupported InstaBox lifecycle action '$lifecycle_action'."
+            exit 1
           fi
 
           ready=false
@@ -620,9 +710,14 @@ jobs:
             machine="$(curl -fsS -H "X-API-Key: $INSTABOX_API_KEY" "$API/v1/machines/$machine_id")"
             actual_machine_name="$(jq -r '.name // empty' <<<"$machine")"
             state="$(jq -r '.state // empty' <<<"$machine")"
+            desired_state="$(jq -r '.desiredState // empty' <<<"$machine")"
             ready="$(jq -r '.runtime.ready // false' <<<"$machine")"
             if [[ "$actual_machine_name" != "$EXPECTED_MACHINE_NAME" ]]; then
               echo "::error::InstaBox machine identity changed during readiness polling."
+              exit 1
+            fi
+            if [[ "$desired_state" != "running" ]]; then
+              echo "::error::InstaBox desiredState changed to '$desired_state' during deployment; respecting operator intent."
               exit 1
             fi
             if [[ "$state" == "running" && "$ready" == "true" ]]; then break; fi
@@ -634,14 +729,14 @@ jobs:
             sleep 5
           done
 
-          if [[ "$state" != "running" || "$ready" != "true" ]]; then
+          if [[ "$state" != "running" || "$ready" != "true" || "$desired_state" != "running" ]]; then
             echo "::error::InstaBox machine '$EXPECTED_MACHINE_NAME' did not become ready within 300 seconds; refusing deployment."
             jq -c '{name, state, runtime, operationId}' <<<"$machine"
             exit 1
           fi
 
           echo "machine_id=$machine_id" >> "$GITHUB_OUTPUT"
-          echo "Verified intended InstaBox machine '$EXPECTED_MACHINE_NAME' is running and ready."
+          echo "Verified intended InstaBox machine '$EXPECTED_MACHINE_NAME' is running, ready, and still desiredState=running."
       - name: Ensure Data Centre R2 media and metadata buckets exist
         if: steps.media-gates.outputs.media_enabled == 'true'
         id: r2-media-buckets
