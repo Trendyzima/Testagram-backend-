@@ -65,10 +65,10 @@ DECLARE t TEXT; rels TEXT;
 BEGIN
   rels := 'testagram_local.conversations,testagram_local.conversation_members,testagram_local.messages,testagram_local.message_reactions,testagram_local.message_stars,testagram_local.call_sessions,testagram_local.call_participants,testagram_local.communication_outbox,testagram_local.wallets,testagram_local.wallet_transfers,testagram_local.wallet_ledger_entries,testagram_local.wallet_transactions,testagram_local.wallet_topups,testagram_local.audio_spaces,testagram_local.audio_space_participants,testagram_local.audio_space_speaker_requests,testagram_local.audio_space_superchats,testagram_local.notification_events,testagram_local.notification_deliveries,testagram_local.push_devices,testagram_local.notification_preferences,testagram_local.notification_reaction_aggregates,testagram_local.notification_push_attempts';
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN
-    EXECUTE 'REVOKE ALL ON '+rels+' FROM anon';
+    EXECUTE 'REVOKE ALL ON ' || rels || ' FROM anon';
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN
-    EXECUTE 'REVOKE ALL ON '+rels+' FROM authenticated';
+    EXECUTE 'REVOKE ALL ON ' || rels || ' FROM authenticated';
   END IF;
 END;
 $client_roles$;
