@@ -17,8 +17,11 @@ type socialDraftPayload struct {
 }
 
 type socialDraftCreateInput struct {
-	socialDraftPayload
-	ClientDraftID string `json:"client_draft_id"`
+	Content       string         `json:"content"`
+	Visibility    string         `json:"visibility"`
+	MediaKeys     []string       `json:"media_keys"`
+	PollPayload   map[string]any `json:"poll_payload"`
+	ClientDraftID string         `json:"client_draft_id"`
 }
 
 type socialStoryCreateInput struct {
@@ -145,16 +148,17 @@ func (s *service) socialDraftCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	input.ClientDraftID = strings.TrimSpace(input.ClientDraftID)
-	if len(input.ClientDraftID) < 8 || len(input.ClientDraftID) > 128 || !normalizeSocialDraftPayload(&input.socialDraftPayload) {
+	payload := socialDraftPayload{Content: input.Content, Visibility: input.Visibility, MediaKeys: input.MediaKeys, PollPayload: input.PollPayload}
+	if len(input.ClientDraftID) < 8 || len(input.ClientDraftID) > 128 || !normalizeSocialDraftPayload(&payload) {
 		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_DRAFT", "Draft content, visibility or client_draft_id is invalid", rid))
 		return
 	}
-	if !s.validateDraftMediaKeys(r.Context(), uid, input.MediaKeys) {
+	if !s.validateDraftMediaKeys(r.Context(), uid, payload.MediaKeys) {
 		writeJSON(w, http.StatusUnprocessableEntity, errorBody("DRAFT_MEDIA_UNAVAILABLE", "Every draft media object must be ready and owned by the authenticated account", rid))
 		return
 	}
-	mediaJSON, _ := json.Marshal(input.MediaKeys)
-	pollJSON, _ := json.Marshal(input.PollPayload)
+	mediaJSON, _ := json.Marshal(payload.MediaKeys)
+	pollJSON, _ := json.Marshal(payload.PollPayload)
 	var id string
 	var createdAt, updatedAt time.Time
 	err := s.db.QueryRow(r.Context(), `
@@ -164,7 +168,7 @@ ON CONFLICT(author_id,client_draft_id) DO UPDATE
 SET content=EXCLUDED.content,visibility=EXCLUDED.visibility,media_keys=EXCLUDED.media_keys,
     poll_payload=EXCLUDED.poll_payload,updated_at=now()
 RETURNING id::text,created_at,updated_at`,
-		uid, input.Content, input.Visibility, string(mediaJSON), string(pollJSON), input.ClientDraftID,
+		uid, payload.Content, payload.Visibility, string(mediaJSON), string(pollJSON), input.ClientDraftID,
 	).Scan(&id, &createdAt, &updatedAt)
 	if err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, errorBody("DRAFT_SAVE_FAILED", "Draft could not be saved", rid))
@@ -366,9 +370,8 @@ WHERE object_key=$1 AND owner_id=$2::uuid AND status='ready'`, input.MediaKey, u
 		writeJSON(w, http.StatusUnprocessableEntity, errorBody("STORY_MEDIA_TYPE_UNSUPPORTED", "Stories support image and video media only", rid))
 		return
 	}
-	if (input.Visibility == "public" && mediaVisibility != "public") ||
-		(input.Visibility == "followers" && mediaVisibility != "private") {
-		writeJSON(w, http.StatusUnprocessableEntity, errorBody("STORY_MEDIA_VISIBILITY_MISMATCH", "Public stories require public media and follower-only stories require private media", rid))
+	if mediaVisibility != "private" {
+		writeJSON(w, http.StatusUnprocessableEntity, errorBody("STORY_MEDIA_VISIBILITY_MISMATCH", "Story media must remain private so story expiry and audience visibility cannot be bypassed by a public object URL", rid))
 		return
 	}
 	var id string
