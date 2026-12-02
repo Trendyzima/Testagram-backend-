@@ -396,6 +396,19 @@ LIMIT 100`, uid)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"items": items}, "error": nil, "request_id": rid})
 }
 
+func validStoryMediaKey(userID, key string) bool {
+	parts := strings.Split(key, "/")
+	if len(parts) != 3 || parts[0] != "users" || parts[1] != userID || len(parts[2]) != 32 {
+		return false
+	}
+	for _, char := range parts[2] {
+		if !((char >= '0' && char <= '9') || (char >= 'a' && char <= 'f')) {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *service) socialStoryCreate(w http.ResponseWriter, r *http.Request) {
 	uid, rid, ok := s.socialAuth(w, r)
 	if !ok {
@@ -418,7 +431,7 @@ func (s *service) socialStoryCreate(w http.ResponseWriter, r *http.Request) {
 	if input.Visibility == "" {
 		input.Visibility = "followers"
 	}
-	if input.MediaKey == "" || len(input.MediaKey) > 512 || len([]rune(input.Caption)) > 1000 {
+	if !validStoryMediaKey(uid, input.MediaKey) || len([]rune(input.Caption)) > 1000 {
 		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_STORY", "Story media key or caption is invalid", rid))
 		return
 	}
