@@ -386,12 +386,28 @@ FROM testagram_local.posts p
 JOIN testagram_local.accounts a ON a.user_id=p.author_id
 WHERE p.deleted_at IS NULL
   AND a.account_status='active'
-  AND (p.author_id=$1::uuid
-       OR (p.visibility='public' AND NOT a.protected_account)
-       OR (p.visibility='followers' AND EXISTS (
+  AND NOT testagram_local.social_moderation_action_active('account',a.user_id,'suspend_account')
+  AND NOT testagram_local.social_moderation_action_active('post',p.id,'remove_content')
+  AND (
+    p.author_id=$1::uuid
+    OR (
+      (
+        (p.visibility='public' AND NOT a.protected_account)
+        OR (p.visibility='followers' AND EXISTS (
           SELECT 1 FROM testagram_local.follows f
           WHERE f.follower_id=$1::uuid AND f.following_id=p.author_id AND f.status='accepted'
-       )))
+        ))
+      )
+      AND (
+        (NOT testagram_local.social_moderation_action_active('account',a.user_id,'limit_reach')
+         AND NOT testagram_local.social_moderation_action_active('post',p.id,'limit_reach'))
+        OR EXISTS (
+          SELECT 1 FROM testagram_local.follows f
+          WHERE f.follower_id=$1::uuid AND f.following_id=p.author_id AND f.status='accepted'
+        )
+      )
+    )
+  )
   AND NOT EXISTS (
       SELECT 1 FROM testagram_local.blocks b
       WHERE (b.blocker_id=$1::uuid AND b.blocked_id=p.author_id)
@@ -462,9 +478,19 @@ LIMIT $4`
 		var accessible bool
 		listCtx, listCancel := context.WithTimeout(r.Context(), 2*time.Second)
 		err := s.db.QueryRow(listCtx, `SELECT true
-FROM testagram_local.social_lists
-WHERE id=$1::uuid AND deleted_at IS NULL
-  AND (owner_id=$2::uuid OR visibility IN ('public','unlisted'))`, listID, userID).Scan(&accessible)
+FROM testagram_local.social_lists l
+JOIN testagram_local.accounts owner ON owner.user_id=l.owner_id AND owner.account_status='active'
+WHERE l.id=$1::uuid AND l.deleted_at IS NULL
+  AND (l.owner_id=$2::uuid OR l.visibility IN ('public','unlisted'))
+  AND (NOT owner.protected_account OR l.owner_id=$2::uuid OR EXISTS(
+    SELECT 1 FROM testagram_local.follows f
+    WHERE f.follower_id=$2::uuid AND f.following_id=l.owner_id AND f.status='accepted'
+  ))
+  AND NOT EXISTS (
+    SELECT 1 FROM testagram_local.blocks b
+    WHERE (b.blocker_id=l.owner_id AND b.blocked_id=$2::uuid)
+       OR (b.blocker_id=$2::uuid AND b.blocked_id=l.owner_id)
+  )`, listID, userID).Scan(&accessible)
 		listCancel()
 		if err != nil {
 			writeJSON(w, http.StatusNotFound, errorBody("FEED_NOT_FOUND", "Custom feed is unavailable", requestID))
@@ -586,12 +612,28 @@ JOIN testagram_local.accounts a ON a.user_id=p.author_id
 WHERE p.id::text = ANY($2::text[])
   AND p.deleted_at IS NULL
   AND a.account_status='active'
-  AND (p.author_id=$1::uuid
-       OR (p.visibility='public' AND NOT a.protected_account)
-       OR (p.visibility='followers' AND EXISTS (
+  AND NOT testagram_local.social_moderation_action_active('account',a.user_id,'suspend_account')
+  AND NOT testagram_local.social_moderation_action_active('post',p.id,'remove_content')
+  AND (
+    p.author_id=$1::uuid
+    OR (
+      (
+        (p.visibility='public' AND NOT a.protected_account)
+        OR (p.visibility='followers' AND EXISTS (
           SELECT 1 FROM testagram_local.follows f
           WHERE f.follower_id=$1::uuid AND f.following_id=p.author_id AND f.status='accepted'
-       )))
+        ))
+      )
+      AND (
+        (NOT testagram_local.social_moderation_action_active('account',a.user_id,'limit_reach')
+         AND NOT testagram_local.social_moderation_action_active('post',p.id,'limit_reach'))
+        OR EXISTS (
+          SELECT 1 FROM testagram_local.follows f
+          WHERE f.follower_id=$1::uuid AND f.following_id=p.author_id AND f.status='accepted'
+        )
+      )
+    )
+  )
   AND NOT EXISTS (
       SELECT 1 FROM testagram_local.blocks b
       WHERE (b.blocker_id=$1::uuid AND b.blocked_id=p.author_id)
