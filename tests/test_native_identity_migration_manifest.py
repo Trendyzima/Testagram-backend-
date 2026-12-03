@@ -236,8 +236,8 @@ class NativeIdentityMigrationManifestTests(unittest.TestCase):
                     f"../../migrations/{migration}:/docker-entrypoint-initdb.d/{('061b_native_staff_webauthn_dual_control.sql' if migration.startswith('20261128') else '061c_native_staff_webauthn_approver_permission_revalidation.sql')}:ro",
                     compose,
                 )
-                self.assertIn(f"apply_migration {migration}", SOURCE)
-                self.assertIn("058e_testagram_email_verification_otp.sql", SOURCE.split("for file in", 1)[1].split("; do", 1)[0])
+                self.assertIn(f"apply_migration {mounted_name}", SOURCE)
+                self.assertIn(mounted_name, SOURCE.split("for file in", 1)[1].split("; do", 1)[0])
         self.assertLess(
             SOURCE.index("apply_migration 061a_native_staff_lifecycle_executor.sql"),
             SOURCE.index("apply_migration 061b_native_staff_webauthn_dual_control.sql"),
