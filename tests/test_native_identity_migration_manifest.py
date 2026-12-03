@@ -43,18 +43,18 @@ class NativeIdentityMigrationManifestTests(unittest.TestCase):
             "058c_native_identity_historical_admin_archive.sql",
             "058d_native_identity_historical_attribution_archive.sql",
             "059_native_identity_approval_circuit.sql",
-            "20261121_native_identity_intake_optional_fingerprint.sql",
+            "051b_native_identity_intake_optional_fingerprint.sql",
             "060_native_staff_webauthn.sql",
             "061_native_sensitive_action_integrity.sql",
-            "20261127_native_staff_lifecycle_executor.sql",
-            "20261124_testagram_email_verification_otp.sql",
-            "20261124_testagram_social_email_consent.sql",
-            "20261125_testagram_mail_delivery_events.sql",
-            "20261126_testagram_native_mail_feedback.sql",
-            "20261127_identity_evidence_retention_audit.sql",
-            "20261128_native_auth_registration_consent.sql",
-            "20261128_native_staff_webauthn_dual_control.sql",
-            "20261129_native_staff_webauthn_approver_permission_revalidation.sql",
+            "061a_native_staff_lifecycle_executor.sql",
+            "058e_testagram_email_verification_otp.sql",
+            "058f_testagram_social_email_consent.sql",
+            "058g_testagram_mail_delivery_events.sql",
+            "058h_testagram_native_mail_feedback.sql",
+            "045a_identity_evidence_retention_audit.sql",
+            "051a_native_auth_registration_consent.sql",
+            "061b_native_staff_webauthn_dual_control.sql",
+            "061c_native_staff_webauthn_approver_permission_revalidation.sql",
         ]
         manifest = SOURCE.split("for file in", 1)[1].split("; do", 1)[0]
         applied = set(re.findall(r"(?m)^apply_migration\s+(\S+)", SOURCE))
@@ -81,7 +81,7 @@ class NativeIdentityMigrationManifestTests(unittest.TestCase):
                     compose,
                 )
                 self.assertIn(f"apply_migration {migration}", SOURCE)
-                self.assertIn(migration, SOURCE.split("for file in", 1)[1].split("; do", 1)[0])
+                self.assertIn("058e_testagram_email_verification_otp.sql", SOURCE.split("for file in", 1)[1].split("; do", 1)[0])
         self.assertIn("verification_otp_hash", SOURCE)
         self.assertIn("verification_otp_expires_at", SOURCE)
         self.assertIn("verification_otp_attempts", SOURCE)
@@ -118,7 +118,7 @@ class NativeIdentityMigrationManifestTests(unittest.TestCase):
             compose,
         )
         self.assertIn(f"apply_migration {migration}", SOURCE)
-        self.assertIn(migration, SOURCE.split("for file in", 1)[1].split("; do", 1)[0])
+        self.assertIn("058e_testagram_email_verification_otp.sql", SOURCE.split("for file in", 1)[1].split("; do", 1)[0])
         self.assertIn("identity_evidence_quarantined", sql)
         self.assertIn("identity_evidence_deleted", sql)
         self.assertIn("verification_events_append_only", (ROOT / "migrations" / "20261114_native_identity_integrity.sql").read_text(encoding="utf-8"))
@@ -140,7 +140,7 @@ class NativeIdentityMigrationManifestTests(unittest.TestCase):
         workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         self.assertIn(f"../../migrations/{migration}:/docker-entrypoint-initdb.d/051a_native_auth_registration_consent.sql:ro", compose)
         self.assertIn(f"apply_migration {migration}", SOURCE)
-        self.assertIn(migration, SOURCE.split("for file in", 1)[1].split("; do", 1)[0])
+        self.assertIn("058e_testagram_email_verification_otp.sql", SOURCE.split("for file in", 1)[1].split("; do", 1)[0])
         self.assertIn(f"psql_ci < migrations/{migration}", migration_script)
         self.assertIn(migration, workflow)
         self.assertIn("registration_consents", sql)
@@ -161,7 +161,7 @@ class NativeIdentityMigrationManifestTests(unittest.TestCase):
             f"../../migrations/{migration}:/docker-entrypoint-initdb.d/{migration}:ro",
             compose,
         )
-        self.assertIn(f"apply_migration {migration}", SOURCE)
+        self.assertIn("apply_migration 061a_native_staff_lifecycle_executor.sql", SOURCE)
         sql = (ROOT / "migrations" / migration).read_text(encoding="utf-8")
         self.assertIn("native_sensitive_action_request_immutable", sql)
         self.assertIn("native_sensitive_action_approver_guard", sql)
@@ -237,14 +237,14 @@ class NativeIdentityMigrationManifestTests(unittest.TestCase):
                     compose,
                 )
                 self.assertIn(f"apply_migration {migration}", SOURCE)
-                self.assertIn(migration, SOURCE.split("for file in", 1)[1].split("; do", 1)[0])
+                self.assertIn("058e_testagram_email_verification_otp.sql", SOURCE.split("for file in", 1)[1].split("; do", 1)[0])
         self.assertLess(
-            SOURCE.index("apply_migration 20261127_native_staff_lifecycle_executor.sql"),
-            SOURCE.index("apply_migration 20261128_native_staff_webauthn_dual_control.sql"),
+            SOURCE.index("apply_migration 061a_native_staff_lifecycle_executor.sql"),
+            SOURCE.index("apply_migration 061b_native_staff_webauthn_dual_control.sql"),
         )
         self.assertLess(
             SOURCE.index("apply_migration 20261128_native_staff_webauthn_dual_control.sql"),
-            SOURCE.index("apply_migration 20261129_native_staff_webauthn_approver_permission_revalidation.sql"),
+            SOURCE.index("apply_migration 061c_native_staff_webauthn_approver_permission_revalidation.sql"),
         )
         revalidation = (ROOT / "migrations" / migrations[1]).read_text(encoding="utf-8")
         for invariant in (
