@@ -241,7 +241,7 @@ for file in \
   061_native_sensitive_action_integrity.sql \
   20261127_native_staff_lifecycle_executor.sql \
   20261128_native_staff_webauthn_dual_control.sql \
-  20261128_native_staff_webauthn_approver_permission_revalidation.sql \
+  20261129_native_staff_webauthn_approver_permission_revalidation.sql \
   20261128_z_staff_invitation_revocation.sql \
   20261124_testagram_email_verification_otp.sql \
   20261124_testagram_social_email_consent.sql \
@@ -287,7 +287,7 @@ apply_migration 060_native_staff_webauthn.sql
 apply_migration 061_native_sensitive_action_integrity.sql
 apply_migration 20261127_native_staff_lifecycle_executor.sql
 apply_migration 20261128_native_staff_webauthn_dual_control.sql
-apply_migration 20261128_native_staff_webauthn_approver_permission_revalidation.sql
+apply_migration 20261129_native_staff_webauthn_approver_permission_revalidation.sql
 apply_migration 20261128_z_staff_invitation_revocation.sql
 apply_migration 20261124_testagram_email_verification_otp.sql
 apply_migration 20261124_testagram_social_email_consent.sql
