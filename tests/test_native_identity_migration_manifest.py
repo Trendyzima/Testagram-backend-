@@ -54,7 +54,7 @@ class NativeIdentityMigrationManifestTests(unittest.TestCase):
             "20261127_identity_evidence_retention_audit.sql",
             "20261128_native_auth_registration_consent.sql",
             "20261128_native_staff_webauthn_dual_control.sql",
-            "20261128_native_staff_webauthn_approver_permission_revalidation.sql",
+            "20261129_native_staff_webauthn_approver_permission_revalidation.sql",
         ]
         manifest = SOURCE.split("for file in", 1)[1].split("; do", 1)[0]
         applied = set(re.findall(r"(?m)^apply_migration\s+(\S+)", SOURCE))
@@ -228,7 +228,7 @@ class NativeIdentityMigrationManifestTests(unittest.TestCase):
         compose = (ROOT / "deploy" / "self-hosted" / "docker-compose.yml").read_text(encoding="utf-8")
         migrations = (
             "20261128_native_staff_webauthn_dual_control.sql",
-            "20261128_native_staff_webauthn_approver_permission_revalidation.sql",
+            "20261129_native_staff_webauthn_approver_permission_revalidation.sql",
         )
         for migration in migrations:
             with self.subTest(migration=migration):
@@ -244,7 +244,7 @@ class NativeIdentityMigrationManifestTests(unittest.TestCase):
         )
         self.assertLess(
             SOURCE.index("apply_migration 20261128_native_staff_webauthn_dual_control.sql"),
-            SOURCE.index("apply_migration 20261128_native_staff_webauthn_approver_permission_revalidation.sql"),
+            SOURCE.index("apply_migration 20261129_native_staff_webauthn_approver_permission_revalidation.sql"),
         )
         revalidation = (ROOT / "migrations" / migrations[1]).read_text(encoding="utf-8")
         for invariant in (
@@ -263,7 +263,7 @@ class NativeIdentityMigrationManifestTests(unittest.TestCase):
             "migrations/061_native_sensitive_action_integrity.sql",
             "migrations/20261127_native_staff_lifecycle_executor.sql",
             "migrations/20261128_native_staff_webauthn_dual_control.sql",
-            "migrations/20261128_native_staff_webauthn_approver_permission_revalidation.sql",
+            "migrations/20261129_native_staff_webauthn_approver_permission_revalidation.sql",
         )
         initial = script.split("# Re-apply the new migration", 1)[0]
         positions = [initial.index(item) for item in ordered]
