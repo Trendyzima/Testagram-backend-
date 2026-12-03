@@ -13,7 +13,7 @@ Illustrative arithmetic only (not forecasts or measured results):
 ## Required architecture at that scale
 
 - Stateless API fleets across multiple regions, behind health-aware L7 routing and DDoS protection.
-- Supabase Auth-compatible JWT validation and a carefully bounded capability gateway. Do not put the service-role key in the browser or use it to bypass RLS.
+- Testagram-native JWT/session validation against live PostgreSQL account and session state, with a carefully bounded capability gateway. Do not put service credentials in the browser or bypass Backend authorization.
 - PostgreSQL as the authoritative store initially, with PgBouncer/connection pooling, query budgets, replicas for eligible reads, backups, PITR, and tested restores.
 - At high write volume, explicit partitioning/sharding strategy for posts, activity, follows, and federation data. Do not shard merely by account count; select keys from measured access patterns and consistency requirements.
 - Asynchronous queues and independent workers for feed fanout, federation delivery, notifications, recommendations, indexing, and media processing. Jobs must be idempotent and have retry/dead-letter controls.

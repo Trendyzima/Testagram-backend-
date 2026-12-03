@@ -1,0 +1,44 @@
+name: Social pre-publication review PostgreSQL migration integration
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "migrations/20261202_social_prepublication_review.sql"
+      - "scripts/test-social-prepublication-review-migration.sh"
+      - ".github/workflows/social-prepublication-review-schema.yml"
+  push:
+    branches: [main]
+    paths:
+      - "migrations/20261202_social_prepublication_review.sql"
+      - "scripts/test-social-prepublication-review-migration.sh"
+      - ".github/workflows/social-prepublication-review-schema.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  migration:
+    name: Apply, replay and verify pre-publication review schema on PostgreSQL 17
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Apply and verify pre-publication review migration
+        env:
+          DATABASE_URL: postgres://postgres:ci-only-password@localhost:5432/postgres?sslmode=disable
+        run: bash scripts/test-social-prepublication-review-migration.sh

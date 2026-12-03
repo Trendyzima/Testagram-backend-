@@ -81,6 +81,51 @@ class NativeAuthRuntimeBoundaryTests(unittest.TestCase):
         self.assertIn("logout revokes both access and refresh credentials", smoke)
         self.assertIn("logout-all revokes access and refresh credentials across the account", smoke)
 
+    def test_retired_external_moderation_vendor_is_absent_from_runtime(self):
+        # Inspect executable production sources and deployment inputs only.
+        # CI guards and operator documentation may name a retired provider
+        # precisely to prevent its reintroduction; those references are not
+        # runtime dependencies and must not make this boundary test fail.
+        production_roots = ("cmd", "internal", "admin-console", "deploy", "cloudflare", "infra")
+        production_suffixes = {".go", ".sh", ".toml", ".yaml", ".yml", ".json", ".conf"}
+        paths = [ROOT / ".env.example", ROOT / "Dockerfile", ROOT / "docker-compose.yml"]
+        for root_name in production_roots:
+            root = ROOT / root_name
+            if root.exists():
+                paths.extend(
+                    path for path in root.rglob("*")
+                    if path.is_file()
+                    and path.suffix.lower() in production_suffixes
+                    and not path.name.endswith("_test.go")
+                    and "/tests/" not in path.as_posix()
+                    and "/testdata/" not in path.as_posix()
+                    and not path.relative_to(ROOT).as_posix().startswith("scripts/archive/")
+                )
+
+        forbidden = ("ai.onspace.ai", "ONSPACE_AI_API_KEY", "ONSPACE_AI_BASE_URL")
+        offenders = []
+        for path in sorted(set(paths)):
+            if not path.is_file():
+                continue
+            try:
+                content = path.read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                continue
+            for marker in forbidden:
+                if marker.lower() in content.lower():
+                    offenders.append(f"{path.relative_to(ROOT)}: retired moderation runtime marker {marker}")
+
+        self.assertEqual(
+            offenders,
+            [],
+            "The retired external moderation vendor must not re-enter production source/configuration:\\n"
+            + "\\n".join(offenders),
+        )
+        self.assertFalse(
+            (ROOT / "internal" / "moderation").exists(),
+            "The retired external moderation client package must remain removed",
+        )
+
     def test_retired_provider_is_absent_from_runtime_and_deployment_inputs(self):
         paths = [ROOT / name for name in RUNTIME_FILES]
         for root_name in RUNTIME_ROOTS:

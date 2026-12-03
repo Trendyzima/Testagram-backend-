@@ -1,9 +1,9 @@
 # Testagram seven-repository integration contract
 
 Status: implementation and staging contract; not production cutover authorization.
-Reviewed: 2026-11-18.
+Reviewed: 2026-12-02.
 
-This is the shared communication contract for six runtime repositories. `testagram-api` is the separate contract control plane, not a runtime service. Each runtime repository owns its domain; no repository may bypass the Backend's product authorization or become a second source of truth.
+This is the shared communication contract for the six runtime repositories, governed by the seventh repository, `testagram-api`. The API repository is the separate contract control plane, not a runtime service. Each runtime repository owns its domain; no repository may bypass Backend product authorization or become a second source of truth.
 
 ## Service ownership
 
@@ -36,7 +36,7 @@ Instabox VPS, operated through the Data Centre control plane, is the sole suppor
 - Internal endpoint: `POST /v1/feed/rank`; readiness: `GET /readyz`.
 - Backend sends `Authorization: Bearer <ALGORITHM_INTERNAL_TOKEN>`, `X-Testagram-API-Version: 1`, and `X-Request-ID`.
 - Candidate request is bounded to 200 candidates; requested result limit is at most 50.
-- Algorithm may return only IDs from the submitted candidate set. Backend validates the response and rechecks current visibility, blocks, follows and moderation before hydrating canonical posts.
+- Algorithm may return only IDs from the submitted candidate set. Backend validates the response and rechecks current visibility, blocks, follows and moderation before hydrating canonical posts. Ranking explanation values are a closed allowlist (`from-followed-account`, `recent`, `matches-interests`, `quality-signal`, `constructive-conversation`); unknown reason codes fail the ranking response and trigger the documented chronological fallback rather than reaching clients.
 - Deployment contract for the current `cmd/api` runtime: `ALGORITHM_URL=http://algorithm:8092` and `ALGORITHM_INTERNAL_TOKEN` must match Algorithm's `INTERNAL_TOKEN`. The retired Fresh API is not a supported runtime caller and must not be reintroduced as a compatibility fallback.
 
 ### Backend <-> Federated Content
@@ -52,13 +52,15 @@ Instabox VPS, operated through the Data Centre control plane, is the sole suppor
 ### Backend -> Data Centre
 - Data Centre's platform listener is private (default port 8095). Current implemented routes include health/readiness/metrics, feature-flag configuration, event intake and audit intake.
 - The Data Centre platform service is not a product API and does not own user identity, post visibility, media ownership, quota or retention decisions.
+- After a pre-publication review decision commits, Backend emits the minimal `social.moderation.review.decided` operational event to Data Centre's versioned private `/v1/events` API. This is best-effort telemetry only; PostgreSQL's append-only Backend review event remains the authoritative audit record. The event intentionally excludes post text, author/reviewer IDs, decision reason and media references. A Data Centre outage must not roll back or misreport an already committed moderation decision. The event carries a stable `moderation-review-decision:<review_id>` idempotency key; Data Centre acknowledges exact retries without duplicate rows and rejects key reuse with a different payload. `X-Request-ID` remains a transport trace identifier, not the logical event identity.
 - Backend PR #206 (merge commit `30a56d0224f835f050b9bfc29842d8c56862220f`) is merged. The typed `internal/datacentreclient` for the five dedicated media lifecycle routes (`upload-url`, `verify`, `status`, `download-url`, `delete`) is now on Backend main. It uses `DATA_CENTRE_MEDIA_API_URL` plus `FRESH_DATA_CENTRE_INTERNAL_TOKEN`, sends API version 1, validates provider URLs and accepts the asynchronous `delete_pending` state. This proves the code and CI contract only: the active InstaBox deployment still sets `FRESH_MEDIA_ENABLED=false`, leaves `DATA_CENTRE_MEDIA_API_URL` and `FRESH_DATA_CENTRE_INTERNAL_TOKEN` unset, and does not start the Data Centre media profile. Do not claim the Data Centre media adapter is live until its runtime is deployed and authenticated B2/R2 write/read/hash/delete tests pass.
-- The separate Data Centre platform listener (feature flags, events, audit, cache/queue/rate-limit and media-placement control APIs) still has no verified typed Backend client. Do not claim those platform integrations are active.
+- Backend mainline contains `internal/platformclient`, configured through `PLATFORM_API_URL` and `PLATFORM_INTERNAL_TOKEN`. It implements bounded, redirect-rejecting clients for feature-flag writes/reads, event intake and audit intake; every request carries `X-Testagram-API-Version: 1`, a bounded request ID and the private bearer credential. Data Centre exposes the matching `/v1/config/set`, `/v1/config/{key}`, `/v1/events` and `/v1/audit` routes in its private OpenAPI contract. Current Backend production call-site evidence is narrower: `recordPlatformMailAccepted` emits a non-sensitive mail-accepted telemetry event; feature-flag and audit producers are not yet wired into their respective product/administrative flows. Do not describe cache/queue/rate-limit/media-placement control APIs as part of this platform contract.
 - In the self-hosted Backend Compose profile, the Backend stack creates the private Docker network `testagram-platform`; the Data Centre media service must join that external network, and port 8096 must not be published. Configure `DATA_CENTRE_MEDIA_API_URL=http://media:8096` and the same high-entropy `FRESH_DATA_CENTRE_INTERNAL_TOKEN` in Backend and Data Centre media. Keep `FRESH_MEDIA_ENABLED=false` until live B2/R2 and CDN acceptance passes.
 - Data Centre media placement/replica evidence is not durable until byte count and SHA-256 are independently read back and verified.
 
 ### Backend -> CDN -> object origin
 - Backend owns upload intent, authorization, visibility, quota, retention and deletion. It emits public URLs using `MEDIA_PUBLIC_BASE_URL`.
+- `/api/media/attach` accepts only ready, owner-matched assets whose visibility matches the post audience. Public posts require public assets and an active, non-protected author; followers/private posts require private assets. Backend locks and rechecks post/account visibility before attachment. The home feed independently rechecks asset/post audience parity, then issues viewer-bound CDN assertions only after its normal post visibility, follow, block and mute authorization. A mismatched legacy asset link is omitted rather than exposed. Flutter maps followers-only media to the private storage namespace; it never uploads restricted-post media as public.
 - The Go CDN supports the stable `/v1/` media path and HLS/DASH paths. Configure `MEDIA_PUBLIC_BASE_URL=https://media.testagram.site/v1` only when DNS, TLS, CDN routing and the CDN origin are actually configured for that hostname and path.
 - CDN is a delivery plane, not an authorization authority. Private objects require a short-lived object/viewer-bound Backend assertion plus separate CDN origin authentication. Public cache misses are eligible only after Backend's canonical metadata proves `ready` + `public` and the origin returns `X-Testagram-Visibility: public`. Never infer visibility from an object-key prefix or cache private responses as public.
 - HLS playlists are short-lived; segments need cache lifetimes consistent with the playlist window. Range requests and content type must be preserved.
@@ -74,7 +76,7 @@ Instabox VPS, operated through the Data Centre control plane, is the sole suppor
 - Use additive/versioned changes. Update both producer and consumer plus shared fixtures and tests before emitting a new contract.
 
 ## Known integration gates (not to be represented as completed)
-- Backend -> Data Centre typed platform client and matching route coverage are not verified as implemented.
+- Backend -> Data Centre typed platform client and the four corresponding OpenAPI/server routes exist in source. Remaining integration work is to wire feature-flag and audit producers to approved Backend workflows, add cross-repository consumer/provider contract tests, and prove the private service credential, route reachability and durable writes in staging.
 - TV catalogue API `GET /api/tv/catalog` is not registered in the Backend mainline; the health-monitor workflow cannot run successfully until a catalogue source and endpoint are implemented.
 - CDN production hostname/origin wiring and private-media end-to-end verification must be checked in the deployed environment; repository configuration alone is not proof.
 - Data Centre's documented API route inventory must match the actual platform server handlers before clients are generated.

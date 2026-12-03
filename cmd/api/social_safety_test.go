@@ -73,6 +73,9 @@ func TestSocialSafetyRouteRegistration(t *testing.T) {
 		`GET /api/social/moderation/appeals/{appeal_id}`,
 		`GET /api/admin/moderation/reports`,
 		`POST /api/admin/moderation/reports/{report_id}/triage`,
+		`GET /api/admin/moderation/prepublication`,
+		`POST /api/admin/moderation/prepublication/{review_id}/decision`,
+		`GET /api/social/moderation/reviews/{review_id}`,
 	} {
 		if !strings.Contains(string(mainSource), route) {
 			t.Errorf("missing registered safety route %q", route)

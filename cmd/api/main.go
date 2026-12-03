@@ -28,7 +28,6 @@ import (
 	"github.com/Trendyzima/Testagram-backend-/internal/federationoutbox"
 	"github.com/Trendyzima/Testagram-backend-/internal/media"
 	"github.com/Trendyzima/Testagram-backend-/internal/mediaassertion"
-	moderationpkg "github.com/Trendyzima/Testagram-backend-/internal/moderation"
 	"github.com/Trendyzima/Testagram-backend-/internal/platformclient"
 	"github.com/Trendyzima/Testagram-backend-/internal/replication"
 	"github.com/Trendyzima/Testagram-backend-/internal/videoclient"
@@ -76,7 +75,7 @@ type service struct {
 	edgeRecoveryReadinessToken string
 	authEmailSender            func(context.Context, string, string, string) error
 	mailSender                 func(context.Context, queuedMail) (string, error)
-	moderation                 moderationpkg.ContentModeration
+	moderation                 socialContentModeration
 	metricsMu                  sync.Mutex
 	routeMetrics               map[string]*requestMetric
 	capabilityMetrics          map[string]*requestMetric
@@ -347,7 +346,7 @@ func (s *service) metricsText() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# HELP testagram_http_requests_total Total HTTP requests handled by this process.\n# TYPE testagram_http_requests_total counter\ntestagram_http_requests_total %d\n", s.requests.Load())
 	fmt.Fprintf(&b, "# HELP testagram_rate_limited_requests_total Requests denied by the shared rate limiter.\n# TYPE testagram_rate_limited_requests_total counter\ntestagram_rate_limited_requests_total %d\n", s.rateLimited.Load())
-	fmt.Fprintf(&b, "# HELP testagram_capability_rate_limit_errors_total PostgreSQL rate-limit check failures (fail-open).\n# TYPE testagram_capability_rate_limit_errors_total counter\ntestagram_capability_rate_limit_errors_total %d\n", s.capabilityRateLimitErrors.Load())
+	fmt.Fprintf(&b, "# HELP testagram_capability_rate_limit_errors_total PostgreSQL rate-limit check failures.\n# TYPE testagram_capability_rate_limit_errors_total counter\ntestagram_capability_rate_limit_errors_total %d\n", s.capabilityRateLimitErrors.Load())
 	fmt.Fprintf(&b, "# HELP testagram_algorithm_requests_total Requests sent to the private feed ranker.\n# TYPE testagram_algorithm_requests_total counter\ntestagram_algorithm_requests_total %d\n", s.algorithmRequests.Load())
 	fmt.Fprintf(&b, "# HELP testagram_algorithm_failures_total Ranker failures that triggered chronological fallback.\n# TYPE testagram_algorithm_failures_total counter\ntestagram_algorithm_failures_total %d\n", s.algorithmFailures.Load())
 
@@ -546,6 +545,8 @@ func (s *service) routes() http.Handler {
 	mux.HandleFunc("OPTIONS /api/admin/moderation/{path...}", s.mediaPreflight)
 	mux.HandleFunc("GET /api/admin/moderation/reports", s.socialModerationQueue)
 	mux.HandleFunc("POST /api/admin/moderation/reports/{report_id}/triage", s.socialModerationTriage)
+	mux.HandleFunc("GET /api/admin/moderation/prepublication", s.socialPrepublicationQueue)
+	mux.HandleFunc("POST /api/admin/moderation/prepublication/{review_id}/decision", s.socialPrepublicationDecision)
 	mux.HandleFunc("POST /api/admin/moderation/reports/{report_id}/action", s.socialModerationApply)
 	mux.HandleFunc("GET /api/admin/moderation/appeals", s.socialModerationAppealsQueue)
 	mux.HandleFunc("POST /api/admin/moderation/appeals/{appeal_id}/decision", s.socialModerationAppealDecide)
@@ -632,6 +633,7 @@ func (s *service) routes() http.Handler {
 	mux.HandleFunc("POST /api/social/reports", s.socialReportCreate)
 	mux.HandleFunc("GET /api/social/reports/{report_id}", s.socialReportStatus)
 	mux.HandleFunc("POST /api/social/moderation/appeals", s.socialAppealCreate)
+	mux.HandleFunc("GET /api/social/moderation/reviews/{review_id}", s.socialPrepublicationReviewStatus)
 	mux.HandleFunc("GET /api/social/moderation/appeals/{appeal_id}", s.socialAppealStatus)
 	mux.HandleFunc("GET /api/social/posts/{post_id}", s.socialPostRead)
 	mux.HandleFunc("GET /api/social/bookmarks", s.socialBookmarksFeed)
@@ -741,7 +743,6 @@ func (s *service) routes() http.Handler {
 	mux.HandleFunc("POST /api/media/delete", s.mediaDelete)
 	mux.HandleFunc("OPTIONS /api/media/attach", s.mediaPreflight)
 	mux.HandleFunc("POST /api/media/attach", s.mediaAttach)
-	mux.HandleFunc("POST /internal/media/quarantine", s.mediaQuarantine)
 	if s.freshMediaInternalToken != "" {
 		mux.HandleFunc("POST /internal/media/fresh/register", s.registerFreshMediaAsset)
 		mux.HandleFunc("POST /internal/media/fresh/revoke", s.revokeFreshMediaAsset)
@@ -767,6 +768,9 @@ func (s *service) routes() http.Handler {
 
 func (s *service) internalRoutes() http.Handler {
 	mux := http.NewServeMux()
+	// Media takedowns are operator-only and must never be reachable through
+	// the public API listener, even when the shared moderation token is set.
+	mux.HandleFunc("POST /internal/media/quarantine", s.mediaQuarantine)
 	if s.videoMediaInternalToken != "" {
 		mux.HandleFunc("GET /internal/video/media-assets/readyz", s.videoMediaAssetReady)
 		mux.HandleFunc("POST /internal/video/media-assets", s.videoMediaAssetRegister)
@@ -925,7 +929,7 @@ func (s *service) publicReplicationProjection(w http.ResponseWriter, r *http.Req
 	origin := r.PathValue("origin")
 	entityType := r.PathValue("entity_type")
 	entityID := r.PathValue("entity_id")
-	if (origin != "xclone" && origin != "testagram-vps") ||
+	if !replication.ValidOrigin(origin) ||
 		(entityType != "account" && entityType != "post" && entityType != "media") ||
 		!replicationReadIdentity.MatchString(entityID) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid public projection identity"})
@@ -1071,13 +1075,39 @@ func capabilityRateLimitKey(r *http.Request, authorization string) string {
 	return "api:" + hex.EncodeToString(sum[:])
 }
 
+// isWriteCapability uses a read allowlist rather than suffix guessing. Capability
+// names such as wallet.mpesa.stk_push, calls.end and messages.react are writes
+// even though their names do not end in a conventional CRUD suffix. Unknown
+// capabilities receive the stricter write budget by default.
 func isWriteCapability(capability string) bool {
-	for _, suffix := range []string{".create", ".add", ".remove", ".update", ".delete", ".send", ".upload"} {
-		if strings.HasSuffix(capability, suffix) {
-			return true
-		}
+	switch strings.TrimSpace(capability) {
+	case "testagram.capabilities.list",
+		"testagram.health.read",
+		"testagram.news.trending",
+		"testagram.search.unified",
+		"testagram.conversations.list",
+		"testagram.messages.list",
+		"testagram.calls.list",
+		"testagram.calls.get",
+		"testagram.posts.like.state",
+		"testagram.posts.repost.state",
+		"testagram.notifications.list",
+		"testagram.notifications.rank",
+		"testagram.follow_requests.list",
+		"testagram.social.profile.resolve",
+		"testagram.wallet.mpesa.status",
+		"testagram.wallet.balance",
+		"testagram.wallet.transactions.list",
+		"testagram.wallet.recipient.resolve",
+		"testagram.wallet.transfer.status",
+		"testagram.audio_spaces.list_live",
+		"testagram.audio_spaces.pending_speaker_requests",
+		"testagram.audio_spaces.get",
+		"testagram.audio_spaces.my_status":
+		return false
+	default:
+		return true
 	}
-	return false
 }
 
 func (s *service) capability(w http.ResponseWriter, r *http.Request) {
@@ -1139,9 +1169,13 @@ func (s *service) capability(w http.ResponseWriter, r *http.Request) {
 	allowed, retryAfter, rateErr := s.checkCapabilityRateLimit(ctx, capabilityRateLimitKey(r, authorization), limit)
 	cancel()
 	if rateErr != nil {
-		// Rate limiting is defense in depth; a PostgreSQL outage must not take
-		// the capability gateway offline. Never log the caller's identity key.
+		// Reads may continue during a rate-limit-store outage, but every write
+		// fails closed. Never log the caller's identity key.
 		s.capabilityRateLimitErrors.Add(1)
+		if isWriteCapability(body.Capability) {
+			writeJSON(w, http.StatusServiceUnavailable, errorBody("CAPABILITY_RATE_LIMIT_UNAVAILABLE", "Write protection is temporarily unavailable", id))
+			return
+		}
 	} else if !allowed {
 		s.rateLimited.Add(1)
 		if retryAfter < 1 {
@@ -1170,8 +1204,8 @@ func (s *service) capability(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Fresh-mode capability dispatch is Backend-owned. Never proxy unknown
-	// capabilities to the retired Supabase RPC gateway.
+	// Fresh-mode capability dispatch is Backend-owned. Unknown capabilities
+	// remain explicitly unimplemented until a Testagram-owned handler exists.
 	writeJSON(w, http.StatusNotImplemented, errorBody("CAPABILITY_NOT_IMPLEMENTED", "This capability has not yet been migrated to the Testagram Backend", id))
 	return
 }
@@ -1509,6 +1543,9 @@ func main() {
 			if replicationOrigin == "" {
 				log.Fatal("REPLICATION_ORIGIN is required when REPLICATION_PEER_URL is set")
 			}
+			if !replication.ValidOrigin(replicationOrigin) {
+				log.Fatal("REPLICATION_ORIGIN must use the Testagram-owned origin namespace")
+			}
 			if !strings.HasPrefix(replicationPeerURL, "https://") {
 				log.Fatal("REPLICATION_PEER_URL must use HTTPS")
 			}
@@ -1519,19 +1556,9 @@ func main() {
 	if federationBackendToken != "" && len(federationBackendToken) < 32 {
 		log.Fatal("FEDERATION_BACKEND_INTERNAL_TOKEN must contain at least 32 characters")
 	}
-	moderation := moderationpkg.ContentModeration(nil)
-	moderationKey := strings.TrimSpace(os.Getenv("ONSPACE_AI_API_KEY"))
-	if moderationKey != "" {
-		moderationBase := env("ONSPACE_AI_BASE_URL", "https://ai.onspace.ai/v1")
-		configured, moderationErr := moderationpkg.NewHTTPModerationService(moderationBase, moderationKey, nil)
-		if moderationErr != nil {
-			log.Fatalf("configure social post moderation: %v", moderationErr)
-		}
-		moderation = configured
-		log.Printf("native social post moderation enabled")
-	} else {
-		log.Printf("native social post publishing is fail-closed: ONSPACE_AI_API_KEY is not configured")
-	}
+	// Use the first-party deterministic safety gate. Rule matches are durably
+	// routed to the MFA-protected staff review queue; no external moderation
+	// vendor or silent publication fallback is part of the runtime.
 	federationPublicBaseURL, federationURLerr := normalizeFederationPublicBaseURL(env("FEDERATION_PUBLIC_BASE_URL", "https://federation.testagram.site"))
 	if federationURLerr != nil {
 		log.Fatalf("configure public Federation origin: %v", federationURLerr)
@@ -1544,8 +1571,9 @@ func main() {
 		}
 	}
 	svc := &service{
-		db: db, edgeRecoveryReadinessToken: edgeRecoveryReadinessToken, moderation: moderation, upstream: &http.Client{Timeout: 8 * time.Second},
-		media: mediaSigner, mediaIntentFactory: mediaIntentFactory, dataCentreMedia: dataCentreMedia, platformAPI: platformAPI, videoService: videoService, identityEvidenceMedia: identityEvidenceMedia, freshMediaEnabled: freshMediaEnabled, virtualStorage: virtualStorageManager, mediaReplicator: mediaReplicator, algorithm: algorithm,
+		db: db, edgeRecoveryReadinessToken: edgeRecoveryReadinessToken, upstream: &http.Client{Timeout: 8 * time.Second},
+		moderation: nativeSocialContentModeration{},
+		media:      mediaSigner, mediaIntentFactory: mediaIntentFactory, dataCentreMedia: dataCentreMedia, platformAPI: platformAPI, videoService: videoService, identityEvidenceMedia: identityEvidenceMedia, freshMediaEnabled: freshMediaEnabled, virtualStorage: virtualStorageManager, mediaReplicator: mediaReplicator, algorithm: algorithm,
 		cdnMediaAssertions: cdnMediaAssertions, cdnMediaBaseURL: cdnMediaBaseURL, cdnOriginAuthToken: cdnOriginAuthToken, cdnPurger: cdnPurger,
 		freshMediaInternalToken: freshMediaInternalToken, videoMediaInternalToken: videoMediaInternalToken,
 		federationInternalToken: federationBackendToken, federationOutbox: federationOutboxStore, federationClient: federationAPIClient,

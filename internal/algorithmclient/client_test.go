@@ -114,6 +114,7 @@ func TestRankRejectsInvalidScoresAndDuplicateIDs(t *testing.T) {
 		"empty ID":           "{\"items\":[{\"id\":\" \",\"score\":0.5}]}",
 		"duplicate ID":       "{\"items\":[{\"id\":\"p\",\"score\":0.5},{\"id\":\"p\",\"score\":0.4}]}",
 		"unknown candidate":  "{\"items\":[{\"id\":\"not-supplied\",\"score\":0.5}]}",
+		"unknown reason":     "{\"items\":[{\"id\":\"p\",\"score\":0.5,\"reasons\":[\"internal-report-risk-score\"]}]}",
 		"too many reasons":   "{\"items\":[{\"id\":\"p\",\"score\":0.5,\"reasons\":[\"a\",\"b\",\"c\",\"d\",\"e\",\"f\",\"g\",\"h\",\"i\"]}]}",
 	} {
 		t.Run(name, func(t *testing.T) {

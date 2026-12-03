@@ -47,7 +47,7 @@ func TestTimestampSkewHelper(t *testing.T) {
 
 func TestQueueReceiverRejectsUnknownOriginBeforeDatabaseAccess(t *testing.T) {
 	key := bytes.Repeat([]byte{0x31}, 32)
-	receiver, err := NewQueueReceiver(&Store{}, map[string][]byte{"xclone": key})
+	receiver, err := NewQueueReceiver(&Store{}, map[string][]byte{"testagram-vps": key})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,13 +65,13 @@ func TestQueueReceiverRejectsUnknownOriginBeforeDatabaseAccess(t *testing.T) {
 
 func TestQueueReceiverRejectsExpiredTimestampBeforeDatabaseAccess(t *testing.T) {
 	key := bytes.Repeat([]byte{0x31}, 32)
-	receiver, err := NewQueueReceiver(&Store{}, map[string][]byte{"xclone": key})
+	receiver, err := NewQueueReceiver(&Store{}, map[string][]byte{"testagram-vps": key})
 	if err != nil {
 		t.Fatal(err)
 	}
 	body := []byte(`{}`)
 	req := httptest.NewRequest(http.MethodPost, "/internal/replication/events", bytes.NewReader(body))
-	req.Header.Set(HeaderOrigin, "xclone")
+	req.Header.Set(HeaderOrigin, "testagram-vps")
 	req.Header.Set(HeaderTimestamp, "1000000000")
 	req.Header.Set(HeaderSignature, SignRequest(key, "1000000000", body))
 	recorder := httptest.NewRecorder()
@@ -83,14 +83,14 @@ func TestQueueReceiverRejectsExpiredTimestampBeforeDatabaseAccess(t *testing.T) 
 
 func TestQueueReceiverRejectsBadSignatureBeforeDatabaseAccess(t *testing.T) {
 	key := bytes.Repeat([]byte{0x31}, 32)
-	receiver, err := NewQueueReceiver(&Store{}, map[string][]byte{"xclone": key})
+	receiver, err := NewQueueReceiver(&Store{}, map[string][]byte{"testagram-vps": key})
 	if err != nil {
 		t.Fatal(err)
 	}
 	body := []byte(`{}`)
 	timestamp := strconv.FormatInt(time.Now().Unix(), 10)
 	req := httptest.NewRequest(http.MethodPost, "/internal/replication/events", bytes.NewReader(body))
-	req.Header.Set(HeaderOrigin, "xclone")
+	req.Header.Set(HeaderOrigin, "testagram-vps")
 	req.Header.Set(HeaderTimestamp, timestamp)
 	req.Header.Set(HeaderSignature, "sha256="+strings.Repeat("0", 64))
 	recorder := httptest.NewRecorder()
@@ -100,8 +100,15 @@ func TestQueueReceiverRejectsBadSignatureBeforeDatabaseAccess(t *testing.T) {
 	}
 }
 
+func TestNewQueueReceiverRejectsNonTestagramPeerOrigin(t *testing.T) {
+	key := bytes.Repeat([]byte{0x31}, 32)
+	if _, err := NewQueueReceiver(&Store{}, map[string][]byte{"external-peer": key}); err == nil {
+		t.Fatal("non-Testagram peer origin must be rejected")
+	}
+}
+
 func TestNewQueueReceiverRejectsShortPeerKeys(t *testing.T) {
-	_, err := NewQueueReceiver(&Store{}, map[string][]byte{"xclone": []byte("too-short")})
+	_, err := NewQueueReceiver(&Store{}, map[string][]byte{"testagram-vps": []byte("too-short")})
 	if err == nil {
 		t.Fatal("expected short peer key to be rejected")
 	}
@@ -109,8 +116,10 @@ func TestNewQueueReceiverRejectsShortPeerKeys(t *testing.T) {
 
 func TestReceiverRejectsNonPostMethod(t *testing.T) {
 	key := bytes.Repeat([]byte{0x41}, 32)
-	receiver, err := NewQueueReceiver(&Store{}, map[string][]byte{"xclone": key})
-	if err != nil { t.Fatal(err) }
+	receiver, err := NewQueueReceiver(&Store{}, map[string][]byte{"testagram-vps": key})
+	if err != nil {
+		t.Fatal(err)
+	}
 	req := httptest.NewRequest(http.MethodGet, "/internal/replication/events", nil)
 	recorder := httptest.NewRecorder()
 	receiver.ServeHTTP(recorder, req)
@@ -124,19 +133,21 @@ func TestReceiverRejectsNonPostMethod(t *testing.T) {
 
 func TestNewReceiverRequiresDomainProjector(t *testing.T) {
 	key := bytes.Repeat([]byte{0x41}, 32)
-	if _, err := NewReceiver(&Store{}, map[string][]byte{"xclone": key}, nil); err == nil {
+	if _, err := NewReceiver(&Store{}, map[string][]byte{"testagram-vps": key}, nil); err == nil {
 		t.Fatal("expected synchronous receiver to require a projector")
 	}
 }
 
 func TestQueueReceiverRejectsOversizedBodyBeforeDatabaseAccess(t *testing.T) {
 	key := bytes.Repeat([]byte{0x31}, 32)
-	receiver, err := NewQueueReceiver(&Store{}, map[string][]byte{"xclone": key})
-	if err != nil { t.Fatal(err) }
+	receiver, err := NewQueueReceiver(&Store{}, map[string][]byte{"testagram-vps": key})
+	if err != nil {
+		t.Fatal(err)
+	}
 	body := bytes.Repeat([]byte("a"), defaultBodyLimit+1)
 	timestamp := strconv.FormatInt(time.Now().Unix(), 10)
 	req := httptest.NewRequest(http.MethodPost, "/internal/replication/events", bytes.NewReader(body))
-	req.Header.Set(HeaderOrigin, "xclone")
+	req.Header.Set(HeaderOrigin, "testagram-vps")
 	req.Header.Set(HeaderTimestamp, timestamp)
 	req.Header.Set(HeaderSignature, SignRequest(key, timestamp, body))
 	recorder := httptest.NewRecorder()
@@ -148,12 +159,14 @@ func TestQueueReceiverRejectsOversizedBodyBeforeDatabaseAccess(t *testing.T) {
 
 func TestQueueReceiverRejectsUnknownEnvelopeFieldsBeforeDatabaseAccess(t *testing.T) {
 	key := bytes.Repeat([]byte{0x31}, 32)
-	receiver, err := NewQueueReceiver(&Store{}, map[string][]byte{"xclone": key})
-	if err != nil { t.Fatal(err) }
-	body := []byte(`{"id":"018f1f3a-7b2c-7abc-8def-0123456789ab","origin":"xclone","entity_type":"post","entity_id":"post:1","entity_version":1,"schema_version":1,"event_type":"post.created","occurred_at":"2026-10-19T00:00:00Z","payload":{"visibility":"public"},"unexpected":true}`)
+	receiver, err := NewQueueReceiver(&Store{}, map[string][]byte{"testagram-vps": key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := []byte(`{"id":"018f1f3a-7b2c-7abc-8def-0123456789ab","origin":"testagram-vps","entity_type":"post","entity_id":"post:1","entity_version":1,"schema_version":1,"event_type":"post.created","occurred_at":"2026-10-19T00:00:00Z","payload":{"visibility":"public"},"unexpected":true}`)
 	timestamp := strconv.FormatInt(time.Now().Unix(), 10)
 	req := httptest.NewRequest(http.MethodPost, "/internal/replication/events", bytes.NewReader(body))
-	req.Header.Set(HeaderOrigin, "xclone")
+	req.Header.Set(HeaderOrigin, "testagram-vps")
 	req.Header.Set(HeaderTimestamp, timestamp)
 	req.Header.Set(HeaderSignature, SignRequest(key, timestamp, body))
 	recorder := httptest.NewRecorder()

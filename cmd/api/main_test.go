@@ -98,11 +98,11 @@ func TestPublicReplicationProjectionValidatesIdentityAndRequiresDatabase(t *test
 	}
 
 	unavailable := httptest.NewRecorder()
-	handler.ServeHTTP(unavailable, httptest.NewRequest(http.MethodGet, "/api/replication/public/xclone/post/post-123", nil))
+	handler.ServeHTTP(unavailable, httptest.NewRequest(http.MethodGet, "/api/replication/public/testagram-vps/post/post-123", nil))
 	if unavailable.Code != http.StatusServiceUnavailable {
 		t.Fatalf("projection read without database status = %d, want %d", unavailable.Code, http.StatusServiceUnavailable)
 	}
-	if got := normalizedRoute("/api/replication/public/xclone/post/post-123"); got != "/api/replication/public/{origin}/{entity_type}/{entity_id}" {
+	if got := normalizedRoute("/api/replication/public/testagram-vps/post/post-123"); got != "/api/replication/public/{origin}/{entity_type}/{entity_id}" {
 		t.Fatalf("projection route metric label = %q", got)
 	}
 }
@@ -154,6 +154,51 @@ func TestMetricsCountsRequests(t *testing.T) {
 	}
 }
 
+func TestCapabilityWriteRateLimitsFailClosedWhenPostgresIsUnavailable(t *testing.T) {
+	t.Setenv("ALLOWED_ORIGINS", "https://testagram.site")
+	request := httptest.NewRequest(http.MethodPost, "/api/capability", strings.NewReader(`{"capability":"testagram.wallet.mpesa.stk_push","input":{}}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", "Bearer testagram-user-session")
+	request.Header.Set("Origin", "https://testagram.site")
+	response := httptest.NewRecorder()
+	(&service{}).routes().ServeHTTP(response, request)
+
+	if response.Code != http.StatusServiceUnavailable {
+		t.Fatalf("write capability without rate-limit database returned %d, want %d: %s", response.Code, http.StatusServiceUnavailable, response.Body.String())
+	}
+	if !strings.Contains(response.Body.String(), "CAPABILITY_RATE_LIMIT_UNAVAILABLE") {
+		t.Fatalf("missing explicit rate-limit failure code: %s", response.Body.String())
+	}
+}
+
+func TestCapabilityWriteClassificationUsesReadAllowlist(t *testing.T) {
+	for _, capability := range []string{
+		"testagram.wallet.mpesa.stk_push",
+		"testagram.calls.end",
+		"testagram.messages.react",
+		"testagram.notifications.mark_read",
+		"testagram.audio_spaces.superchat",
+		"testagram.profile.update",
+		"testagram.unknown.future_operation",
+	} {
+		if !isWriteCapability(capability) {
+			t.Errorf("%q must receive the stricter write rate limit", capability)
+		}
+	}
+	for _, capability := range []string{
+		"testagram.capabilities.list",
+		"testagram.health.read",
+		"testagram.search.unified",
+		"testagram.conversations.list",
+		"testagram.wallet.mpesa.status",
+		"testagram.audio_spaces.list_live",
+	} {
+		if isWriteCapability(capability) {
+			t.Errorf("%q must receive the read rate limit", capability)
+		}
+	}
+}
+
 func TestCapabilityRequiresBearerForPrivateCalls(t *testing.T) {
 	s := &service{}
 	r := httptest.NewRequest(http.MethodPost, "/api/capability", strings.NewReader(`{"capability":"testagram.posts.create","input":{"content":"hello"}}`))
@@ -180,14 +225,14 @@ func TestCapabilityDoesNotFallbackToExternalGateway(t *testing.T) {
 	response := httptest.NewRecorder()
 	(&service{upstream: upstream.Client()}).routes().ServeHTTP(response, request)
 
-	if response.Code != http.StatusNotImplemented {
-		t.Fatalf("unsupported capability status = %d, want %d: %s", response.Code, http.StatusNotImplemented, response.Body.String())
+	if response.Code != http.StatusServiceUnavailable {
+		t.Fatalf("write capability without a rate-limit store status = %d, want %d: %s", response.Code, http.StatusServiceUnavailable, response.Body.String())
 	}
 	if upstreamCalls != 0 {
 		t.Fatalf("legacy upstream was called %d times", upstreamCalls)
 	}
-	if !strings.Contains(response.Body.String(), "CAPABILITY_NOT_IMPLEMENTED") {
-		t.Fatalf("expected explicit fail-closed response, got %s", response.Body.String())
+	if !strings.Contains(response.Body.String(), "CAPABILITY_RATE_LIMIT_UNAVAILABLE") {
+		t.Fatalf("expected explicit write-rate-limit fail-closed response, got %s", response.Body.String())
 	}
 }
 
@@ -255,18 +300,28 @@ func TestPrivateMediaDownloadURLFailsClosedWithoutIdentityDatabase(t *testing.T)
 	}
 }
 
-func TestMediaQuarantineRequiresOperatorToken(t *testing.T) {
+func TestMediaQuarantineIsPrivateAndRequiresOperatorToken(t *testing.T) {
 	t.Setenv("MEDIA_MODERATION_TOKEN", "")
-	r := httptest.NewRequest(http.MethodPost, "/internal/media/quarantine", strings.NewReader(`{"key":"users/user-123/0123456789abcdef0123456789abcdef","reason":"policy violation"}`))
-	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("X-Testagram-Moderator-ID", "moderator-1")
-	w := httptest.NewRecorder()
-	(&service{}).routes().ServeHTTP(w, r)
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("status=%d want=%d body=%s", w.Code, http.StatusUnauthorized, w.Body.String())
+	newRequest := func() *http.Request {
+		r := httptest.NewRequest(http.MethodPost, "/internal/media/quarantine", strings.NewReader(`{"key":"users/user-123/0123456789abcdef0123456789abcdef","reason":"policy violation"}`))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Testagram-Moderator-ID", "moderator-1")
+		return r
 	}
-	if !strings.Contains(w.Body.String(), "MODERATION_UNAUTHORIZED") {
-		t.Fatalf("expected moderation authorization error, got %s", w.Body.String())
+	s := &service{}
+	publicResponse := httptest.NewRecorder()
+	s.routes().ServeHTTP(publicResponse, newRequest())
+	if publicResponse.Code != http.StatusNotFound {
+		t.Fatalf("public listener status=%d want=%d body=%s", publicResponse.Code, http.StatusNotFound, publicResponse.Body.String())
+	}
+
+	privateResponse := httptest.NewRecorder()
+	s.internalRoutes().ServeHTTP(privateResponse, newRequest())
+	if privateResponse.Code != http.StatusUnauthorized {
+		t.Fatalf("private listener status=%d want=%d body=%s", privateResponse.Code, http.StatusUnauthorized, privateResponse.Body.String())
+	}
+	if !strings.Contains(privateResponse.Body.String(), "MODERATION_UNAUTHORIZED") {
+		t.Fatalf("expected moderation authorization error, got %s", privateResponse.Body.String())
 	}
 }
 
@@ -330,6 +385,39 @@ func TestSanitizeOriginalName(t *testing.T) {
 		if err != nil || got != tc.want {
 			t.Errorf("sanitizeOriginalName(%q) = %q, %v; want %q", tc.name, got, err, tc.want)
 		}
+	}
+}
+
+func TestMediaAttachmentRequiresAudienceParityAndEligibleAuthor(t *testing.T) {
+	cases := []struct {
+		name            string
+		assetVisibility string
+		postVisibility  string
+		accountStatus   string
+		protected       bool
+		want            bool
+	}{
+		{name: "public media on public post", assetVisibility: "public", postVisibility: "public", accountStatus: "active", want: true},
+		{name: "private media on followers post", assetVisibility: "private", postVisibility: "followers", accountStatus: "active", want: true},
+		{name: "private media on private post", assetVisibility: "private", postVisibility: "private", accountStatus: "active", want: true},
+		{name: "public media on followers post", assetVisibility: "public", postVisibility: "followers", accountStatus: "active", want: false},
+		{name: "private media on public post", assetVisibility: "private", postVisibility: "public", accountStatus: "active", want: false},
+		{name: "protected account public post", assetVisibility: "public", postVisibility: "public", accountStatus: "active", protected: true, want: false},
+		{name: "protected account followers post", assetVisibility: "private", postVisibility: "followers", accountStatus: "active", protected: true, want: true},
+		{name: "suspended account", assetVisibility: "public", postVisibility: "public", accountStatus: "suspended", want: false},
+		{name: "disabled account", assetVisibility: "private", postVisibility: "private", accountStatus: "disabled", want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := mediaCanAttachToPost(tc.assetVisibility, tc.postVisibility, tc.accountStatus, tc.protected); got != tc.want {
+				t.Fatalf("mediaCanAttachToPost(%q, %q, %q, %v) = %v, want %v",
+					tc.assetVisibility, tc.postVisibility, tc.accountStatus, tc.protected, got, tc.want)
+			}
+			if got := mediaVisibilityMatchesPost(tc.assetVisibility, tc.postVisibility, tc.protected); got != tc.want && tc.accountStatus == "active" {
+				t.Fatalf("mediaVisibilityMatchesPost(%q, %q, %v) = %v, want %v",
+					tc.assetVisibility, tc.postVisibility, tc.protected, got, tc.want)
+			}
+		})
 	}
 }
 

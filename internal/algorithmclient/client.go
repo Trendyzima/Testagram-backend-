@@ -56,6 +56,14 @@ type RankedItem struct {
 	Reasons []string `json:"reasons"`
 }
 
+var allowedRankingReasons = map[string]struct{}{
+	"from-followed-account": {},
+	"recent": {},
+	"matches-interests": {},
+	"quality-signal": {},
+	"constructive-conversation": {},
+}
+
 type Response struct {
 	Items []RankedItem `json:"items"`
 }
@@ -211,8 +219,8 @@ func (c *Client) Rank(ctx context.Context, input Request) (Response, error) {
 			return Response{}, errors.New("algorithm service returned too many ranking reasons")
 		}
 		for _, reason := range item.Reasons {
-			if len(reason) == 0 || len(reason) > 64 {
-				return Response{}, errors.New("algorithm service returned an invalid ranking reason")
+			if _, allowed := allowedRankingReasons[reason]; !allowed {
+				return Response{}, errors.New("algorithm service returned an unknown ranking reason")
 			}
 		}
 	}
