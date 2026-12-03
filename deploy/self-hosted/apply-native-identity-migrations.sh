@@ -236,19 +236,19 @@ for file in \
   058c_native_identity_historical_admin_archive.sql \
   058d_native_identity_historical_attribution_archive.sql \
   059_native_identity_approval_circuit.sql \
-  20261121_native_identity_intake_optional_fingerprint.sql \
+  051b_native_identity_intake_optional_fingerprint.sql \
   060_native_staff_webauthn.sql \
   061_native_sensitive_action_integrity.sql \
-  20261127_native_staff_lifecycle_executor.sql \
-  20261128_native_staff_webauthn_dual_control.sql \
-  20261128_native_staff_webauthn_approver_permission_revalidation.sql \
-  20261128_z_staff_invitation_revocation.sql \
-  20261124_testagram_email_verification_otp.sql \
-  20261124_testagram_social_email_consent.sql \
-  20261125_testagram_mail_delivery_events.sql \
-  20261126_testagram_native_mail_feedback.sql \
-  20261127_identity_evidence_retention_audit.sql \
-  20261128_native_auth_registration_consent.sql; do
+  061a_native_staff_lifecycle_executor.sql \
+  061b_native_staff_webauthn_dual_control.sql \
+  061c_native_staff_webauthn_approver_permission_revalidation.sql \
+  061d_staff_invitation_revocation.sql \
+  058e_testagram_email_verification_otp.sql \
+  058f_testagram_social_email_consent.sql \
+  058g_testagram_mail_delivery_events.sql \
+  058h_testagram_native_mail_feedback.sql \
+  045a_identity_evidence_retention_audit.sql \
+  051a_native_auth_registration_consent.sql; do
   docker compose --env-file "$env_file" -f "$compose_file" exec -T postgres test -r "/docker-entrypoint-initdb.d/$file"
 done
 
@@ -282,19 +282,19 @@ apply_migration 058b_native_identity_historical_staff_archive.sql
 apply_migration 058c_native_identity_historical_admin_archive.sql
 apply_migration 058d_native_identity_historical_attribution_archive.sql
 apply_migration 059_native_identity_approval_circuit.sql
-apply_migration 20261121_native_identity_intake_optional_fingerprint.sql
+apply_migration 051b_native_identity_intake_optional_fingerprint.sql
 apply_migration 060_native_staff_webauthn.sql
 apply_migration 061_native_sensitive_action_integrity.sql
-apply_migration 20261127_native_staff_lifecycle_executor.sql
-apply_migration 20261128_native_staff_webauthn_dual_control.sql
-apply_migration 20261128_native_staff_webauthn_approver_permission_revalidation.sql
-apply_migration 20261128_z_staff_invitation_revocation.sql
-apply_migration 20261124_testagram_email_verification_otp.sql
-apply_migration 20261124_testagram_social_email_consent.sql
-apply_migration 20261125_testagram_mail_delivery_events.sql
-apply_migration 20261126_testagram_native_mail_feedback.sql
-apply_migration 20261127_identity_evidence_retention_audit.sql
-apply_migration 20261128_native_auth_registration_consent.sql
+apply_migration 061a_native_staff_lifecycle_executor.sql
+apply_migration 061b_native_staff_webauthn_dual_control.sql
+apply_migration 061c_native_staff_webauthn_approver_permission_revalidation.sql
+apply_migration 061d_staff_invitation_revocation.sql
+apply_migration 058e_testagram_email_verification_otp.sql
+apply_migration 058f_testagram_social_email_consent.sql
+apply_migration 058g_testagram_mail_delivery_events.sql
+apply_migration 058h_testagram_native_mail_feedback.sql
+apply_migration 045a_identity_evidence_retention_audit.sql
+apply_migration 051a_native_auth_registration_consent.sql
 
 if [[ "$(schema_ready)" != "t" ]]; then
   echo "::error::Native identity schema verification failed after migration. Backend startup must remain blocked."

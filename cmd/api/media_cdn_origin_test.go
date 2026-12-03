@@ -12,18 +12,18 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
 	mediasigner "github.com/Trendyzima/Testagram-backend-/internal/media"
 	"github.com/Trendyzima/Testagram-backend-/internal/mediaassertion"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestCDNOriginObjectSize(t *testing.T) {
 	tests := []struct {
-		name        string
-		contentLen  int64
+		name         string
+		contentLen   int64
 		contentRange string
-		want        int64
-		wantErr     bool
+		want         int64
+		wantErr      bool
 	}{
 		{name: "full object", contentLen: 4096, want: 4096},
 		{name: "partial response total", contentLen: 1024, contentRange: "bytes 0-1023/8192", want: 8192},
@@ -58,8 +58,8 @@ func TestCDNOriginRequestForwardsRangeValidators(t *testing.T) {
 	copyCDNOriginRequestHeaders(source, destination)
 
 	for name, want := range map[string]string{
-		"Range": "bytes=10-19",
-		"If-Range": `"media-v1"`,
+		"Range":         "bytes=10-19",
+		"If-Range":      `"media-v1"`,
 		"If-None-Match": `"media-v1"`,
 	} {
 		if got := destination.Header.Get(name); got != want {
@@ -72,11 +72,11 @@ func TestWriteCDNOriginResponsePreservesPartialRange(t *testing.T) {
 	resp := &http.Response{
 		StatusCode: http.StatusPartialContent,
 		Header: http.Header{
-			"Content-Type": []string{"video/mp4"},
+			"Content-Type":   []string{"video/mp4"},
 			"Content-Length": []string{"5"},
-			"Content-Range": []string{"bytes 10-14/100"},
-			"Accept-Ranges": []string{"bytes"},
-			"ETag": []string{`"media-v1"`},
+			"Content-Range":  []string{"bytes 10-14/100"},
+			"Accept-Ranges":  []string{"bytes"},
+			"ETag":           []string{`"media-v1"`},
 		},
 		Body: io.NopCloser(strings.NewReader("abcde")),
 	}
@@ -89,10 +89,10 @@ func TestWriteCDNOriginResponsePreservesPartialRange(t *testing.T) {
 		t.Fatalf("status=%d body=%q", rec.Code, rec.Body.String())
 	}
 	for name, want := range map[string]string{
-		"Content-Range": "bytes 10-14/100",
-		"Accept-Ranges": "bytes",
+		"Content-Range":  "bytes 10-14/100",
+		"Accept-Ranges":  "bytes",
 		"Content-Length": "5",
-		"Cache-Control": "private, no-store",
+		"Cache-Control":  "private, no-store",
 	} {
 		if got := rec.Header().Get(name); got != want {
 			t.Fatalf("%s = %q, want %q", name, got, want)
@@ -104,9 +104,9 @@ func TestWriteCDNOriginResponseHEADHasHeadersButNoBody(t *testing.T) {
 	resp := &http.Response{
 		StatusCode: http.StatusOK,
 		Header: http.Header{
-			"Content-Type": []string{"video/mp4"},
+			"Content-Type":   []string{"video/mp4"},
 			"Content-Length": []string{"1048576"},
-			"Accept-Ranges": []string{"bytes"},
+			"Accept-Ranges":  []string{"bytes"},
 		},
 		Body: io.NopCloser(strings.NewReader("must-not-be-written")),
 	}
@@ -123,8 +123,8 @@ func TestWriteCDNOriginResponseHEADHasHeadersButNoBody(t *testing.T) {
 func TestWriteCDNOriginResponsePublicUsesSharedCachePolicy(t *testing.T) {
 	resp := &http.Response{
 		StatusCode: http.StatusOK,
-		Header: http.Header{"Content-Type": []string{"image/webp"}, "Content-Length": []string{"3"}},
-		Body: io.NopCloser(strings.NewReader("img")),
+		Header:     http.Header{"Content-Type": []string{"image/webp"}, "Content-Length": []string{"3"}},
+		Body:       io.NopCloser(strings.NewReader("img")),
 	}
 	req := httptest.NewRequest(http.MethodGet, "/media/image", nil)
 	rec := httptest.NewRecorder()
@@ -132,9 +132,10 @@ func TestWriteCDNOriginResponsePublicUsesSharedCachePolicy(t *testing.T) {
 	if rec.Header().Get("X-Testagram-Visibility") != "public" || rec.Header().Get("Cache-Control") != "public, max-age=0, s-maxage=300" {
 		t.Fatalf("public origin cache policy is unsafe: %v", rec.Header())
 	}
-	if rec.Body.String() != "img" { t.Fatalf("body = %q", rec.Body.String()) }
+	if rec.Body.String() != "img" {
+		t.Fatalf("body = %q", rec.Body.String())
+	}
 }
-
 
 // TestMediaCDNOriginPostgresIntegration exercises the actual origin handler
 // against PostgreSQL metadata and a signed S3-compatible test origin. It is
@@ -150,8 +151,10 @@ func TestMediaCDNOriginPostgresIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open media-origin PostgreSQL pool: %v", err)
 	}
-	ownerID := fmt.Sprintf("cdnci-%x", time.Now().UnixNano())
-	viewerID := "cdn_viewer_" + strings.TrimPrefix(ownerID, "cdnci-")
+	defer db.Close()
+	suffix := time.Now().UnixNano() % 0xffffffffffff
+	ownerID := fmt.Sprintf("00000000-0000-4000-8000-%012x", suffix)
+	viewerID := fmt.Sprintf("10000000-0000-4000-8000-%012x", suffix)
 	publicKey := "users/" + ownerID + "/" + strings.Repeat("1", 32)
 	privateKey := "users/" + ownerID + "/" + strings.Repeat("2", 32)
 	quarantinedKey := "users/" + ownerID + "/" + strings.Repeat("3", 32)
@@ -168,15 +171,56 @@ VALUES ($1,$2,$3,'image/webp',3,'ci-etag',$4,'legacy-media','default','')`, key,
 			t.Fatalf("insert CDN origin asset %s: %v", key, insertErr)
 		}
 	}
+	if _, err := db.Exec(ctx, `
+CREATE SCHEMA IF NOT EXISTS testagram_local;
+CREATE TABLE IF NOT EXISTS testagram_local.accounts (
+  user_id UUID PRIMARY KEY,
+  account_status TEXT NOT NULL DEFAULT 'active',
+  protected_account BOOLEAN NOT NULL DEFAULT false
+);
+CREATE TABLE IF NOT EXISTS testagram_local.stories (
+  id UUID PRIMARY KEY,
+  author_id UUID NOT NULL,
+  media_key TEXT NOT NULL,
+  status TEXT NOT NULL,
+  deleted_at TIMESTAMPTZ,
+  expires_at TIMESTAMPTZ NOT NULL,
+  visibility TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS testagram_local.follows (
+  follower_id UUID NOT NULL,
+  following_id UUID NOT NULL,
+  status TEXT NOT NULL,
+  PRIMARY KEY (follower_id,following_id)
+);
+CREATE TABLE IF NOT EXISTS testagram_local.blocks (
+  blocker_id UUID NOT NULL,
+  blocked_id UUID NOT NULL,
+  PRIMARY KEY (blocker_id,blocked_id)
+);`); err != nil {
+		t.Fatalf("prepare isolated story visibility fixtures: %v", err)
+	}
+	defer func() {
+		_, _ = db.Exec(context.Background(), "DELETE FROM testagram_local.stories WHERE author_id=$1::uuid", ownerID)
+		_, _ = db.Exec(context.Background(), "DELETE FROM testagram_local.accounts WHERE user_id IN ($1::uuid,$2::uuid)", ownerID, viewerID)
+		_, _ = db.Exec(context.Background(), "DELETE FROM testagram_media.assets WHERE owner_id=$1", ownerID)
+	}()
+	if _, err := db.Exec(ctx, `INSERT INTO testagram_local.accounts(user_id,account_status,protected_account)
+		VALUES($1::uuid,'active',false),($2::uuid,'active',false)`, ownerID, viewerID); err != nil {
+		t.Fatalf("insert CDN story accounts: %v", err)
+	}
+	storyID := fmt.Sprintf("20000000-0000-4000-8000-%012x", suffix)
+	if _, err := db.Exec(ctx, `INSERT INTO testagram_local.stories
+		(id,author_id,media_key,status,deleted_at,expires_at,visibility)
+		VALUES($1::uuid,$2::uuid,$3,'active',NULL,now()+interval '1 hour','public')`, storyID, ownerID, privateKey); err != nil {
+		t.Fatalf("insert CDN story visibility fixture: %v", err)
+	}
 	insertAsset(publicKey, ownerID, "public", "ready")
 	insertAsset(privateKey, ownerID, "private", "ready")
 	insertAsset(quarantinedKey, ownerID, "public", "quarantined")
 	insertAsset(deletedKey, ownerID, "public", "deleted")
 	insertAsset(mismatchedKey, ownerID, "public", "ready")
-	defer func() {
-		_, _ = db.Exec(context.Background(), "DELETE FROM testagram_media.assets WHERE owner_id=$1", ownerID)
-		db.Close()
-	}()
 
 	var mu sync.Mutex
 	var seenMethods []string
@@ -210,13 +254,13 @@ VALUES ($1,$2,$3,'image/webp',3,'ci-etag',$4,'legacy-media','default','')`, key,
 	defer storage.Close()
 
 	signer, err := mediasigner.NewSigner(mediasigner.Config{
-		Endpoint: storage.URL,
-		SigningHost: strings.TrimPrefix(storage.URL, "http://"),
-		AccessKey: "ci-media-access",
-		SecretKey: strings.Repeat("s", 32),
-		Region: "us-east-1",
+		Endpoint:      storage.URL,
+		SigningHost:   strings.TrimPrefix(storage.URL, "http://"),
+		AccessKey:     "ci-media-access",
+		SecretKey:     strings.Repeat("s", 32),
+		Region:        "us-east-1",
 		PrivateBucket: "ci-private-media",
-		PublicBucket: "ci-public-media",
+		PublicBucket:  "ci-public-media",
 	})
 	if err != nil {
 		t.Fatalf("create media signer: %v", err)
@@ -227,11 +271,11 @@ VALUES ($1,$2,$3,'image/webp',3,'ci-etag',$4,'legacy-media','default','')`, key,
 	}
 	originToken := strings.Repeat("o", 32)
 	svc := &service{
-		db: db,
-		media: signer,
+		db:                 db,
+		media:              signer,
 		cdnMediaAssertions: assertions,
 		cdnOriginAuthToken: originToken,
-		upstream: storage.Client(),
+		upstream:           storage.Client(),
 	}
 
 	call := func(method, key, serviceToken, viewerAssertion, rangeHeader string) *httptest.ResponseRecorder {
@@ -284,6 +328,30 @@ VALUES ($1,$2,$3,'image/webp',3,'ci-etag',$4,'legacy-media','default','')`, key,
 	}
 	if privateResponse.Header().Get("X-Testagram-Visibility") != "private" || privateResponse.Header().Get("Cache-Control") != "private, no-store" {
 		t.Fatalf("private response was not isolated from shared caches: %v", privateResponse.Header())
+	}
+
+	// A previously minted assertion must not survive a newly committed block.
+	if _, err := db.Exec(ctx, `INSERT INTO testagram_local.blocks(blocker_id,blocked_id)
+		VALUES($1::uuid,$2::uuid)`, viewerID, ownerID); err != nil {
+		t.Fatalf("insert viewer block: %v", err)
+	}
+	if got := call(http.MethodGet, privateKey, originToken, assertion, ""); got.Code != http.StatusNotFound {
+		t.Fatalf("stale story assertion after block status=%d, want 404", got.Code)
+	}
+	if _, err := db.Exec(ctx, `DELETE FROM testagram_local.blocks WHERE blocker_id=$1::uuid AND blocked_id=$2::uuid`, viewerID, ownerID); err != nil {
+		t.Fatalf("remove viewer block: %v", err)
+	}
+	if _, err := db.Exec(ctx, `UPDATE testagram_local.stories SET expires_at=now()-interval '1 second' WHERE id=$1::uuid`, storyID); err != nil {
+		t.Fatalf("expire story fixture: %v", err)
+	}
+	if got := call(http.MethodGet, privateKey, originToken, assertion, ""); got.Code != http.StatusNotFound {
+		t.Fatalf("stale story assertion after expiry status=%d, want 404", got.Code)
+	}
+	if _, err := db.Exec(ctx, `UPDATE testagram_local.stories SET expires_at=now()+interval '1 hour',status='deleted',deleted_at=now() WHERE id=$1::uuid`, storyID); err != nil {
+		t.Fatalf("delete story fixture: %v", err)
+	}
+	if got := call(http.MethodGet, privateKey, originToken, assertion, ""); got.Code != http.StatusNotFound {
+		t.Fatalf("stale story assertion after deletion status=%d, want 404", got.Code)
 	}
 
 	publicResponse := call(http.MethodGet, publicKey, originToken, "", "")

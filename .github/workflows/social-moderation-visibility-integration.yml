@@ -1,0 +1,43 @@
+name: Social moderation visibility PostgreSQL integration
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "migrations/20261202_social_moderation_visibility_guard.sql"
+      - "scripts/test-social-moderation-visibility-guard.sh"
+      - ".github/workflows/social-moderation-visibility-integration.yml"
+  push:
+    branches: [main]
+    paths:
+      - "migrations/20261202_social_moderation_visibility_guard.sql"
+      - "scripts/test-social-moderation-visibility-guard.sh"
+      - ".github/workflows/social-moderation-visibility-integration.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  moderation-visibility:
+    name: Moderation action expiry and restoration invariants
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Verify moderation visibility predicate with a non-owner runtime role
+        env:
+          DATABASE_URL: postgres://postgres:ci-only-password@localhost:5432/postgres?sslmode=disable
+        run: bash scripts/test-social-moderation-visibility-guard.sh

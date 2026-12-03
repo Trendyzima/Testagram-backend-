@@ -356,7 +356,7 @@ class MediaFeatureGateWiringTests(unittest.TestCase):
     def test_optional_fingerprint_migration_is_mounted_for_remote_preflight(self):
         compose = (ROOT / "deploy/self-hosted/docker-compose.yml").read_text()
         migration = "20261121_native_identity_intake_optional_fingerprint.sql"
-        self.assertIn(migration + ":/docker-entrypoint-initdb.d/" + migration + ":ro", compose)
+        self.assertIn(migration + ":/docker-entrypoint-initdb.d/051b_native_identity_intake_optional_fingerprint.sql:ro", compose)
         self.assertIn("github.event_name == 'push'", self.workflow)
         self.assertIn("'APPLY-NATIVE-IDENTITY-MIGRATIONS'", self.workflow)
 

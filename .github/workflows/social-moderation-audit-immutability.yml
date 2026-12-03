@@ -1,0 +1,43 @@
+name: Social moderation audit immutability PostgreSQL integration
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "migrations/20261202_social_moderation_audit_immutability.sql"
+      - "scripts/test-social-moderation-audit-immutability.sh"
+      - ".github/workflows/social-moderation-audit-immutability.yml"
+  push:
+    branches: [main]
+    paths:
+      - "migrations/20261202_social_moderation_audit_immutability.sql"
+      - "scripts/test-social-moderation-audit-immutability.sh"
+      - ".github/workflows/social-moderation-audit-immutability.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  moderation-audit:
+    name: Append-only moderation evidence and independent appeal decisions
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Verify append-only audit records and single-decision appeals
+        env:
+          DATABASE_URL: postgres://postgres:ci-only-password@localhost:5432/postgres?sslmode=disable
+        run: bash scripts/test-social-moderation-audit-immutability.sh

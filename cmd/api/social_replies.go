@@ -59,8 +59,26 @@ func (s *service) socialPostRepliesList(w http.ResponseWriter, r *http.Request) 
 		FROM testagram_local.replies r
 		JOIN testagram_local.accounts a ON a.user_id=r.user_id
 		WHERE r.post_id=$1 AND r.deleted_at IS NULL
+		  AND a.account_status='active'
+		  AND NOT testagram_local.social_moderation_action_active('account',a.user_id,'suspend_account')
+		  AND NOT testagram_local.social_moderation_action_active('reply',r.id,'remove_content')
+		  AND NOT EXISTS (
+		    SELECT 1 FROM testagram_local.blocks b
+		    WHERE (b.blocker_id=$3::uuid AND b.blocked_id=r.user_id)
+		       OR (b.blocker_id=r.user_id AND b.blocked_id=$3::uuid)
+		  )
+		  AND (
+		    r.user_id=$3::uuid
+		    OR (
+		      (NOT a.protected_account
+		       AND NOT testagram_local.social_moderation_action_active('account',a.user_id,'limit_reach')
+		       AND NOT testagram_local.social_moderation_action_active('reply',r.id,'limit_reach'))
+		      OR EXISTS(SELECT 1 FROM testagram_local.follows f
+		        WHERE f.follower_id=$3::uuid AND f.following_id=r.user_id AND f.status='accepted')
+		    )
+		  )
 		ORDER BY r.created_at DESC,r.id DESC
-		LIMIT $2`, postID, limit)
+		LIMIT $2`, postID, limit, userID)
 	if err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, errorBody("REPLIES_UNAVAILABLE", "Replies could not be loaded", requestID))
 		return
