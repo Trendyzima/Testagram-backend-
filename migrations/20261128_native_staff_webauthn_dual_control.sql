@@ -3,6 +3,13 @@
 -- authorizations must reference an approved staff.webauthn.enroll request and both signers.
 BEGIN;
 
+-- Approval records must retain the exact WebAuthn relying-party and credential
+-- used by each signer. The additive 20261204 migration repairs existing DBs;
+-- keeping this here also makes canonical fresh-database migration order safe.
+ALTER TABLE testagram_auth.native_sensitive_action_approvals
+  ADD COLUMN IF NOT EXISTS webauthn_rpid TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS webauthn_credential_id BYTEA NOT NULL DEFAULT ''::bytea;
+
 ALTER TABLE testagram_auth.native_staff_lifecycle_events
   DROP CONSTRAINT IF EXISTS native_staff_lifecycle_events_action_check;
 ALTER TABLE testagram_auth.native_staff_lifecycle_events

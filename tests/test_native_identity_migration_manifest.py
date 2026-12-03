@@ -45,6 +45,7 @@ class NativeIdentityMigrationManifestTests(unittest.TestCase):
             "059_native_identity_approval_circuit.sql",
             "051b_native_identity_intake_optional_fingerprint.sql",
             "060_native_staff_webauthn.sql",
+            "060a_native_staff_webauthn_approval_credentials.sql",
             "061_native_sensitive_action_integrity.sql",
             "061a_native_staff_lifecycle_executor.sql",
             "058e_testagram_email_verification_otp.sql",
@@ -228,11 +229,11 @@ class NativeIdentityMigrationManifestTests(unittest.TestCase):
     def test_staff_webauthn_dual_control_migrations_are_mounted_and_applied(self):
         compose = (ROOT / "deploy" / "self-hosted" / "docker-compose.yml").read_text(encoding="utf-8")
         migrations = (
-            "20261128_native_staff_webauthn_dual_control.sql",
-            "20261129_native_staff_webauthn_approver_permission_revalidation.sql",
+            ("20261204_native_staff_webauthn_approval_credentials.sql", "060a_native_staff_webauthn_approval_credentials.sql"),
+            ("20261128_native_staff_webauthn_dual_control.sql", "061b_native_staff_webauthn_dual_control.sql"),
+            ("20261129_native_staff_webauthn_approver_permission_revalidation.sql", "061c_native_staff_webauthn_approver_permission_revalidation.sql"),
         )
-        for migration in migrations:
-            mounted_name = "061b_native_staff_webauthn_dual_control.sql" if migration == migrations[0] else "061c_native_staff_webauthn_approver_permission_revalidation.sql"
+        for migration, mounted_name in migrations:
             with self.subTest(migration=migration):
                 self.assertIn(
                     f"../../migrations/{migration}:/docker-entrypoint-initdb.d/{mounted_name}:ro",
@@ -241,6 +242,14 @@ class NativeIdentityMigrationManifestTests(unittest.TestCase):
                 self.assertIn(f"apply_migration {mounted_name}", SOURCE)
                 self.assertIn(mounted_name, SOURCE.split("for file in", 1)[1].split("; do", 1)[0])
         self.assertLess(
+            SOURCE.index("apply_migration 060_native_staff_webauthn.sql"),
+            SOURCE.index("apply_migration 060a_native_staff_webauthn_approval_credentials.sql"),
+        )
+        self.assertLess(
+            SOURCE.index("apply_migration 060a_native_staff_webauthn_approval_credentials.sql"),
+            SOURCE.index("apply_migration 061_native_sensitive_action_integrity.sql"),
+        )
+        self.assertLess(
             SOURCE.index("apply_migration 061a_native_staff_lifecycle_executor.sql"),
             SOURCE.index("apply_migration 061b_native_staff_webauthn_dual_control.sql"),
         )
@@ -248,7 +257,7 @@ class NativeIdentityMigrationManifestTests(unittest.TestCase):
             SOURCE.index("apply_migration 061b_native_staff_webauthn_dual_control.sql"),
             SOURCE.index("apply_migration 061c_native_staff_webauthn_approver_permission_revalidation.sql"),
         )
-        revalidation = (ROOT / "migrations" / migrations[1]).read_text(encoding="utf-8")
+        revalidation = (ROOT / "migrations" / migrations[2][0]).read_text(encoding="utf-8")
         for invariant in (
             "native_staff_permission_overrides",
             "staff_role_permissions",

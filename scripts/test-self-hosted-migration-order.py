@@ -56,6 +56,8 @@ dependencies = [
     ("058e_testagram_email_verification_otp.sql", "058f_testagram_social_email_consent.sql"),
     ("058f_testagram_social_email_consent.sql", "058g_testagram_mail_delivery_events.sql"),
     ("058g_testagram_mail_delivery_events.sql", "058h_testagram_native_mail_feedback.sql"),
+    ("060_native_staff_webauthn.sql", "060a_native_staff_webauthn_approval_credentials.sql"),
+    ("060a_native_staff_webauthn_approval_credentials.sql", "061_native_sensitive_action_integrity.sql"),
     ("061_native_sensitive_action_integrity.sql", "061a_native_staff_lifecycle_executor.sql"),
     ("061a_native_staff_lifecycle_executor.sql", "061b_native_staff_webauthn_dual_control.sql"),
     ("061b_native_staff_webauthn_dual_control.sql", "061c_native_staff_webauthn_approver_permission_revalidation.sql"),

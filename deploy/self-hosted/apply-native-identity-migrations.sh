@@ -238,6 +238,7 @@ for file in \
   059_native_identity_approval_circuit.sql \
   051b_native_identity_intake_optional_fingerprint.sql \
   060_native_staff_webauthn.sql \
+  060a_native_staff_webauthn_approval_credentials.sql \
   061_native_sensitive_action_integrity.sql \
   061a_native_staff_lifecycle_executor.sql \
   061b_native_staff_webauthn_dual_control.sql \
@@ -284,6 +285,7 @@ apply_migration 058d_native_identity_historical_attribution_archive.sql
 apply_migration 059_native_identity_approval_circuit.sql
 apply_migration 051b_native_identity_intake_optional_fingerprint.sql
 apply_migration 060_native_staff_webauthn.sql
+apply_migration 060a_native_staff_webauthn_approval_credentials.sql
 apply_migration 061_native_sensitive_action_integrity.sql
 apply_migration 061a_native_staff_lifecycle_executor.sql
 apply_migration 061b_native_staff_webauthn_dual_control.sql
