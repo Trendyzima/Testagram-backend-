@@ -108,7 +108,9 @@ services:
     networks:
       data: {}
       platform:
-        aliases: [federation-db]
+        # Keep the existing Federation alias and expose the canonical
+        # PostgreSQL service hostname to Data Centre workers on this network.
+        aliases: [federation-db, postgres]
       # The isolated Data Centre video service needs database access without
       # joining the shared platform network or becoming reachable by Caddy.
       video-private: {}
