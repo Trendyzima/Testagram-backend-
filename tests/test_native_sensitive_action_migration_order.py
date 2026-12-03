@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MIGRATIONS = ROOT / "migrations"
 TARGET = "061_native_sensitive_action_integrity.sql"
 WEBAUTHN_DUAL_CONTROL = "20261128_native_staff_webauthn_dual_control.sql"
-APPROVER_REVALIDATION = "20261128_native_staff_webauthn_approver_permission_revalidation.sql"
+APPROVER_REVALIDATION = "20261129_native_staff_webauthn_approver_permission_revalidation.sql"
 STAFF_LIFECYCLE = "20261127_native_staff_lifecycle_executor.sql"
 PREREQUISITES = (
     "20261019_testagram_independent_auth.sql",
