@@ -1,0 +1,40 @@
+name: Social product Backend-only PostgreSQL RLS integration
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "migrations/20261202_social_product_backend_rls.sql"
+      - "scripts/test-social-product-backend-rls.sh"
+      - ".github/workflows/social-product-backend-rls-integration.yml"
+  push:
+    branches: [main]
+    paths:
+      - "migrations/20261202_social_product_backend_rls.sql"
+      - "scripts/test-social-product-backend-rls.sh"
+      - ".github/workflows/social-product-backend-rls-integration.yml"
+permissions:
+  contents: read
+jobs:
+  migration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Apply migration and verify non-BYPASSRLS access
+        env:
+          DATABASE_URL: postgres://postgres:ci-only-password@localhost:5432/postgres?sslmode=disable
+        run: bash scripts/test-social-product-backend-rls.sh

@@ -6,7 +6,9 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-testagram}
       POSTGRES_USER: ${POSTGRES_USER:-testagram}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      TESTAGRAM_APP_PASSWORD: ${TESTAGRAM_APP_PASSWORD:?Set TESTAGRAM_APP_PASSWORD in .env}
     volumes:
+      # Docker init scripts run in lexical destination-filename order; keep numeric prefixes unique and dependency-ordered.
       - postgres-data:/var/lib/postgresql/data
       - ../../migrations/000_vps.sql:/docker-entrypoint-initdb.d/000_vps.sql:ro
       - ../../migrations/001_platform.sql:/docker-entrypoint-initdb.d/001_platform.sql:ro
@@ -64,24 +66,24 @@ services:
       - ../../migrations/20261120_native_verification_decider.sql:/docker-entrypoint-initdb.d/056_native_verification_decider.sql:ro
       - ../../migrations/20261122_testagram_mail_outbox.sql:/docker-entrypoint-initdb.d/057_testagram_mail_outbox.sql:ro
       - ../../migrations/20261123_testagram_mail_outbox_runtime_role.sql:/docker-entrypoint-initdb.d/058_testagram_mail_outbox_runtime_role.sql:ro
-      - ../../migrations/20261124_testagram_email_verification_otp.sql:/docker-entrypoint-initdb.d/20261124_testagram_email_verification_otp.sql:ro
-      - ../../migrations/20261124_testagram_social_email_consent.sql:/docker-entrypoint-initdb.d/20261124_testagram_social_email_consent.sql:ro
-      - ../../migrations/20261125_testagram_mail_delivery_events.sql:/docker-entrypoint-initdb.d/20261125_testagram_mail_delivery_events.sql:ro
-      - ../../migrations/20261126_testagram_native_mail_feedback.sql:/docker-entrypoint-initdb.d/20261126_testagram_native_mail_feedback.sql:ro
-      - ../../migrations/20261127_identity_evidence_retention_audit.sql:/docker-entrypoint-initdb.d/20261127_identity_evidence_retention_audit.sql:ro
-      - ../../migrations/20261128_native_auth_registration_consent.sql:/docker-entrypoint-initdb.d/20261128_native_auth_registration_consent.sql:ro
+      - ../../migrations/20261124_testagram_email_verification_otp.sql:/docker-entrypoint-initdb.d/058e_testagram_email_verification_otp.sql:ro
+      - ../../migrations/20261124_testagram_social_email_consent.sql:/docker-entrypoint-initdb.d/058f_testagram_social_email_consent.sql:ro
+      - ../../migrations/20261125_testagram_mail_delivery_events.sql:/docker-entrypoint-initdb.d/058g_testagram_mail_delivery_events.sql:ro
+      - ../../migrations/20261126_testagram_native_mail_feedback.sql:/docker-entrypoint-initdb.d/058h_testagram_native_mail_feedback.sql:ro
+      - ../../migrations/20261127_identity_evidence_retention_audit.sql:/docker-entrypoint-initdb.d/045a_identity_evidence_retention_audit.sql:ro
+      - ../../migrations/20261128_native_auth_registration_consent.sql:/docker-entrypoint-initdb.d/051a_native_auth_registration_consent.sql:ro
       - ../../migrations/20261120_native_identity_historical_account_archive.sql:/docker-entrypoint-initdb.d/058a_native_identity_historical_account_archive.sql:ro
       - ../../migrations/20261120_native_identity_historical_staff_archive.sql:/docker-entrypoint-initdb.d/058b_native_identity_historical_staff_archive.sql:ro
       - ../../migrations/20261120_native_identity_historical_admin_archive.sql:/docker-entrypoint-initdb.d/058c_native_identity_historical_admin_archive.sql:ro
       - ../../migrations/20261120_native_identity_historical_attribution_archive.sql:/docker-entrypoint-initdb.d/058d_native_identity_historical_attribution_archive.sql:ro
       - ../../migrations/20261120_native_identity_approval_circuit.sql:/docker-entrypoint-initdb.d/059_native_identity_approval_circuit.sql:ro
-      - ../../migrations/20261121_native_identity_intake_optional_fingerprint.sql:/docker-entrypoint-initdb.d/20261121_native_identity_intake_optional_fingerprint.sql:ro
+      - ../../migrations/20261121_native_identity_intake_optional_fingerprint.sql:/docker-entrypoint-initdb.d/051b_native_identity_intake_optional_fingerprint.sql:ro
       - ../../migrations/20261121_native_staff_webauthn.sql:/docker-entrypoint-initdb.d/060_native_staff_webauthn.sql:ro
       - ../../migrations/061_native_sensitive_action_integrity.sql:/docker-entrypoint-initdb.d/061_native_sensitive_action_integrity.sql:ro
-      - ../../migrations/20261127_native_staff_lifecycle_executor.sql:/docker-entrypoint-initdb.d/20261127_native_staff_lifecycle_executor.sql:ro
-      - ../../migrations/20261128_native_staff_webauthn_dual_control.sql:/docker-entrypoint-initdb.d/20261128_native_staff_webauthn_dual_control.sql:ro
-      - ../../migrations/20261129_native_staff_webauthn_approver_permission_revalidation.sql:/docker-entrypoint-initdb.d/20261129_native_staff_webauthn_approver_permission_revalidation.sql:ro
-      - ../../migrations/20261128_z_staff_invitation_revocation.sql:/docker-entrypoint-initdb.d/20261128_z_staff_invitation_revocation.sql:ro
+      - ../../migrations/20261127_native_staff_lifecycle_executor.sql:/docker-entrypoint-initdb.d/061a_native_staff_lifecycle_executor.sql:ro
+      - ../../migrations/20261128_native_staff_webauthn_dual_control.sql:/docker-entrypoint-initdb.d/061b_native_staff_webauthn_dual_control.sql:ro
+      - ../../migrations/20261129_native_staff_webauthn_approver_permission_revalidation.sql:/docker-entrypoint-initdb.d/061c_native_staff_webauthn_approver_permission_revalidation.sql:ro
+      - ../../migrations/20261128_z_staff_invitation_revocation.sql:/docker-entrypoint-initdb.d/061d_staff_invitation_revocation.sql:ro
       - ../../migrations/062_testagram_knowledge_engine.sql:/docker-entrypoint-initdb.d/062_testagram_knowledge_engine.sql:ro
       - ../../migrations/20261120_social_platform_product_foundation.sql:/docker-entrypoint-initdb.d/063_testagram_social_platform_product_foundation.sql:ro
       - ../../migrations/064_knowledge_topic_seed_catalog.sql:/docker-entrypoint-initdb.d/064_knowledge_topic_seed_catalog.sql:ro
@@ -99,6 +101,23 @@ services:
       - ../../migrations/20261108_wallet_audio_spaces.sql:/docker-entrypoint-initdb.d/074_wallet_audio_spaces.sql:ro
       - ../../migrations/20261108_wallet_mpesa_topups.sql:/docker-entrypoint-initdb.d/075_wallet_mpesa_topups.sql:ro
       - ../../migrations/20261201_social_safety_lifecycle.sql:/docker-entrypoint-initdb.d/076_social_safety_lifecycle.sql:ro
+      - ../../migrations/20261202_client_backend_rls_policies.sql:/docker-entrypoint-initdb.d/077_client_backend_rls_policies.sql:ro
+      - ../../migrations/20261202_social_product_backend_rls.sql:/docker-entrypoint-initdb.d/078_social_product_backend_rls.sql:ro
+      - ../../migrations/20261202_story_idempotency.sql:/docker-entrypoint-initdb.d/079_story_idempotency.sql:ro
+      - ../../migrations/20261202_communication_wallet_notification_rls.sql:/docker-entrypoint-initdb.d/080_communication_wallet_notification_rls.sql:ro
+      - ../../migrations/20261202_communication_outbox_lease_fencing.sql:/docker-entrypoint-initdb.d/081_communication_outbox_lease_fencing.sql:ro
+      - ../../migrations/20261202_wallet_ledger_invariants.sql:/docker-entrypoint-initdb.d/082_wallet_ledger_invariants.sql:ro
+      - ../../migrations/20261202_social_moderation_visibility_guard.sql:/docker-entrypoint-initdb.d/083_social_moderation_visibility_guard.sql:ro
+      - ../../migrations/20261202_social_moderation_audit_immutability.sql:/docker-entrypoint-initdb.d/084_social_moderation_audit_immutability.sql:ro
+      - ../../migrations/20261202_runtime_backend_role.sql:/docker-entrypoint-initdb.d/085_runtime_backend_role.sql:ro
+
+
+
+
+
+
+
+
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-testagram} -d ${POSTGRES_DB:-testagram}"]
       interval: 5s
@@ -120,7 +139,7 @@ services:
       context: ../..
       dockerfile: control-plane/Dockerfile
     environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-testagram}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-testagram}?sslmode=disable
+      DATABASE_URL: postgres://testagram_app:${TESTAGRAM_APP_PASSWORD:?Set TESTAGRAM_APP_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-testagram}?sslmode=disable
       VPS_INTERNAL_TOKEN: ${VPS_INTERNAL_TOKEN:?Set VPS_INTERNAL_TOKEN in .env}
       VPS_NODE_BOOTSTRAP_TOKEN: ${VPS_NODE_BOOTSTRAP_TOKEN:?Set VPS_NODE_BOOTSTRAP_TOKEN in .env}
       # Empty means the control plane refuses all workload scheduling.
@@ -211,7 +230,7 @@ services:
       LISTEN_ADDR: ":8080"
       INTERNAL_LISTEN_ADDR: ":8082"
       TESTAGRAM_EDGE_RECOVERY_READINESS_TOKEN: ${TESTAGRAM_EDGE_RECOVERY_READINESS_TOKEN:-}
-      DATABASE_URL: postgres://${POSTGRES_USER:-testagram}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-testagram}?sslmode=disable
+      DATABASE_URL: postgres://testagram_app:${TESTAGRAM_APP_PASSWORD:?Set TESTAGRAM_APP_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-testagram}?sslmode=disable
       TESTAGRAM_PUSH_DELIVERY_ENABLED: ${TESTAGRAM_PUSH_DELIVERY_ENABLED:-false}
       # Realtime signaling is an authorization-only transport; Backend remains the call-state authority.
       REALTIME_PUBLIC_URL: ${REALTIME_PUBLIC_URL:-}
@@ -346,7 +365,7 @@ services:
       ADMIN_SESSION_KEY: ${ADMIN_SESSION_KEY:?Set ADMIN_SESSION_KEY to 64 hex characters in .env}
       ADMIN_SERVICE_AUTH_KEY: ${ADMIN_SERVICE_AUTH_KEY:-}
       ADMIN_COOKIE_SECURE: ${ADMIN_COOKIE_SECURE:-true}
-      DATABASE_URL: postgres://${POSTGRES_USER:-testagram}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-testagram}?sslmode=disable
+      DATABASE_URL: postgres://testagram_app:${TESTAGRAM_APP_PASSWORD:?Set TESTAGRAM_APP_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-testagram}?sslmode=disable
       PROMETHEUS_URL: http://prometheus:9090
       API_HEALTH_URL: http://api:8082/readyz
       BACKEND_INTERNAL_URL: http://api:8080

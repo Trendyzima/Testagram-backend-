@@ -546,6 +546,9 @@ func (s *service) routes() http.Handler {
 	mux.HandleFunc("OPTIONS /api/admin/moderation/{path...}", s.mediaPreflight)
 	mux.HandleFunc("GET /api/admin/moderation/reports", s.socialModerationQueue)
 	mux.HandleFunc("POST /api/admin/moderation/reports/{report_id}/triage", s.socialModerationTriage)
+	mux.HandleFunc("POST /api/admin/moderation/reports/{report_id}/action", s.socialModerationApply)
+	mux.HandleFunc("GET /api/admin/moderation/appeals", s.socialModerationAppealsQueue)
+	mux.HandleFunc("POST /api/admin/moderation/appeals/{appeal_id}/decision", s.socialModerationAppealDecide)
 	// Independent authentication routes use Testagram-owned PostgreSQL; external caches are not part of this request path.
 	for _, action := range []string{"signup", "resend-verification", "verify-email", "login", "refresh", "logout", "logout-all", "forgot-password", "reset-password"} {
 		action := action
@@ -614,6 +617,18 @@ func (s *service) routes() http.Handler {
 	mux.HandleFunc("POST /api/social/blocks", s.socialBlock)
 	mux.HandleFunc("DELETE /api/social/blocks/{target_user_id}", s.socialUnblock)
 	mux.HandleFunc("POST /api/social/posts", s.socialPostCreate)
+	mux.HandleFunc("GET /api/social/drafts", s.socialDraftsList)
+	mux.HandleFunc("POST /api/social/drafts", s.socialDraftCreate)
+	mux.HandleFunc("GET /api/social/drafts/{draft_id}", s.socialDraftRead)
+	mux.HandleFunc("PUT /api/social/drafts/{draft_id}", s.socialDraftUpdate)
+	mux.HandleFunc("DELETE /api/social/drafts/{draft_id}", s.socialDraftDelete)
+	mux.HandleFunc("GET /api/social/stories", s.socialStoriesList)
+	mux.HandleFunc("POST /api/social/stories", s.socialStoryCreate)
+	mux.HandleFunc("GET /api/social/stories/{story_id}", s.socialStoryRead)
+	mux.HandleFunc("DELETE /api/social/stories/{story_id}", s.socialStoryDelete)
+	mux.HandleFunc("POST /api/social/stories/{story_id}/views", s.socialStoryView)
+	mux.HandleFunc("PUT /api/social/stories/{story_id}/reaction", s.socialStoryReact)
+	mux.HandleFunc("DELETE /api/social/stories/{story_id}/reaction", s.socialStoryUnreact)
 	mux.HandleFunc("POST /api/social/reports", s.socialReportCreate)
 	mux.HandleFunc("GET /api/social/reports/{report_id}", s.socialReportStatus)
 	mux.HandleFunc("POST /api/social/moderation/appeals", s.socialAppealCreate)

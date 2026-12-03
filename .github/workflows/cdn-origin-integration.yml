@@ -6,6 +6,8 @@ on:
     paths:
       - "cmd/api/media.go"
       - "cmd/api/media_cdn_origin_test.go"
+      - "cmd/api/social_ephemeral.go"
+      - "migrations/20261202_social_moderation_visibility_guard.sql"
       - "internal/media/**"
       - "internal/mediaassertion/**"
       - "migrations/005_media_assets.sql"
@@ -63,6 +65,18 @@ jobs:
             migrations/008_virtual_storage_bridge.sql; do
             docker exec -i testagram-cdn-origin-ci psql -U postgres -v ON_ERROR_STOP=1 < "$migration"
           done
+          docker exec -i testagram-cdn-origin-ci psql -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE SCHEMA IF NOT EXISTS testagram_local;
+          CREATE TABLE testagram_local.social_moderation_actions (
+            id uuid PRIMARY KEY,
+            target_type text NOT NULL,
+            target_id uuid NOT NULL,
+            action text NOT NULL,
+            expires_at timestamptz,
+            created_at timestamptz NOT NULL DEFAULT now()
+          );
+          SQL
+          docker exec -i testagram-cdn-origin-ci psql -U postgres -v ON_ERROR_STOP=1 < migrations/20261202_social_moderation_visibility_guard.sql
       - name: Exercise public/private authorization, method signing, Range and HEAD
         env:
           TESTAGRAM_TEST_DATABASE_URL: postgres://postgres:ci-only-password@localhost:5432/postgres?sslmode=disable

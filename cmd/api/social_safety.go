@@ -314,8 +314,9 @@ func (s *service) socialAppealCreate(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback(context.Background())
 	var targetType, targetID, action string
 	var actionID string
+	var reportID *string
 	err = tx.QueryRow(ctx, `
-		SELECT a.target_type,a.target_id::text,a.action,a.id::text
+		SELECT a.target_type,a.target_id::text,a.action,a.id::text,a.report_id::text
 		FROM testagram_local.social_moderation_actions a
 		WHERE a.id=$1::uuid
 		  AND a.action IN ('limit_reach','remove_content','suspend_account')
@@ -326,7 +327,7 @@ func (s *service) socialAppealCreate(w http.ResponseWriter, r *http.Request) {
 		      AND restored.action='restore_content' AND restored.created_at>a.created_at
 		  )
 		FOR SHARE OF a
-	`, input.ActionID).Scan(&targetType, &targetID, &action, &actionID)
+	`, input.ActionID).Scan(&targetType, &targetID, &action, &actionID, &reportID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeJSON(w, http.StatusNotFound, errorBody("APPEAL_ACTION_NOT_FOUND", "The enforcement action is unavailable for appeal", rid))
 		return
@@ -382,6 +383,15 @@ func (s *service) socialAppealCreate(w http.ResponseWriter, r *http.Request) {
 	`, actionID, appealID, userID, action, rid); err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, errorBody("APPEAL_AUDIT_FAILED", "Appeal audit could not be recorded", rid))
 		return
+	}
+	if reportID != nil {
+		tag, updateErr := tx.Exec(ctx, `UPDATE testagram_local.social_reports
+			SET status='appealed',updated_at=now()
+			WHERE id=$1::uuid AND status='actioned'`, *reportID)
+		if updateErr != nil || tag.RowsAffected() != 1 {
+			writeJSON(w, http.StatusConflict, errorBody("APPEAL_REPORT_STATE_CONFLICT", "The related report is no longer eligible for appeal tracking", rid))
+			return
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, errorBody("APPEAL_CREATE_FAILED", "Appeal could not be committed", rid))
@@ -609,8 +619,10 @@ func (s *service) socialModerationTriage(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	defer tx.Rollback(context.Background())
-	var previousStatus string
-	err = tx.QueryRow(ctx, `SELECT status FROM testagram_local.social_reports WHERE id=$1::uuid FOR UPDATE`, reportID).Scan(&previousStatus)
+	var previousStatus, reporterID, targetType, targetID string
+	err = tx.QueryRow(ctx, `SELECT status,reporter_id::text,target_type,target_id::text
+		FROM testagram_local.social_reports WHERE id=$1::uuid FOR UPDATE`, reportID).
+		Scan(&previousStatus, &reporterID, &targetType, &targetID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeJSON(w, http.StatusNotFound, errorBody("REPORT_NOT_FOUND", "Report was not found", requestID(r)))
 		return
@@ -621,6 +633,19 @@ func (s *service) socialModerationTriage(w http.ResponseWriter, r *http.Request)
 	}
 	if previousStatus != "open" && previousStatus != "triaged" {
 		writeJSON(w, http.StatusConflict, errorBody("REPORT_NOT_TRIAGEABLE", "Only open or already triaged reports can be assigned", requestID(r)))
+		return
+	}
+	if reporterID == reviewer.ID {
+		writeJSON(w, http.StatusForbidden, errorBody("MODERATION_CONFLICT_OF_INTEREST", "A reviewer cannot triage their own report", requestID(r)))
+		return
+	}
+	ownsTarget, ownershipErr := socialModerationReviewerOwnsTarget(ctx, tx, reviewer.ID, targetType, targetID)
+	if ownershipErr != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("MODERATION_CONFLICT_CHECK_FAILED", "Reviewer conflict-of-interest could not be checked", requestID(r)))
+		return
+	}
+	if ownsTarget {
+		writeJSON(w, http.StatusForbidden, errorBody("MODERATION_CONFLICT_OF_INTEREST", "A reviewer cannot triage a report about their own account or content", requestID(r)))
 		return
 	}
 	_, err = tx.Exec(ctx, `
@@ -645,4 +670,383 @@ func (s *service) socialModerationTriage(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"id": reportID, "status": "triaged", "severity": input.Severity, "assigned_reviewer_id": reviewer.ID}, "error": nil, "request_id": requestID(r)})
+}
+
+func socialModerationReviewerOwnsTarget(ctx context.Context, tx pgx.Tx, reviewerID, targetType, targetID string) (bool, error) {
+	var owns bool
+	var err error
+	switch targetType {
+	case "account":
+		return reviewerID == targetID, nil
+	case "post":
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM testagram_local.posts WHERE id=$1::uuid AND author_id=$2::uuid)`, targetID, reviewerID).Scan(&owns)
+	case "reply":
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM testagram_local.replies WHERE id=$1::uuid AND user_id=$2::uuid)`, targetID, reviewerID).Scan(&owns)
+	case "thread":
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM testagram_local.threads WHERE id=$1::uuid AND owner_id=$2::uuid)`, targetID, reviewerID).Scan(&owns)
+	case "message":
+		err = tx.QueryRow(ctx, `SELECT EXISTS(
+			SELECT 1 FROM testagram_local.messages m
+			JOIN testagram_local.conversation_members cm ON cm.conversation_id=m.conversation_id
+			WHERE m.id=$1::uuid AND (m.sender_id=$2::uuid OR (cm.user_id=$2::uuid AND cm.left_at IS NULL))
+		)`, targetID, reviewerID).Scan(&owns)
+	case "story":
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM testagram_local.stories WHERE id=$1::uuid AND author_id=$2::uuid)`, targetID, reviewerID).Scan(&owns)
+	default:
+		return false, errors.New("unsupported moderation target type")
+	}
+	return owns, err
+}
+
+type socialModerationActionInput struct {
+	Action    string     `json:"action"`
+	Reason    string     `json:"reason"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+}
+
+func (s *service) socialModerationApply(w http.ResponseWriter, r *http.Request) {
+	if !s.cors(w, r) {
+		writeJSON(w, http.StatusForbidden, errorBody("ORIGIN_NOT_ALLOWED", "Origin is not allowed", requestID(r)))
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, errorBody("METHOD_NOT_ALLOWED", "POST required", requestID(r)))
+		return
+	}
+	reviewer, status, err := s.socialModerationReviewer(r)
+	if err != nil {
+		writeJSON(w, status, errorBody("MODERATION_ACCESS_DENIED", err.Error(), requestID(r)))
+		return
+	}
+	reportID := strings.ToLower(strings.TrimSpace(r.PathValue("report_id")))
+	if !socialUUIDPattern.MatchString(reportID) {
+		writeJSON(w, http.StatusNotFound, errorBody("REPORT_NOT_FOUND", "Report was not found", requestID(r)))
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
+	defer r.Body.Close()
+	var input socialModerationActionInput
+	if err := decodeSingleJSON(r.Body, &input); err != nil {
+		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_MODERATION_ACTION", "Moderation action payload is invalid", requestID(r)))
+		return
+	}
+	input.Action = strings.ToLower(strings.TrimSpace(input.Action))
+	input.Reason = strings.TrimSpace(input.Reason)
+	if input.Action != "no_action" && input.Action != "label" && input.Action != "limit_reach" && input.Action != "remove_content" && input.Action != "suspend_account" {
+		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_MODERATION_ACTION", "Unsupported moderation action", requestID(r)))
+		return
+	}
+	if utf8.RuneCountInString(input.Reason) < 8 || utf8.RuneCountInString(input.Reason) > 2000 {
+		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_MODERATION_ACTION", "A reason of 8 to 2000 characters is required", requestID(r)))
+		return
+	}
+	if input.ExpiresAt != nil {
+		expiresAt := input.ExpiresAt.UTC()
+		if input.Action == "no_action" || input.Action == "label" || !expiresAt.After(time.Now().UTC()) || expiresAt.After(time.Now().UTC().Add(365*24*time.Hour)) {
+			writeJSON(w, http.StatusBadRequest, errorBody("INVALID_MODERATION_EXPIRY", "Only enforcement actions may have an expiry within the next 365 days", requestID(r)))
+			return
+		}
+		input.ExpiresAt = &expiresAt
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
+	defer cancel()
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("MODERATION_ACTION_FAILED", "Moderation action could not be started", requestID(r)))
+		return
+	}
+	defer tx.Rollback(context.Background())
+	var targetType, targetID, reportStatus, reporterID, assignedReviewerID string
+	err = tx.QueryRow(ctx, `SELECT target_type,target_id::text,status,reporter_id::text,
+		COALESCE(assigned_reviewer_user_id::text,'')
+		FROM testagram_local.social_reports WHERE id=$1::uuid FOR UPDATE`, reportID).
+		Scan(&targetType, &targetID, &reportStatus, &reporterID, &assignedReviewerID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeJSON(w, http.StatusNotFound, errorBody("REPORT_NOT_FOUND", "Report was not found", requestID(r)))
+		return
+	}
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("MODERATION_ACTION_FAILED", "Report could not be locked", requestID(r)))
+		return
+	}
+	if reportStatus != "triaged" {
+		writeJSON(w, http.StatusConflict, errorBody("REPORT_NOT_TRIAGED", "Only a triaged report can receive a moderation action", requestID(r)))
+		return
+	}
+	if reporterID == reviewer.ID {
+		writeJSON(w, http.StatusForbidden, errorBody("MODERATION_CONFLICT_OF_INTEREST", "A reviewer cannot enforce an action on their own report", requestID(r)))
+		return
+	}
+	if assignedReviewerID == "" || assignedReviewerID != reviewer.ID {
+		writeJSON(w, http.StatusConflict, errorBody("REPORT_NOT_ASSIGNED_TO_REVIEWER", "The report must be assigned to the acting reviewer before enforcement", requestID(r)))
+		return
+	}
+	ownsTarget, ownershipErr := socialModerationReviewerOwnsTarget(ctx, tx, reviewer.ID, targetType, targetID)
+	if ownershipErr != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("MODERATION_CONFLICT_CHECK_FAILED", "Reviewer conflict-of-interest could not be checked", requestID(r)))
+		return
+	}
+	if ownsTarget {
+		writeJSON(w, http.StatusForbidden, errorBody("MODERATION_CONFLICT_OF_INTEREST", "A reviewer cannot enforce an action against their own account or content", requestID(r)))
+		return
+	}
+	if input.Action == "suspend_account" && targetType != "account" {
+		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_MODERATION_TARGET", "Account suspension requires an account report", requestID(r)))
+		return
+	}
+	if input.Action == "remove_content" && targetType == "account" {
+		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_MODERATION_TARGET", "Content removal requires a content report", requestID(r)))
+		return
+	}
+	if input.Action == "limit_reach" && targetType == "message" {
+		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_MODERATION_TARGET", "Reach limiting is not supported for private messages", requestID(r)))
+		return
+	}
+	var targetExists bool
+	switch targetType {
+	case "account":
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM testagram_local.accounts WHERE user_id=$1::uuid)`, targetID).Scan(&targetExists)
+	case "post":
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM testagram_local.posts WHERE id=$1::uuid)`, targetID).Scan(&targetExists)
+	case "reply":
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM testagram_local.replies WHERE id=$1::uuid)`, targetID).Scan(&targetExists)
+	case "thread":
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM testagram_local.threads WHERE id=$1::uuid)`, targetID).Scan(&targetExists)
+	case "message":
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM testagram_local.messages WHERE id=$1::uuid)`, targetID).Scan(&targetExists)
+	case "story":
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM testagram_local.stories WHERE id=$1::uuid)`, targetID).Scan(&targetExists)
+	default:
+		err = errors.New("unsupported moderation target type")
+	}
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("MODERATION_TARGET_UNAVAILABLE", "The reported target could not be verified", requestID(r)))
+		return
+	}
+	if !targetExists {
+		writeJSON(w, http.StatusConflict, errorBody("MODERATION_TARGET_GONE", "The reported target no longer exists", requestID(r)))
+		return
+	}
+	var actionID string
+	err = tx.QueryRow(ctx, `INSERT INTO testagram_local.social_moderation_actions
+		(report_id,target_type,target_id,action,reason,reviewer_user_id,expires_at)
+		VALUES($1::uuid,$2,$3::uuid,$4,$5,$6::uuid,$7)
+		RETURNING id::text`, reportID, targetType, targetID, input.Action, input.Reason, reviewer.ID, input.ExpiresAt).Scan(&actionID)
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("MODERATION_ACTION_FAILED", "The enforcement action could not be persisted", requestID(r)))
+		return
+	}
+	nextReportStatus := "actioned"
+	if input.Action == "no_action" {
+		nextReportStatus = "dismissed"
+	}
+	if _, err = tx.Exec(ctx, `UPDATE testagram_local.social_reports
+		SET status=$2,updated_at=now() WHERE id=$1::uuid`, reportID, nextReportStatus); err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("MODERATION_ACTION_FAILED", "The report state could not be updated", requestID(r)))
+		return
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO testagram_local.social_safety_events
+		(report_id,moderation_action_id,actor_kind,actor_id,event_type,payload,request_id)
+		VALUES($1::uuid,$2::uuid,'staff',$3::uuid,'moderation_action_applied',
+			jsonb_build_object('action',$4,'target_type',$5,'target_id',$6,'reason',$7,'expires_at',$8,'report_status',$9),$10)`,
+		reportID, actionID, reviewer.ID, input.Action, targetType, targetID, input.Reason, input.ExpiresAt, nextReportStatus, requestID(r)); err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("MODERATION_AUDIT_FAILED", "The moderation action could not be audited", requestID(r)))
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("MODERATION_ACTION_FAILED", "The moderation action could not be committed", requestID(r)))
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "data": map[string]any{
+		"id": actionID, "report_id": reportID, "target_type": targetType, "target_id": targetID,
+		"action": input.Action, "status": nextReportStatus, "expires_at": input.ExpiresAt,
+	}, "error": nil, "request_id": requestID(r)})
+}
+
+func (s *service) socialModerationAppealsQueue(w http.ResponseWriter, r *http.Request) {
+	if !s.cors(w, r) {
+		writeJSON(w, http.StatusForbidden, errorBody("ORIGIN_NOT_ALLOWED", "Origin is not allowed", requestID(r)))
+		return
+	}
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, errorBody("METHOD_NOT_ALLOWED", "GET required", requestID(r)))
+		return
+	}
+	reviewer, status, err := s.socialModerationReviewer(r)
+	if err != nil {
+		writeJSON(w, status, errorBody("MODERATION_ACCESS_DENIED", err.Error(), requestID(r)))
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	rows, err := s.db.Query(ctx, `SELECT appeal.id::text,appeal.action_id::text,appeal.appellant_id::text,
+		appeal.reason,appeal.created_at,action.report_id::text,action.target_type,
+		action.target_id::text,action.action,action.reason,action.reviewer_user_id::text,action.expires_at
+		FROM testagram_local.social_moderation_appeals appeal
+		JOIN testagram_local.social_moderation_actions action ON action.id=appeal.action_id
+		WHERE appeal.status='pending'
+		ORDER BY appeal.created_at,appeal.id
+		LIMIT 100`)
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("APPEALS_QUEUE_UNAVAILABLE", "Appeals could not be loaded", requestID(r)))
+		return
+	}
+	defer rows.Close()
+	items := make([]map[string]any, 0, 100)
+	for rows.Next() {
+		var id, actionID, appellantID, reason, targetType, targetID, action, actionReason, originalReviewer string
+		var createdAt time.Time
+		var reportID, expiresAt any
+		if err := rows.Scan(&id, &actionID, &appellantID, &reason, &createdAt, &reportID, &targetType, &targetID, &action, &actionReason, &originalReviewer, &expiresAt); err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, errorBody("APPEALS_QUEUE_UNAVAILABLE", "Appeal data could not be decoded", requestID(r)))
+			return
+		}
+		items = append(items, map[string]any{
+			"id": id, "action_id": actionID, "appellant_id": appellantID, "reason": reason, "created_at": createdAt,
+			"report_id": reportID, "target_type": targetType, "target_id": targetID, "action": action,
+			"action_reason": actionReason, "original_reviewer_id": originalReviewer, "expires_at": expiresAt,
+		})
+	}
+	if err := rows.Err(); err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("APPEALS_QUEUE_UNAVAILABLE", "Appeal data could not be read", requestID(r)))
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"items": items, "count": len(items), "reviewer_id": reviewer.ID}, "error": nil, "request_id": requestID(r)})
+}
+
+type socialModerationAppealDecisionInput struct {
+	Decision string `json:"decision"`
+	Reason   string `json:"reason"`
+}
+
+func (s *service) socialModerationAppealDecide(w http.ResponseWriter, r *http.Request) {
+	if !s.cors(w, r) {
+		writeJSON(w, http.StatusForbidden, errorBody("ORIGIN_NOT_ALLOWED", "Origin is not allowed", requestID(r)))
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, errorBody("METHOD_NOT_ALLOWED", "POST required", requestID(r)))
+		return
+	}
+	reviewer, status, err := s.socialModerationReviewer(r)
+	if err != nil {
+		writeJSON(w, status, errorBody("MODERATION_ACCESS_DENIED", err.Error(), requestID(r)))
+		return
+	}
+	appealID := strings.ToLower(strings.TrimSpace(r.PathValue("appeal_id")))
+	if !socialUUIDPattern.MatchString(appealID) {
+		writeJSON(w, http.StatusNotFound, errorBody("APPEAL_NOT_FOUND", "Appeal was not found", requestID(r)))
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
+	defer r.Body.Close()
+	var input socialModerationAppealDecisionInput
+	if err := decodeSingleJSON(r.Body, &input); err != nil {
+		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_APPEAL_DECISION", "Appeal decision payload is invalid", requestID(r)))
+		return
+	}
+	input.Decision = strings.ToLower(strings.TrimSpace(input.Decision))
+	input.Reason = strings.TrimSpace(input.Reason)
+	if (input.Decision != "upheld" && input.Decision != "reversed") || utf8.RuneCountInString(input.Reason) < 8 || utf8.RuneCountInString(input.Reason) > 2000 {
+		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_APPEAL_DECISION", "Decision must be upheld or reversed with an 8 to 2000 character reason", requestID(r)))
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
+	defer cancel()
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("APPEAL_DECISION_FAILED", "Appeal decision could not be started", requestID(r)))
+		return
+	}
+	defer tx.Rollback(context.Background())
+	var actionID, appellantID, appealStatus, targetType, targetID, originalReviewer string
+	var reportID *string
+	var originalAction string
+	err = tx.QueryRow(ctx, `SELECT appeal.action_id::text,appeal.appellant_id::text,appeal.status,
+		action.target_type,action.target_id::text,action.reviewer_user_id::text,action.action,action.report_id::text
+		FROM testagram_local.social_moderation_appeals appeal
+		JOIN testagram_local.social_moderation_actions action ON action.id=appeal.action_id
+		WHERE appeal.id=$1::uuid
+		FOR UPDATE OF appeal`, appealID).Scan(&actionID, &appellantID, &appealStatus, &targetType, &targetID, &originalReviewer, &originalAction, &reportID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeJSON(w, http.StatusNotFound, errorBody("APPEAL_NOT_FOUND", "Appeal was not found", requestID(r)))
+		return
+	}
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("APPEAL_DECISION_FAILED", "Appeal could not be loaded", requestID(r)))
+		return
+	}
+	if appealStatus != "pending" {
+		writeJSON(w, http.StatusConflict, errorBody("APPEAL_ALREADY_DECIDED", "Only pending appeals can be decided", requestID(r)))
+		return
+	}
+	if reviewer.ID == originalReviewer {
+		writeJSON(w, http.StatusConflict, errorBody("INDEPENDENT_REVIEW_REQUIRED", "The original enforcement reviewer cannot decide the appeal", requestID(r)))
+		return
+	}
+	if reviewer.ID == appellantID {
+		writeJSON(w, http.StatusForbidden, errorBody("MODERATION_CONFLICT_OF_INTEREST", "A reviewer cannot decide their own appeal", requestID(r)))
+		return
+	}
+	ownsTarget, ownershipErr := socialModerationReviewerOwnsTarget(ctx, tx, reviewer.ID, targetType, targetID)
+	if ownershipErr != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("APPEAL_CONFLICT_CHECK_FAILED", "Reviewer conflict-of-interest could not be checked", requestID(r)))
+		return
+	}
+	if ownsTarget {
+		writeJSON(w, http.StatusForbidden, errorBody("MODERATION_CONFLICT_OF_INTEREST", "A reviewer cannot decide an appeal involving their own account or content", requestID(r)))
+		return
+	}
+	var restorationID any
+	if input.Decision == "reversed" {
+		var active bool
+		err = tx.QueryRow(ctx, `SELECT
+			testagram_local.social_moderation_action_active($1,$2::uuid,'limit_reach')
+			OR testagram_local.social_moderation_action_active($1,$2::uuid,'remove_content')
+			OR testagram_local.social_moderation_action_active($1,$2::uuid,'suspend_account')`, targetType, targetID).Scan(&active)
+		if err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, errorBody("APPEAL_DECISION_FAILED", "Current enforcement state could not be verified", requestID(r)))
+			return
+		}
+		if active {
+			var id string
+			err = tx.QueryRow(ctx, `INSERT INTO testagram_local.social_moderation_actions
+				(report_id,target_type,target_id,action,reason,reviewer_user_id)
+				VALUES($1::uuid,$2,$3::uuid,'restore_content',$4,$5::uuid)
+				RETURNING id::text`, reportID, targetType, targetID, input.Reason, reviewer.ID).Scan(&id)
+			if err != nil {
+				writeJSON(w, http.StatusServiceUnavailable, errorBody("APPEAL_RESTORE_FAILED", "The appealed enforcement could not be reversed", requestID(r)))
+				return
+			}
+			restorationID = id
+		}
+	}
+	if _, err = tx.Exec(ctx, `UPDATE testagram_local.social_moderation_appeals
+		SET status=$2,decided_by=$3::uuid,decision_reason=$4,decided_at=now()
+		WHERE id=$1::uuid AND status='pending'`, appealID, input.Decision, reviewer.ID, input.Reason); err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("APPEAL_DECISION_FAILED", "Appeal decision could not be saved", requestID(r)))
+		return
+	}
+	if reportID != nil {
+		if _, err = tx.Exec(ctx, `UPDATE testagram_local.social_reports SET status='closed',updated_at=now() WHERE id=$1::uuid`, *reportID); err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, errorBody("APPEAL_DECISION_FAILED", "Related report could not be closed", requestID(r)))
+			return
+		}
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO testagram_local.social_safety_events
+		(moderation_action_id,appeal_id,actor_kind,actor_id,event_type,payload,request_id)
+		VALUES($1::uuid,$2::uuid,'staff',$3::uuid,'appeal_decided',
+			jsonb_build_object('decision',$4,'reason',$5,'original_action',$6,'restoration_action_id',$7),$8)`,
+		actionID, appealID, reviewer.ID, input.Decision, input.Reason, originalAction, restorationID, requestID(r)); err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("APPEAL_AUDIT_FAILED", "Appeal decision could not be audited", requestID(r)))
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("APPEAL_DECISION_FAILED", "Appeal decision could not be committed", requestID(r)))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{
+		"id": appealID, "status": input.Decision, "restoration_action_id": restorationID, "decided_by": reviewer.ID,
+	}, "error": nil, "request_id": requestID(r)})
 }

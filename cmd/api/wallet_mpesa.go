@@ -375,22 +375,51 @@ func (s *service) mpesaCallback(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		tx, e := s.db.Begin(ctx)
+		if e != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"ResultCode": 1, "ResultDesc": "Failed payment update; retry callback"})
+			return
+		}
+		defer func() { _ = tx.Rollback(context.Background()) }()
+
+		// Serialize success and failure callbacks on the same top-up row. Without
+		// this lock, a stale failure callback can mark the transaction failed
+		// after a concurrent success callback has already credited the wallet.
+		var lockedState string
+		e = tx.QueryRow(ctx, "SELECT status FROM testagram_local.wallet_topups WHERE id=$1 FOR UPDATE", topupID).Scan(&lockedState)
+		if e != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"ResultCode": 1, "ResultDesc": "Top-up state unavailable; retry callback"})
+			return
+		}
+		switch mpesaFailureCallbackDisposition(lockedState) {
+		case "already_processed":
+			writeJSON(w, http.StatusOK, map[string]any{"ResultCode": 0, "ResultDesc": "Already processed"})
+			return
+		case "reject":
+			writeJSON(w, http.StatusConflict, map[string]any{"ResultCode": 1, "ResultDesc": "Top-up is not pending"})
+			return
+		}
+
+		var topupTag pgconn.CommandTag
+		topupTag, e = tx.Exec(ctx, "UPDATE testagram_local.wallet_topups SET status='failed',result_code=$2,result_description=$3,callback_data=$4::jsonb,updated_at=now() WHERE id=$1 AND status='pending'", topupID, cb.ResultCode, cb.ResultDesc, string(rawBody))
+		if e == nil && topupTag.RowsAffected() != 1 {
+			e = errors.New("pending top-up state changed while locked")
+		}
 		if e == nil {
-			_, e = tx.Exec(ctx, "UPDATE testagram_local.wallet_topups SET status='failed',result_code=$2,result_description=$3,callback_data=$4::jsonb,updated_at=now() WHERE id=$1 AND status='pending'", topupID, cb.ResultCode, cb.ResultDesc, string(rawBody))
-			if e == nil {
-				_, e = tx.Exec(ctx, "UPDATE testagram_local.wallet_transactions SET status='failed',provider_status=$2 WHERE topup_id=$1", topupID, cb.ResultDesc)
+			var transactionTag pgconn.CommandTag
+			transactionTag, e = tx.Exec(ctx, "UPDATE testagram_local.wallet_transactions SET status='failed',provider_status=$2 WHERE topup_id=$1 AND status='pending'", topupID, cb.ResultDesc)
+			if e == nil && transactionTag.RowsAffected() != 1 {
+				e = errors.New("pending wallet transaction is missing or already transitioned")
 			}
-			if e == nil {
-				e = publishNotificationEvent(ctx, tx, notificationEvent{
-					RecipientID: userID, Type: "wallet.deposit.failed",
-					Key: "wallet-topup-failed:" + topupID, EntityType: "wallet_topup", EntityID: topupID,
-					Payload: map[string]any{"topup_id": topupID, "amount_kes": amountRaw, "currency": walletCurrency, "result_code": cb.ResultCode},
-				})
-			}
-			if e == nil {
-				e = tx.Commit(ctx)
-			}
-			_ = tx.Rollback(context.Background())
+		}
+		if e == nil {
+			e = publishNotificationEvent(ctx, tx, notificationEvent{
+				RecipientID: userID, Type: "wallet.deposit.failed",
+				Key: "wallet-topup-failed:" + topupID, EntityType: "wallet_topup", EntityID: topupID,
+				Payload: map[string]any{"topup_id": topupID, "amount_kes": amountRaw, "currency": walletCurrency, "result_code": cb.ResultCode},
+			})
+		}
+		if e == nil {
+			e = tx.Commit(ctx)
 		}
 		if e != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"ResultCode": 1, "ResultDesc": "Failed payment update; retry callback"})
@@ -469,6 +498,20 @@ func (s *service) mpesaCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ResultCode": 0, "ResultDesc": "Accepted"})
+}
+
+// mpesaFailureCallbackDisposition is evaluated only after the top-up row is
+// locked FOR UPDATE. It makes callback terminal-state handling explicit and
+// prevents a late failure from overwriting a successful settlement.
+func mpesaFailureCallbackDisposition(state string) string {
+	switch state {
+	case "pending":
+		return "apply"
+	case "settled", "failed":
+		return "already_processed"
+	default:
+		return "reject"
+	}
 }
 
 func mpesaResultCodeMatches(result map[string]any, expected int) bool {

@@ -672,6 +672,7 @@ jobs:
           DATABASE_URL: postgres://testagram:ci-only-password-not-for-production@db:5432/testagram?sslmode=disable
           TESTAGRAM_AUTH_JWT_SECRET: ci-only-native-auth-jwt-secret-not-for-production-32
           TESTAGRAM_MAIL_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+          TESTAGRAM_APP_PASSWORD: ci-only-runtime-db-password-not-for-production-32-chars
           VPS_INTERNAL_TOKEN: ci-only-vps-token-not-for-production
           VPS_NODE_BOOTSTRAP_TOKEN: ci-only-node-token-not-for-production
           GRAFANA_ADMIN_PASSWORD: ci-only-grafana-password-not-for-production
@@ -1143,6 +1144,19 @@ jobs:
             END IF;
           END $ci$;
           SQL
+      - name: Install moderation visibility predicate for social privacy integration
+        run: |
+          docker exec -i testagram-local-product-ci psql -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE TABLE IF NOT EXISTS testagram_local.social_moderation_actions (
+            id uuid PRIMARY KEY,
+            target_type text NOT NULL,
+            target_id uuid NOT NULL,
+            action text NOT NULL,
+            expires_at timestamptz,
+            created_at timestamptz NOT NULL DEFAULT now()
+          );
+          SQL
+          docker exec -i testagram-local-product-ci psql -U postgres -v ON_ERROR_STOP=1 < migrations/20261202_social_moderation_visibility_guard.sql
       - name: Verify Go social privacy decisions against PostgreSQL
         env:
           TESTAGRAM_TEST_DATABASE_URL: postgres://postgres:ci-only-password@localhost:5432/postgres?sslmode=disable

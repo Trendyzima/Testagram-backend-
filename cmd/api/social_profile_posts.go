@@ -65,6 +65,12 @@ JOIN testagram_local.accounts a ON a.user_id=p.author_id
 WHERE p.author_id=$2
   AND p.deleted_at IS NULL
   AND a.account_status='active'
+  AND NOT testagram_local.social_moderation_action_active('account',a.user_id,'suspend_account')
+  AND NOT testagram_local.social_moderation_action_active('post',p.id,'remove_content')
+  AND (p.author_id=$1 OR NOT testagram_local.social_moderation_action_active('account',a.user_id,'limit_reach')
+       OR EXISTS(SELECT 1 FROM testagram_local.follows f WHERE f.follower_id=$1 AND f.following_id=a.user_id AND f.status='accepted'))
+  AND (p.author_id=$1 OR NOT testagram_local.social_moderation_action_active('post',p.id,'limit_reach')
+       OR EXISTS(SELECT 1 FROM testagram_local.follows f WHERE f.follower_id=$1 AND f.following_id=a.user_id AND f.status='accepted'))
   AND (p.author_id=$1 OR a.discoverable_by_username OR EXISTS(
     SELECT 1 FROM testagram_local.follows f
     WHERE f.follower_id=$1 AND f.following_id=a.user_id AND f.status='accepted'

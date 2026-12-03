@@ -435,9 +435,22 @@ func (s *service) mediaCDNOrigin(w http.ResponseWriter, r *http.Request) {
 		if claimOwner == "" {
 			claimOwner = claims.Subject
 		}
-		if visibility != "private" || claimOwner != ownerID {
+		if visibility != "private" || claimOwner != ownerID || strings.TrimSpace(claims.Subject) == "" {
 			http.Error(w, "media authorization denied", http.StatusNotFound)
 			return
+		}
+		// Preserve the viewer identity for Data Centre audit and owner-scoped grants.
+		requesterID = claims.Subject
+		if requesterID != ownerID {
+			visible, visibilityErr := s.socialStoryMediaVisibleAtDelivery(r.Context(), key, ownerID, requesterID)
+			if visibilityErr != nil {
+				http.Error(w, "story media authorization unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			if !visible {
+				http.Error(w, "media authorization denied", http.StatusNotFound)
+				return
+			}
 		}
 	} else if visibility != "public" {
 		// No viewer assertion is accepted only for a canonical ready public asset.
@@ -574,13 +587,25 @@ func (s *service) mediaCDNDownloadURL(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_MEDIA_REQUEST", "A valid media key is required", id))
 		return
 	}
-	var visibility, assetStatus, storageProvider string
-	err = s.db.QueryRow(r.Context(), "select visibility, status, storage_provider from testagram_media.assets where object_key=$1 and owner_id=$2", body.Key, userID).Scan(&visibility, &assetStatus, &storageProvider)
+	var ownerID, visibility, assetStatus, storageProvider string
+	err = s.db.QueryRow(r.Context(), "select owner_id::text,visibility,status,storage_provider from testagram_media.assets where object_key=$1", body.Key).Scan(&ownerID, &visibility, &assetStatus, &storageProvider)
 	if err != nil || visibility != "private" || assetStatus != "ready" || storageProvider == "fresh-b2-r2" {
 		writeJSON(w, http.StatusNotFound, errorBody("MEDIA_NOT_FOUND", "Private media was not found for this account", id))
 		return
 	}
-	assertion, expiresAt, err := s.cdnMediaAssertions.Issue(body.Key, userID, time.Now())
+	authorized := ownerID == userID
+	if !authorized && storageProvider != "data-centre" {
+		writeJSON(w, http.StatusNotFound, errorBody("MEDIA_NOT_FOUND", "Private media was not found for this account", id))
+		return
+	}
+	if !authorized {
+		err = s.db.QueryRow(r.Context(), socialStoryMediaVisibleSQL, body.Key, ownerID, userID).Scan(&authorized)
+	}
+	if err != nil || !authorized {
+		writeJSON(w, http.StatusNotFound, errorBody("MEDIA_NOT_FOUND", "Private media was not found for this account", id))
+		return
+	}
+	assertion, expiresAt, err := s.cdnMediaAssertions.IssueForViewer(body.Key, ownerID, userID, time.Now())
 	if err != nil {
 		writeJSON(w, http.StatusForbidden, errorBody("MEDIA_ACCESS_DENIED", "This private media object cannot be authorized", id))
 		return
