@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MIGRATIONS = ROOT / "migrations"
 TARGET = "061_native_sensitive_action_integrity.sql"
 WEBAUTHN_DUAL_CONTROL = "20261128_native_staff_webauthn_dual_control.sql"
-APPROVER_REVALIDATION = "20261128_native_staff_webauthn_approver_permission_revalidation.sql"
+APPROVER_REVALIDATION = "20261129_native_staff_webauthn_approver_permission_revalidation.sql"
 STAFF_LIFECYCLE = "20261127_native_staff_lifecycle_executor.sql"
 PREREQUISITES = (
     "20261019_testagram_independent_auth.sql",
@@ -48,8 +48,8 @@ def main() -> None:
 
     assert f"../../migrations/{TARGET}:/docker-entrypoint-initdb.d/{TARGET}:ro" in compose
     assert f"apply_migration {TARGET}" in runner
-    assert f"../../migrations/{WEBAUTHN_DUAL_CONTROL}:/docker-entrypoint-initdb.d/{WEBAUTHN_DUAL_CONTROL}:ro" in compose
-    assert f"../../migrations/{APPROVER_REVALIDATION}:/docker-entrypoint-initdb.d/{APPROVER_REVALIDATION}:ro" in compose
+    assert f"../../migrations/{WEBAUTHN_DUAL_CONTROL}:/docker-entrypoint-initdb.d/061b_native_staff_webauthn_dual_control.sql:ro" in compose
+    assert f"../../migrations/{APPROVER_REVALIDATION}:/docker-entrypoint-initdb.d/061c_native_staff_webauthn_approver_permission_revalidation.sql:ro" in compose
     migration_list = runner[runner.index("for file in"):runner.index("apply_migration() {")]
     assert WEBAUTHN_DUAL_CONTROL in migration_list, "runner omits dual-control enrollment migration"
     assert migration_list.index(TARGET) < migration_list.index(STAFF_LIFECYCLE) < migration_list.index(
