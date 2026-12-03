@@ -51,14 +51,14 @@ def main() -> None:
     assert f"../../migrations/{WEBAUTHN_DUAL_CONTROL}:/docker-entrypoint-initdb.d/061b_native_staff_webauthn_dual_control.sql:ro" in compose
     assert f"../../migrations/{APPROVER_REVALIDATION}:/docker-entrypoint-initdb.d/061c_native_staff_webauthn_approver_permission_revalidation.sql:ro" in compose
     migration_list = runner[runner.index("for file in"):runner.index("apply_migration() {")]
-    assert WEBAUTHN_DUAL_CONTROL in migration_list, "runner omits dual-control enrollment migration"
-    assert migration_list.index(TARGET) < migration_list.index(STAFF_LIFECYCLE) < migration_list.index(
-        WEBAUTHN_DUAL_CONTROL
+    assert "061b_native_staff_webauthn_dual_control.sql" in migration_list, "runner omits dual-control enrollment migration"
+    assert migration_list.index(TARGET) < migration_list.index("061a_native_staff_lifecycle_executor.sql") < migration_list.index(
+        "061b_native_staff_webauthn_dual_control.sql"
     ), "dual-control enrollment schema must follow the sensitive-action ledger and staff lifecycle tables"
     assert APPROVER_REVALIDATION in migration_list
-    assert runner.index(f"apply_migration {STAFF_LIFECYCLE}") < runner.index(
-        f"apply_migration {WEBAUTHN_DUAL_CONTROL}"
-    ) < runner.index(f"apply_migration {APPROVER_REVALIDATION}"), (
+    assert runner.index("apply_migration 061a_native_staff_lifecycle_executor.sql") < runner.index(
+        "apply_migration 061b_native_staff_webauthn_dual_control.sql"
+    ) < runner.index("apply_migration 061c_native_staff_webauthn_approver_permission_revalidation.sql"), (
         "staff lifecycle, dual-control and permission revalidation migrations must be applied in order"
     )
     assert runner.index("apply_migration 060_native_staff_webauthn.sql") < runner.index(
