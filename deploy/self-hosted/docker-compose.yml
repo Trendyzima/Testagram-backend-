@@ -108,7 +108,9 @@ services:
     networks:
       data: {}
       platform:
-        aliases: [federation-db]
+        # Stable PostgreSQL DNS names for Data Centre and Federation clients
+        # sharing the private platform network. Keep federation-db for existing callers.
+        aliases: [federation-db, postgres]
       # The isolated Data Centre video service needs database access without
       # joining the shared platform network or becoming reachable by Caddy.
       video-private: {}
