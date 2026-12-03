@@ -257,7 +257,7 @@ class NativeIdentityMigrationManifestTests(unittest.TestCase):
             SOURCE.index("apply_migration 061b_native_staff_webauthn_dual_control.sql"),
             SOURCE.index("apply_migration 061c_native_staff_webauthn_approver_permission_revalidation.sql"),
         )
-        revalidation = (ROOT / "migrations" / migrations[1]).read_text(encoding="utf-8")
+        revalidation = (ROOT / "migrations" / migrations[2][0]).read_text(encoding="utf-8")
         for invariant in (
             "native_staff_permission_overrides",
             "staff_role_permissions",
