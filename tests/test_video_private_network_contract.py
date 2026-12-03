@@ -22,11 +22,11 @@ def main() -> None:
         import re
 
         match = re.search(
-            rf"(?ms)^      {re.escape(network)}:\\n((?:        .*\\n)*)",
+            rf"(?ms)^      {re.escape(network)}:\n((?:        .*\n)*)",
             postgres,
         )
         assert match, f"PostgreSQL must be attached to the {network} network"
-        alias_line = re.search(r"(?m)^        aliases: \\[(.*?)\\]$", match.group(1))
+        alias_line = re.search(r"(?m)^        aliases: \[(.*?)\]$", match.group(1))
         assert alias_line, f"PostgreSQL must declare explicit aliases on {network}"
         return [item.strip() for item in alias_line.group(1).split(",")]
 
