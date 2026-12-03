@@ -115,6 +115,24 @@ jobs:
           TESTAGRAM_MAIL_ENCRYPTION_KEY: 0000000000000000000000000000000000000000000000000000000000000000
           TESTAGRAM_APP_PASSWORD: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
         run: docker compose config --quiet
+      - name: Assert PostgreSQL DNS aliases on shared worker networks
+        working-directory: deploy/self-hosted
+        run: |
+          python - <<'PY'
+          import yaml
+          with open("docker-compose.yml", encoding="utf-8") as handle:
+              compose = yaml.safe_load(handle)
+          postgres = compose["services"]["postgres"]
+          networks = postgres.get("networks", {})
+          for network, expected in {
+              "platform": {"postgres", "federation-db"},
+              "video-private": {"postgres"},
+          }.items():
+              actual = set(networks.get(network, {}).get("aliases", []))
+              missing = expected - actual
+              if missing:
+                  raise SystemExit(f"PostgreSQL is missing explicit DNS aliases on {network}: {sorted(missing)}")
+          PY
       - name: Validate pinned Go CDN and private Backend origin wiring
         working-directory: deploy/self-hosted
         run: |
