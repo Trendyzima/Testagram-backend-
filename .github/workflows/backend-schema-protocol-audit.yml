@@ -1,0 +1,20 @@
+name: Backend schema protocol audit tooling
+on:
+  push:
+    branches: [main]
+    paths: ["scripts/audit-backend-schema-protocol.py","tests/test_backend_schema_protocol_audit.py",".github/workflows/backend-schema-protocol-audit.yml"]
+  pull_request:
+    branches: [main]
+    paths: ["scripts/audit-backend-schema-protocol.py","tests/test_backend_schema_protocol_audit.py",".github/workflows/backend-schema-protocol-audit.yml"]
+permissions:
+  contents: read
+jobs:
+  audit-tool-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m py_compile scripts/audit-backend-schema-protocol.py tests/test_backend_schema_protocol_audit.py
+      - run: python tests/test_backend_schema_protocol_audit.py -v
