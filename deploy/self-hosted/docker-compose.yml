@@ -66,24 +66,24 @@ services:
       - ../../migrations/20261120_native_verification_decider.sql:/docker-entrypoint-initdb.d/056_native_verification_decider.sql:ro
       - ../../migrations/20261122_testagram_mail_outbox.sql:/docker-entrypoint-initdb.d/057_testagram_mail_outbox.sql:ro
       - ../../migrations/20261123_testagram_mail_outbox_runtime_role.sql:/docker-entrypoint-initdb.d/058_testagram_mail_outbox_runtime_role.sql:ro
-      - ../../migrations/20261124_testagram_email_verification_otp.sql:/docker-entrypoint-initdb.d/20261124_testagram_email_verification_otp.sql:ro
-      - ../../migrations/20261124_testagram_social_email_consent.sql:/docker-entrypoint-initdb.d/20261124_testagram_social_email_consent.sql:ro
-      - ../../migrations/20261125_testagram_mail_delivery_events.sql:/docker-entrypoint-initdb.d/20261125_testagram_mail_delivery_events.sql:ro
-      - ../../migrations/20261126_testagram_native_mail_feedback.sql:/docker-entrypoint-initdb.d/20261126_testagram_native_mail_feedback.sql:ro
-      - ../../migrations/20261127_identity_evidence_retention_audit.sql:/docker-entrypoint-initdb.d/20261127_identity_evidence_retention_audit.sql:ro
-      - ../../migrations/20261128_native_auth_registration_consent.sql:/docker-entrypoint-initdb.d/20261128_native_auth_registration_consent.sql:ro
+      - ../../migrations/20261124_testagram_email_verification_otp.sql:/docker-entrypoint-initdb.d/058e_testagram_email_verification_otp.sql:ro
+      - ../../migrations/20261124_testagram_social_email_consent.sql:/docker-entrypoint-initdb.d/058f_testagram_social_email_consent.sql:ro
+      - ../../migrations/20261125_testagram_mail_delivery_events.sql:/docker-entrypoint-initdb.d/058g_testagram_mail_delivery_events.sql:ro
+      - ../../migrations/20261126_testagram_native_mail_feedback.sql:/docker-entrypoint-initdb.d/058h_testagram_native_mail_feedback.sql:ro
+      - ../../migrations/20261127_identity_evidence_retention_audit.sql:/docker-entrypoint-initdb.d/045a_identity_evidence_retention_audit.sql:ro
+      - ../../migrations/20261128_native_auth_registration_consent.sql:/docker-entrypoint-initdb.d/051a_native_auth_registration_consent.sql:ro
       - ../../migrations/20261120_native_identity_historical_account_archive.sql:/docker-entrypoint-initdb.d/058a_native_identity_historical_account_archive.sql:ro
       - ../../migrations/20261120_native_identity_historical_staff_archive.sql:/docker-entrypoint-initdb.d/058b_native_identity_historical_staff_archive.sql:ro
       - ../../migrations/20261120_native_identity_historical_admin_archive.sql:/docker-entrypoint-initdb.d/058c_native_identity_historical_admin_archive.sql:ro
       - ../../migrations/20261120_native_identity_historical_attribution_archive.sql:/docker-entrypoint-initdb.d/058d_native_identity_historical_attribution_archive.sql:ro
       - ../../migrations/20261120_native_identity_approval_circuit.sql:/docker-entrypoint-initdb.d/059_native_identity_approval_circuit.sql:ro
-      - ../../migrations/20261121_native_identity_intake_optional_fingerprint.sql:/docker-entrypoint-initdb.d/20261121_native_identity_intake_optional_fingerprint.sql:ro
+      - ../../migrations/20261121_native_identity_intake_optional_fingerprint.sql:/docker-entrypoint-initdb.d/051b_native_identity_intake_optional_fingerprint.sql:ro
       - ../../migrations/20261121_native_staff_webauthn.sql:/docker-entrypoint-initdb.d/060_native_staff_webauthn.sql:ro
       - ../../migrations/061_native_sensitive_action_integrity.sql:/docker-entrypoint-initdb.d/061_native_sensitive_action_integrity.sql:ro
-      - ../../migrations/20261127_native_staff_lifecycle_executor.sql:/docker-entrypoint-initdb.d/20261127_native_staff_lifecycle_executor.sql:ro
-      - ../../migrations/20261128_native_staff_webauthn_dual_control.sql:/docker-entrypoint-initdb.d/20261128_native_staff_webauthn_dual_control.sql:ro
-      - ../../migrations/20261129_native_staff_webauthn_approver_permission_revalidation.sql:/docker-entrypoint-initdb.d/20261129_native_staff_webauthn_approver_permission_revalidation.sql:ro
-      - ../../migrations/20261128_z_staff_invitation_revocation.sql:/docker-entrypoint-initdb.d/20261128_z_staff_invitation_revocation.sql:ro
+      - ../../migrations/20261127_native_staff_lifecycle_executor.sql:/docker-entrypoint-initdb.d/061a_native_staff_lifecycle_executor.sql:ro
+      - ../../migrations/20261128_native_staff_webauthn_dual_control.sql:/docker-entrypoint-initdb.d/061b_native_staff_webauthn_dual_control.sql:ro
+      - ../../migrations/20261129_native_staff_webauthn_approver_permission_revalidation.sql:/docker-entrypoint-initdb.d/061c_native_staff_webauthn_approver_permission_revalidation.sql:ro
+      - ../../migrations/20261128_z_staff_invitation_revocation.sql:/docker-entrypoint-initdb.d/061d_staff_invitation_revocation.sql:ro
       - ../../migrations/062_testagram_knowledge_engine.sql:/docker-entrypoint-initdb.d/062_testagram_knowledge_engine.sql:ro
       - ../../migrations/20261120_social_platform_product_foundation.sql:/docker-entrypoint-initdb.d/063_testagram_social_platform_product_foundation.sql:ro
       - ../../migrations/064_knowledge_topic_seed_catalog.sql:/docker-entrypoint-initdb.d/064_knowledge_topic_seed_catalog.sql:ro
