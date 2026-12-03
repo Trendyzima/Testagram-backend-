@@ -55,7 +55,7 @@ def main() -> None:
     assert migration_list.index(TARGET) < migration_list.index("061a_native_staff_lifecycle_executor.sql") < migration_list.index(
         "061b_native_staff_webauthn_dual_control.sql"
     ), "dual-control enrollment schema must follow the sensitive-action ledger and staff lifecycle tables"
-    assert APPROVER_REVALIDATION in migration_list
+    assert "061c_native_staff_webauthn_approver_permission_revalidation.sql" in migration_list
     assert runner.index("apply_migration 061a_native_staff_lifecycle_executor.sql") < runner.index(
         "apply_migration 061b_native_staff_webauthn_dual_control.sql"
     ) < runner.index("apply_migration 061c_native_staff_webauthn_approver_permission_revalidation.sql"), (
