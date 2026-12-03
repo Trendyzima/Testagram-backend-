@@ -158,7 +158,7 @@ class NativeIdentityMigrationManifestTests(unittest.TestCase):
         migration = "061_native_sensitive_action_integrity.sql"
         compose = (ROOT / "deploy" / "self-hosted" / "docker-compose.yml").read_text(encoding="utf-8")
         self.assertIn(
-            f"../../migrations/{migration}:/docker-entrypoint-initdb.d/061a_native_staff_lifecycle_executor.sql:ro",
+            f"../../migrations/{migration}:/docker-entrypoint-initdb.d/{migration}:ro",
             compose,
         )
         self.assertIn(f"apply_migration {migration}", SOURCE)
@@ -202,7 +202,7 @@ class NativeIdentityMigrationManifestTests(unittest.TestCase):
         migration = "20261127_native_staff_lifecycle_executor.sql"
         compose = (ROOT / "deploy" / "self-hosted" / "docker-compose.yml").read_text(encoding="utf-8")
         self.assertIn(
-            f"../../migrations/{migration}:/docker-entrypoint-initdb.d/{migration}:ro",
+            f"../../migrations/{migration}:/docker-entrypoint-initdb.d/061a_native_staff_lifecycle_executor.sql:ro",
             compose,
         )
         self.assertIn(f"apply_migration {migration}", SOURCE)
