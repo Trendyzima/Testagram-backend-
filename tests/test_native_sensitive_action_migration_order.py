@@ -8,6 +8,7 @@ MIGRATIONS = ROOT / "migrations"
 TARGET = "061_native_sensitive_action_integrity.sql"
 WEBAUTHN_DUAL_CONTROL = "20261128_native_staff_webauthn_dual_control.sql"
 APPROVER_REVALIDATION = "20261129_native_staff_webauthn_approver_permission_revalidation.sql"
+APPROVAL_COLUMNS = "20261204_native_staff_webauthn_approval_credentials.sql"
 STAFF_LIFECYCLE = "20261127_native_staff_lifecycle_executor.sql"
 PREREQUISITES = (
     "20261019_testagram_independent_auth.sql",
@@ -46,16 +47,20 @@ def main() -> None:
         assert mount in compose, f"missing prerequisite mount: {mount}"
         assert f"apply_migration {alias}" in runner, f"runner omits prerequisite: {alias}"
 
+    assert "../../migrations/20261204_native_staff_webauthn_approval_credentials.sql:/docker-entrypoint-initdb.d/060a_native_staff_webauthn_approval_credentials.sql:ro" in compose
     assert f"../../migrations/{TARGET}:/docker-entrypoint-initdb.d/{TARGET}:ro" in compose
+    assert "apply_migration 060a_native_staff_webauthn_approval_credentials.sql" in runner
     assert f"apply_migration {TARGET}" in runner
     assert f"../../migrations/{WEBAUTHN_DUAL_CONTROL}:/docker-entrypoint-initdb.d/061b_native_staff_webauthn_dual_control.sql:ro" in compose
     assert f"../../migrations/{APPROVER_REVALIDATION}:/docker-entrypoint-initdb.d/061c_native_staff_webauthn_approver_permission_revalidation.sql:ro" in compose
     migration_list = runner[runner.index("for file in"):runner.index("apply_migration() {")]
     assert "061b_native_staff_webauthn_dual_control.sql" in migration_list, "runner omits dual-control enrollment migration"
+    assert migration_list.index("060_native_staff_webauthn.sql") < migration_list.index("060a_native_staff_webauthn_approval_credentials.sql") < migration_list.index(TARGET), "WebAuthn approval evidence columns must exist before the immutable sensitive-action migration"
     assert migration_list.index(TARGET) < migration_list.index("061a_native_staff_lifecycle_executor.sql") < migration_list.index(
         "061b_native_staff_webauthn_dual_control.sql"
     ), "dual-control enrollment schema must follow the sensitive-action ledger and staff lifecycle tables"
     assert "061c_native_staff_webauthn_approver_permission_revalidation.sql" in migration_list
+    assert runner.index("apply_migration 060_native_staff_webauthn.sql") < runner.index("apply_migration 060a_native_staff_webauthn_approval_credentials.sql") < runner.index(f"apply_migration {TARGET}"), "approval evidence columns must be applied before dual-control SQL"
     assert runner.index("apply_migration 061a_native_staff_lifecycle_executor.sql") < runner.index(
         "apply_migration 061b_native_staff_webauthn_dual_control.sql"
     ) < runner.index("apply_migration 061c_native_staff_webauthn_approver_permission_revalidation.sql"), (
@@ -92,6 +97,19 @@ def main() -> None:
         assert dependency in sql, f"expected dependency reference missing: {dependency}"
 
     enrollment_sql = (MIGRATIONS / WEBAUTHN_DUAL_CONTROL).read_text()
+    columns_ddl = enrollment_sql.index("ALTER TABLE testagram_auth.native_sensitive_action_approvals")
+    validation_function = enrollment_sql.index(
+        "CREATE OR REPLACE FUNCTION testagram_auth.staff_webauthn_enrollment_authorization_is_valid"
+    )
+    assert columns_ddl < validation_function, "approval evidence columns must be added before dual-control functions reference them"
+    for column in (
+        "ADD COLUMN IF NOT EXISTS webauthn_rpid TEXT NOT NULL DEFAULT ''",
+        "ADD COLUMN IF NOT EXISTS webauthn_credential_id BYTEA NOT NULL DEFAULT ''::bytea",
+    ):
+        assert column in enrollment_sql, f"dual-control migration omits approval evidence column: {column}"
+    followup = (MIGRATIONS / APPROVAL_COLUMNS).read_text()
+    for column in ("webauthn_rpid", "webauthn_credential_id"):
+        assert f"ADD COLUMN IF NOT EXISTS {column}" in followup, f"existing databases need additive repair for {column}"
     for invariant in (
         "first_approver_user_id<>second_approver_user_id",
         "staff_webauthn_enrollment_authorization_is_valid",
