@@ -82,7 +82,7 @@ class NativeMailDeploymentTest(unittest.TestCase):
         script = (ROOT / "deploy/self-hosted/apply-native-identity-migrations.sh").read_text()
         migration = (ROOT / "migrations/20261126_testagram_native_mail_feedback.sql").read_text()
         self.assertIn("20261126_testagram_native_mail_feedback.sql", compose)
-        self.assertIn("apply_migration 20261126_testagram_native_mail_feedback.sql", script)
+        self.assertIn("apply_migration 058h_testagram_native_mail_feedback.sql", script)
         self.assertIn("return_path_tokens", migration)
         self.assertIn("inbound_reports", migration)
         historical_event = "mail" + "jet.bounce"
