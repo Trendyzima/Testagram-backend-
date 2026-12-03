@@ -108,7 +108,9 @@ services:
     networks:
       data: {}
       platform:
-        aliases: [federation-db]
+        # Stable DNS names for private Data Centre and Federation consumers.
+        # The Data Centre overlay uses `postgres` on this shared network.
+        aliases: [federation-db, postgres]
       # The isolated Data Centre video service needs database access without
       # joining the shared platform network or becoming reachable by Caddy.
       video-private: {}
