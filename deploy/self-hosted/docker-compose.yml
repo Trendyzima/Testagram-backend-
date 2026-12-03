@@ -108,10 +108,12 @@ services:
     networks:
       data: {}
       platform:
-        aliases: [federation-db]
+        # Explicit cross-project DNS contract for Data Centre workers.
+        aliases: [postgres, federation-db]
       # The isolated Data Centre video service needs database access without
       # joining the shared platform network or becoming reachable by Caddy.
-      video-private: {}
+      video-private:
+        aliases: [postgres]
 
   control-plane:
     build:
