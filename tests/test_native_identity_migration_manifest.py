@@ -74,10 +74,10 @@ class NativeIdentityMigrationManifestTests(unittest.TestCase):
         consent = "20261124_testagram_social_email_consent.sql"
         delivery = "20261125_testagram_mail_delivery_events.sql"
         feedback = "20261126_testagram_native_mail_feedback.sql"
-        for migration in (otp, consent, delivery, feedback):
+        for migration, mounted_name in ((otp, "058e_testagram_email_verification_otp.sql"), (consent, "058f_testagram_social_email_consent.sql"), (delivery, "058g_testagram_mail_delivery_events.sql"), (feedback, "058h_testagram_native_mail_feedback.sql")):
             with self.subTest(migration=migration):
                 self.assertIn(
-                    f"../../migrations/{migration}:/docker-entrypoint-initdb.d/{migration}:ro",
+                    f"../../migrations/{migration}:/docker-entrypoint-initdb.d/{mounted_name}:ro",
                     compose,
                 )
                 self.assertIn(f"apply_migration {migration}", SOURCE)
@@ -114,7 +114,7 @@ class NativeIdentityMigrationManifestTests(unittest.TestCase):
         compose = (ROOT / "deploy" / "self-hosted" / "docker-compose.yml").read_text(encoding="utf-8")
         sql = (ROOT / "migrations" / migration).read_text(encoding="utf-8")
         self.assertIn(
-            f"../../migrations/{migration}:/docker-entrypoint-initdb.d/{migration}:ro",
+            f"../../migrations/{migration}:/docker-entrypoint-initdb.d/045a_identity_evidence_retention_audit.sql:ro",
             compose,
         )
         self.assertIn(f"apply_migration {migration}", SOURCE)
@@ -138,7 +138,7 @@ class NativeIdentityMigrationManifestTests(unittest.TestCase):
         sql = (ROOT / "migrations" / migration).read_text(encoding="utf-8")
         migration_script = (ROOT / "scripts" / "test-identity-registration-migration.sh").read_text(encoding="utf-8")
         workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-        self.assertIn(f"../../migrations/{migration}:/docker-entrypoint-initdb.d/{migration}:ro", compose)
+        self.assertIn(f"../../migrations/{migration}:/docker-entrypoint-initdb.d/051a_native_auth_registration_consent.sql:ro", compose)
         self.assertIn(f"apply_migration {migration}", SOURCE)
         self.assertIn(migration, SOURCE.split("for file in", 1)[1].split("; do", 1)[0])
         self.assertIn(f"psql_ci < migrations/{migration}", migration_script)
@@ -158,7 +158,7 @@ class NativeIdentityMigrationManifestTests(unittest.TestCase):
         migration = "061_native_sensitive_action_integrity.sql"
         compose = (ROOT / "deploy" / "self-hosted" / "docker-compose.yml").read_text(encoding="utf-8")
         self.assertIn(
-            f"../../migrations/{migration}:/docker-entrypoint-initdb.d/{migration}:ro",
+            f"../../migrations/{migration}:/docker-entrypoint-initdb.d/061a_native_staff_lifecycle_executor.sql:ro",
             compose,
         )
         self.assertIn(f"apply_migration {migration}", SOURCE)
@@ -233,7 +233,7 @@ class NativeIdentityMigrationManifestTests(unittest.TestCase):
         for migration in migrations:
             with self.subTest(migration=migration):
                 self.assertIn(
-                    f"../../migrations/{migration}:/docker-entrypoint-initdb.d/{migration}:ro",
+                    f"../../migrations/{migration}:/docker-entrypoint-initdb.d/{('061b_native_staff_webauthn_dual_control.sql' if migration.startswith('20261128') else '061c_native_staff_webauthn_approver_permission_revalidation.sql')}:ro",
                     compose,
                 )
                 self.assertIn(f"apply_migration {migration}", SOURCE)
