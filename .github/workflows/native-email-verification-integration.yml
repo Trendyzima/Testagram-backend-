@@ -1,0 +1,138 @@
+name: Native email verification PostgreSQL integration
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - cmd/api/auth.go
+      - cmd/api/auth_test.go
+      - cmd/api/mail.go
+      - cmd/api/mail_integration_test.go
+      - cmd/api/mail_worker_integration_test.go
+      - migrations/20261019_testagram_independent_auth.sql
+      - migrations/20261111_identity_registration_pipeline.sql
+      - migrations/20261112_profile_presentation_fields.sql
+      - migrations/20261115_testagram_native_auth_cutover_foundation.sql
+      - migrations/20261122_testagram_mail_outbox.sql
+      - migrations/20261123_testagram_mail_outbox_runtime_role.sql
+      - migrations/20261124_testagram_email_verification_otp.sql
+      - migrations/20261124_testagram_social_email_consent.sql
+      - migrations/20261125_testagram_mail_delivery_events.sql
+      - migrations/20261126_testagram_native_mail_feedback.sql
+      - migrations/20261128_native_auth_registration_consent.sql
+      - migrations/20261128_testagram_rich_profiles.sql
+      - .github/workflows/native-email-verification-integration.yml
+  push:
+    branches: [main]
+    paths:
+      - cmd/api/auth.go
+      - cmd/api/auth_test.go
+      - cmd/api/mail.go
+      - cmd/api/mail_integration_test.go
+      - cmd/api/mail_worker_integration_test.go
+      - migrations/20261019_testagram_independent_auth.sql
+      - migrations/20261111_identity_registration_pipeline.sql
+      - migrations/20261112_profile_presentation_fields.sql
+      - migrations/20261115_testagram_native_auth_cutover_foundation.sql
+      - migrations/20261122_testagram_mail_outbox.sql
+      - migrations/20261123_testagram_mail_outbox_runtime_role.sql
+      - migrations/20261124_testagram_email_verification_otp.sql
+      - migrations/20261124_testagram_social_email_consent.sql
+      - migrations/20261125_testagram_mail_delivery_events.sql
+      - migrations/20261126_testagram_native_mail_feedback.sql
+      - migrations/20261128_native_auth_registration_consent.sql
+      - migrations/20261128_testagram_rich_profiles.sql
+      - .github/workflows/native-email-verification-integration.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-email-verification-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  email-verification:
+    name: Signup, email OTP/link and activation PostgreSQL integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgres://postgres:ci-only-password@localhost:5432/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Wait for isolated PostgreSQL
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 30); do
+            if PGPASSWORD=ci-only-password pg_isready -h localhost -U postgres >/dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
+      - name: Prepare minimal canonical account profile schema
+        run: |
+          set -euo pipefail
+          psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          DO $roles$
+          BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='testagram_app') THEN
+              CREATE ROLE testagram_app NOLOGIN;
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN
+              CREATE ROLE service_role NOLOGIN;
+            END IF;
+          END
+          $roles$;
+          CREATE SCHEMA testagram_local;
+          CREATE TABLE testagram_local.accounts (
+            user_id UUID PRIMARY KEY,
+            username TEXT NOT NULL UNIQUE CHECK (username ~ '^[A-Za-z0-9_]{3,30}$'),
+            display_name TEXT NOT NULL DEFAULT '',
+            bio TEXT NOT NULL DEFAULT '',
+            website TEXT NOT NULL DEFAULT '',
+            avatar_key TEXT NOT NULL DEFAULT '',
+            account_status TEXT NOT NULL DEFAULT 'active',
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+          );
+          SQL
+      - name: Apply native identity, profile, registration and mail migrations
+        run: |
+          set -euo pipefail
+          for migration in \
+            migrations/20261019_testagram_independent_auth.sql \
+            migrations/20261111_identity_registration_pipeline.sql \
+            migrations/20261115_testagram_native_auth_cutover_foundation.sql \
+            migrations/20261112_profile_presentation_fields.sql \
+            migrations/20261128_testagram_rich_profiles.sql \
+            migrations/20261122_testagram_mail_outbox.sql \
+            migrations/20261123_testagram_mail_outbox_runtime_role.sql \
+            migrations/20261124_testagram_email_verification_otp.sql \
+            migrations/20261124_testagram_social_email_consent.sql \
+            migrations/20261125_testagram_mail_delivery_events.sql \
+            migrations/20261126_testagram_native_mail_feedback.sql \
+            migrations/20261128_native_auth_registration_consent.sql; do
+            psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration"
+          done
+      - name: Run real PostgreSQL-backed signup and verification lifecycle tests
+        run: |
+          go test -race -count=1 ./cmd/api -run '^(TestNativeSignupCreatesUnverifiedIdentityAndQueuesVerificationEmail|TestNativeSignupRejectsUsernameReservedByExistingLocalProfile|TestResendVerificationDoesNotClaimEmailQueuedWhenMailKeyIsUnavailable|TestResendVerificationKeepsUnknownAddressResponseGeneric|TestNativeSignupFailsClosedWhenMailDeliveryIsPaused|TestSignupRejectsInvalidPasswordBeforeNativeMailAvailabilityGate)$' -v
