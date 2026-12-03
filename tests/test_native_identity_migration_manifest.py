@@ -55,6 +55,7 @@ class NativeIdentityMigrationManifestTests(unittest.TestCase):
             "051a_native_auth_registration_consent.sql",
             "061b_native_staff_webauthn_dual_control.sql",
             "061c_native_staff_webauthn_approver_permission_revalidation.sql",
+            "061d_staff_invitation_revocation.sql",
         ]
         manifest = SOURCE.split("for file in", 1)[1].split("; do", 1)[0]
         applied = set(re.findall(r"(?m)^apply_migration\s+(\S+)", SOURCE))
@@ -231,9 +232,10 @@ class NativeIdentityMigrationManifestTests(unittest.TestCase):
             "20261129_native_staff_webauthn_approver_permission_revalidation.sql",
         )
         for migration in migrations:
+            mounted_name = "061b_native_staff_webauthn_dual_control.sql" if migration == migrations[0] else "061c_native_staff_webauthn_approver_permission_revalidation.sql"
             with self.subTest(migration=migration):
                 self.assertIn(
-                    f"../../migrations/{migration}:/docker-entrypoint-initdb.d/{('061b_native_staff_webauthn_dual_control.sql' if migration.startswith('20261128') else '061c_native_staff_webauthn_approver_permission_revalidation.sql')}:ro",
+                    f"../../migrations/{migration}:/docker-entrypoint-initdb.d/{mounted_name}:ro",
                     compose,
                 )
                 self.assertIn(f"apply_migration {mounted_name}", SOURCE)
