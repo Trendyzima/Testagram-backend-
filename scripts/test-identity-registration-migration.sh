@@ -65,7 +65,7 @@ for migration in \
   migrations/061_native_sensitive_action_integrity.sql \
   migrations/20261127_native_staff_lifecycle_executor.sql \
   migrations/20261128_native_staff_webauthn_dual_control.sql \
-  migrations/20261128_native_staff_webauthn_approver_permission_revalidation.sql \
+  migrations/20261129_native_staff_webauthn_approver_permission_revalidation.sql \
   migrations/20261124_testagram_email_verification_otp.sql; do
   psql_ci < "$migration"
 done
@@ -104,7 +104,7 @@ psql_ci < migrations/20261121_native_staff_webauthn.sql
 psql_ci < migrations/061_native_sensitive_action_integrity.sql
 psql_ci < migrations/20261127_native_staff_lifecycle_executor.sql
 psql_ci < migrations/20261128_native_staff_webauthn_dual_control.sql
-psql_ci < migrations/20261128_native_staff_webauthn_approver_permission_revalidation.sql
+psql_ci < migrations/20261129_native_staff_webauthn_approver_permission_revalidation.sql
 psql_ci < migrations/20261127_native_staff_lifecycle_executor.sql
 psql_ci < migrations/061_native_sensitive_action_integrity.sql
 psql_ci < migrations/20261122_testagram_mail_outbox.sql
