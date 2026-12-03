@@ -558,7 +558,7 @@ func TestNativeSignupCreatesUnverifiedIdentityAndQueuesVerificationEmail(t *test
 	if otpVerified.Code != http.StatusOK || !strings.Contains(otpVerified.Body.String(), "Email verified") {
 		t.Fatalf("resent OTP email verification status=%d body=%s", otpVerified.Code, otpVerified.Body.String())
 	}
-	otpReplay := verify(map[string]string{"email": otpAccount.email, "token": otpAccount.otp})
+	otpReplay := verify(map[string]string{"email": otpAccount.email, "token": resentOTP})
 	if otpReplay.Code != http.StatusBadRequest || !strings.Contains(otpReplay.Body.String(), "INVALID_OTP") {
 		t.Fatalf("consumed OTP replay status=%d body=%s", otpReplay.Code, otpReplay.Body.String())
 	}
