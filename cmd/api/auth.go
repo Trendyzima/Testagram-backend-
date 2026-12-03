@@ -490,36 +490,73 @@ func (s *service) authRespond(w http.ResponseWriter, r *http.Request, action str
 					resendUnavailable = true
 				} else if allowed {
 					token, tokenErr := authRandomToken()
-					otp, otpErr := authRandomOTP()
-					otpHash, otpHashErr := authOTPHash(otp)
-					if tokenErr != nil || otpErr != nil || otpHashErr != nil {
+					if tokenErr != nil {
 						resendUnavailable = true
 					} else {
-						var savedEmail string
 						tx, txErr := s.db.Begin(ctx)
 						if txErr != nil {
 							resendUnavailable = true
 						} else {
 							defer func() { _ = tx.Rollback(context.Background()) }()
-							updateErr := tx.QueryRow(ctx, `
-								UPDATE testagram_auth.identities
-								SET verification_token_hash=$2,verification_expires_at=now()+interval '24 hours',
-								    verification_otp_hash=$3,verification_otp_expires_at=now()+interval '10 minutes',
-								    verification_otp_attempts=0,updated_at=now()
-								WHERE email_normalized=$1 AND email_verified_at IS NULL RETURNING email
-							`, email, authTokenHash(token), otpHash).Scan(&savedEmail)
-							if errors.Is(updateErr, pgx.ErrNoRows) {
+							// Lock the identity before rotating the OTP. A fresh random
+							// six-digit code can theoretically collide with the previous
+							// code; reject that collision so a resend always invalidates
+							// the capability the user was previously sent.
+							var savedEmail string
+							var previousOTPHash []byte
+							lookupErr := tx.QueryRow(ctx, `
+								SELECT email,verification_otp_hash
+								FROM testagram_auth.identities
+								WHERE email_normalized=$1 AND email_verified_at IS NULL
+								FOR UPDATE
+							`, email).Scan(&savedEmail, &previousOTPHash)
+							if errors.Is(lookupErr, pgx.ErrNoRows) {
 								// Do not disclose whether an address has an account.
-							} else if updateErr != nil {
+							} else if lookupErr != nil {
 								resendUnavailable = true
 							} else {
-								base := testagramMailBaseURL()
-								link := base + "/verify-email?token=" + url.QueryEscape(token)
-								updateErr = enqueueAuthEmailWith(ctx, tx, savedEmail, "Your Testagram verification code", "<p>Enter this verification code in Testagram:</p><p>"+otp+"</p><p>Your code expires in 10 minutes and can be used once.</p><p><a href=\""+link+"\">Verify email</a> using the secure link (expires in 24 hours).</p>")
-								if updateErr != nil {
+								var otp string
+								var otpHash []byte
+								for attempt := 0; attempt < 5; attempt++ {
+									candidate, otpErr := authRandomOTP()
+									if otpErr != nil {
+										resendUnavailable = true
+										break
+									}
+									candidateHash, hashErr := authOTPHash(candidate)
+									if hashErr != nil {
+										resendUnavailable = true
+										break
+									}
+									if len(previousOTPHash) == sha256.Size &&
+										subtle.ConstantTimeCompare(candidateHash, previousOTPHash) == 1 {
+										continue
+									}
+									otp, otpHash = candidate, candidateHash
+									break
+								}
+								if otp == "" {
 									resendUnavailable = true
-								} else if commitErr := tx.Commit(ctx); commitErr != nil {
-									resendUnavailable = true
+								} else {
+									_, updateErr := tx.Exec(ctx, `
+										UPDATE testagram_auth.identities
+										SET verification_token_hash=$2,verification_expires_at=now()+interval '24 hours',
+										    verification_otp_hash=$3,verification_otp_expires_at=now()+interval '10 minutes',
+										    verification_otp_attempts=0,updated_at=now()
+										WHERE email_normalized=$1 AND email_verified_at IS NULL
+									`, email, authTokenHash(token), otpHash)
+									if updateErr != nil {
+										resendUnavailable = true
+									} else {
+										base := testagramMailBaseURL()
+										link := base + "/verify-email?token=" + url.QueryEscape(token)
+										updateErr = enqueueAuthEmailWith(ctx, tx, savedEmail, "Your Testagram verification code", "<p>Enter this verification code in Testagram:</p><p>"+otp+"</p><p>Your code expires in 10 minutes and can be used once.</p><p><a href=\""+link+"\">Verify email</a> using the secure link (expires in 24 hours).</p>")
+										if updateErr != nil {
+											resendUnavailable = true
+										} else if commitErr := tx.Commit(ctx); commitErr != nil {
+											resendUnavailable = true
+										}
+									}
 								}
 							}
 						}
@@ -527,6 +564,7 @@ func (s *service) authRespond(w http.ResponseWriter, r *http.Request, action str
 				}
 			}
 		}
+
 		if resendUnavailable {
 			writeJSON(w, http.StatusServiceUnavailable, errorBody("EMAIL_UNAVAILABLE", "Verification email service is temporarily unavailable. Please try again later.", requestID(r)))
 			return true
