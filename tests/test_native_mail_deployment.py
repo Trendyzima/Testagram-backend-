@@ -22,7 +22,7 @@ class NativeMailDeploymentTest(unittest.TestCase):
         function = "normalize_env_file() {" + deploy.split("normalize_env_file() {", 1)[1].split("\n}", 1)[0] + "\n}"
         with tempfile.TemporaryDirectory() as directory:
             env_file = Path(directory) / ".env"
-            env_file.write_bytes(b"APP_ENV=production\\r\nPulling\\r\nDATABASE_URL=postgres://db\\r\n")
+            env_file.write_bytes(b"APP_ENV=production\r\nPulling\r\nDATABASE_URL=postgres://db\r\n")
             result = subprocess.run(
                 ["bash", "-c", function + '\nnormalize_env_file "$1"', "bash", str(env_file)],
                 capture_output=True, text=True,
