@@ -46,16 +46,22 @@ class HostPreflightTests(unittest.TestCase):
             self.assertEqual(HOST.main(), 1)
         self.assertIn("/data/docker", output.getvalue())
 
-    def test_host_preflight_rejects_insufficient_memory(self):
+    def test_host_preflight_accepts_8_gib_provider_with_reserved_guest_memory(self):
         argv = ["instabox-host-preflight.py", "--docker-root", "/data/docker"]
         output = io.StringIO()
-        with patch.object(sys, "argv", argv), patch.object(HOST.os, "cpu_count", return_value=4), \
-             patch.object(HOST, "memory_total_mib", return_value=4096), \
-             patch.object(HOST, "mounted_target", return_value="/data"), \
-             patch.object(HOST.shutil, "disk_usage", return_value=HOST.shutil._ntuple_diskusage(200 * 1024**3, 100 * 1024**3, 100 * 1024**3)), \
-             redirect_stdout(output):
+        with patch.object(sys, "argv", argv), patch.object(HOST.os, "cpu_count", return_value=4), patch.object(HOST, "memory_total_mib", return_value=7964), patch.object(HOST, "mounted_target", return_value="/data"), patch.object(HOST.shutil, "disk_usage", return_value=HOST.shutil._ntuple_diskusage(200 * 1024**3, 100 * 1024**3, 100 * 1024**3)), redirect_stdout(output):
+            self.assertEqual(HOST.main(), 0)
+        report = json.loads(output.getvalue())
+        self.assertTrue(report["ok"])
+        self.assertEqual(report["checks"]["memory"]["minimum_mib"], 7680)
+        self.assertEqual(report["checks"]["memory"]["actual_mib"], 7964)
+
+    def test_host_preflight_rejects_guest_memory_below_7_5_gib(self):
+        argv = ["instabox-host-preflight.py", "--docker-root", "/data/docker"]
+        output = io.StringIO()
+        with patch.object(sys, "argv", argv), patch.object(HOST.os, "cpu_count", return_value=4), patch.object(HOST, "memory_total_mib", return_value=7679), patch.object(HOST, "mounted_target", return_value="/data"), patch.object(HOST.shutil, "disk_usage", return_value=HOST.shutil._ntuple_diskusage(200 * 1024**3, 100 * 1024**3, 100 * 1024**3)), redirect_stdout(output):
             self.assertEqual(HOST.main(), 1)
-        self.assertIn("at least 8192 MiB", output.getvalue())
+        self.assertIn("at least 7680 MiB", output.getvalue())
 
 
 class PostgresRuntimeAuditTests(unittest.TestCase):
