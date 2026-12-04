@@ -21,6 +21,7 @@ on:
       - "cmd/api/search_api.go"
       - "cmd/api/social_search_readiness.go"
       - "cmd/api/social_search_readiness_integration_test.go"
+      - "cmd/api/search_api_integration_test.go"
       - ".github/workflows/social-search-readiness-integration.yml"
 
 permissions:
@@ -110,8 +111,7 @@ jobs:
             state text
           );
           SQL
-      - name: Test complete schema, missing objects and least-privilege grants
+      - name: Test complete schema, missing objects and exact posts-search query
         env:
           TESTAGRAM_TEST_DATABASE_URL: postgres://postgres:ci-only-password@localhost:5432/postgres?sslmode=disable
-        run: go test -race -count=1 ./cmd/api -run '^(TestSocialSearchSchemaReadinessPostgresIntegration|TestSearchAPIPostsQueryPostgresIntegration)
- -v
+        run: go test -race -count=1 ./cmd/api -run 'PostgresIntegration$' -v
