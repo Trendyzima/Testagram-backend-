@@ -838,8 +838,8 @@ jobs:
         env:
           MACHINE_ID: ${{ steps.machine.outputs.machine_id }}
           EXPECTED_BACKEND_REVISION: ${{ github.sha }}
-          # Immutable Flutter web release 957874b; published and smoke-tested by run 47219138189.
-          TESTAGRAM_WEB_IMAGE: ghcr.io/trendyzima/testagram-web@sha256:bbf43e316893471333c8bc69497637555b9eac853ed53aab040543b34612ef72
+          # Immutable Flutter web release e7f3381; published and smoke-tested by run 47316518145.
+          TESTAGRAM_WEB_IMAGE: ghcr.io/trendyzima/testagram-web@sha256:d587bd07fcbd7ee76f2c5e58b085bc3eb95a6ce355384cc7de42239cfa186eee
           DATA_CENTRE_MEDIA_ENABLED: ${{ vars.DATA_CENTRE_MEDIA_ENABLED || 'false' }}
           FRESH_MEDIA_ENABLED: ${{ vars.FRESH_MEDIA_ENABLED || 'false' }}
           # The legacy Backend multi-bucket replicator is not the canonical media path.
