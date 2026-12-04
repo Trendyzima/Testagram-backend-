@@ -57,7 +57,7 @@ INSERT INTO testagram_local.posts
 VALUES
   ($1::uuid,$4::uuid,'search fixture public post','public','[]'::jsonb,'en',now(),NULL,0,0,0),
   ($2::uuid,$4::uuid,'search fixture media post','public','["users/search/0123456789abcdef0123456789abcdef"]'::jsonb,'en',now(),NULL,0,0,0),
-  ($3::uuid,$5::uuid,'search fixture protected post','public','[]'::jsonb,'en',now(),NULL,0,0,0)`,
+  ($3::uuid,$5::uuid,'search fixture protected post','followers','[]'::jsonb,'en',now(),NULL,0,0,0)`,
 		publicPost, mediaPost, protectedPost, publicAuthor, protectedAuthor); err != nil {
 		t.Fatalf("seed posts-search post fixtures: %v", err)
 	}
