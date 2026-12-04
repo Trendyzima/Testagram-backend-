@@ -11,7 +11,7 @@ class NativeMailDeploymentTest(unittest.TestCase):
         self.assertIn("pre-compose-noise-repair", normalizer)
         self.assertIn('cp -a "$env_file" "$backup_file"', normalizer)
         self.assertIn('sed -i -E', normalizer)
-        self.assertIn("|Pulling|", normalizer)
+        self.assertIn("Pulling|Pulled", normalizer)
         self.assertIn("Unsafe/malformed environment entry", normalizer)
         self.assertLess(deploy.index('normalize_env_file "$BASE_ENV"'), deploy.index('source "$BASE_ENV"'))
     def test_staff_invitation_producer_shares_outbox_encryption_key_with_api_worker(self):
