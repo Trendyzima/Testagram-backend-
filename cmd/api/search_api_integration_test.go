@@ -35,6 +35,7 @@ func TestSearchAPIPostsQueryPostgresIntegration(t *testing.T) {
 	defer tx.Rollback(context.Background())
 
 	suffix := time.Now().UnixNano() % 0xffffffffffff
+	suffixText := fmt.Sprintf("%012x", suffix)
 	publicAuthor := fmt.Sprintf("00000000-0000-4000-8000-%012x", suffix)
 	protectedAuthor := fmt.Sprintf("10000000-0000-4000-8000-%012x", suffix)
 	viewerID := fmt.Sprintf("20000000-0000-4000-8000-%012x", suffix)
@@ -46,9 +47,9 @@ func TestSearchAPIPostsQueryPostgresIntegration(t *testing.T) {
 INSERT INTO testagram_local.accounts
   (user_id,username,display_name,avatar_key,protected_account,account_status,discoverable_by_username)
 VALUES
-  ($1::uuid,'search-public-' || $1::text,'Public Search Author','',false,'active',true),
-  ($2::uuid,'search-protected-' || $2::text,'Protected Search Author','',true,'active',true),
-  ($3::uuid,'search-viewer-' || $3::text,'Search Viewer','',false,'active',true)`, publicAuthor, protectedAuthor, viewerID); err != nil {
+  ($1::uuid,'searchpublic' || $4,'Public Search Author','',false,'active',true),
+  ($2::uuid,'searchprotected' || $4,'Protected Search Author','',true,'active',true),
+  ($3::uuid,'searchviewer' || $4,'Search Viewer','',false,'active',true)`, publicAuthor, protectedAuthor, viewerID, suffixText); err != nil {
 		t.Fatalf("seed posts-search account fixtures: %v", err)
 	}
 	if _, err := tx.Exec(ctx, `
