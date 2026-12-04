@@ -11,6 +11,12 @@ import sys
 from pathlib import Path
 
 
+# An 8 GiB provider allocation does not expose every MiB to Linux: the guest
+# kernel and virtual hardware reserve some memory. Keep a 512 MiB allowance
+# while still requiring at least 7.5 GiB of usable guest-visible RAM.
+DEFAULT_MIN_MEMORY_MIB = 7680
+
+
 def mounted_target(path: str, mounts_file: str = "/proc/mounts") -> str | None:
     wanted = os.path.realpath(path)
     try:
@@ -50,7 +56,12 @@ def docker_root_dir() -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--min-vcpus", type=int, default=4)
-    parser.add_argument("--min-memory-mib", type=int, default=8192)
+    parser.add_argument(
+        "--min-memory-mib",
+        type=int,
+        default=DEFAULT_MIN_MEMORY_MIB,
+        help="Minimum guest-visible RAM in MiB (default: 7680 for an 8 GiB provider allocation)",
+    )
     parser.add_argument("--min-data-free-gib", type=float, default=8.0)
     parser.add_argument("--docker-root", default=None, help="Test/inspection override; production reads docker info")
     parser.add_argument("--allow-non-data-docker-root", action="store_true")
