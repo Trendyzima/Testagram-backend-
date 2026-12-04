@@ -61,8 +61,8 @@ jobs:
           {
             echo "### Testagram mail hostname DNS bootstrap"
             echo
-            echo "- Scope: `mail.testagram.site` A record only"
+            echo "- Scope: mail.testagram.site A record only"
             echo "- Proxy: DNS-only"
-            echo "- Target: provider-confirmed `TESTAGRAM_MAIL_STATIC_EGRESS_IPV4` Actions variable"
+            echo "- Target: provider-confirmed TESTAGRAM_MAIL_STATIC_EGRESS_IPV4 Actions variable"
             echo "- No InstaBox machine wake, backend deployment, MX change, SPF/DKIM/DMARC mutation, or mail activation was performed by this workflow."
           } >> "$GITHUB_STEP_SUMMARY"
