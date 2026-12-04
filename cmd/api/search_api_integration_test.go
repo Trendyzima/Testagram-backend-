@@ -46,9 +46,9 @@ func TestSearchAPIPostsQueryPostgresIntegration(t *testing.T) {
 INSERT INTO testagram_local.accounts
   (user_id,username,display_name,avatar_key,protected_account,account_status,discoverable_by_username)
 VALUES
-  ($1::uuid,'search-public-' || $1,'Public Search Author','',false,'active',true),
-  ($2::uuid,'search-protected-' || $2,'Protected Search Author','',true,'active',true),
-  ($3::uuid,'search-viewer-' || $3,'Search Viewer','',false,'active',true)`, publicAuthor, protectedAuthor, viewerID); err != nil {
+  ($1::uuid,'search-public-' || $1::text,'Public Search Author','',false,'active',true),
+  ($2::uuid,'search-protected-' || $2::text,'Protected Search Author','',true,'active',true),
+  ($3::uuid,'search-viewer-' || $3::text,'Search Viewer','',false,'active',true)`, publicAuthor, protectedAuthor, viewerID); err != nil {
 		t.Fatalf("seed posts-search account fixtures: %v", err)
 	}
 	if _, err := tx.Exec(ctx, `
