@@ -10,7 +10,8 @@ WORKFLOW = ROOT / ".github" / "workflows" / "instabox-deploy.yml"
 class TestInstaBoxWebImageReleaseWiring(unittest.TestCase):
     def test_workflow_uses_the_latest_verified_flutter_web_release(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("TESTAGRAM_WEB_IMAGE: ghcr.io/trendyzima/testagram-web@sha256:bbf43e316893471333c8bc69497637555b9eac853ed53aab040543b34612ef72", workflow)
+        self.assertIn("TESTAGRAM_WEB_IMAGE: ghcr.io/trendyzima/testagram-web@sha256:d587bd07fcbd7ee76f2c5e58b085bc3eb95a6ce355384cc7de42239cfa186eee", workflow)
+        self.assertIn("Immutable Flutter web release e7f3381; published and smoke-tested by run 47316518145.", workflow)
         self.assertNotIn("TESTAGRAM_WEB_IMAGE: ghcr.io/trendyzima/testagram-web:main", workflow)
 
     def test_production_deployment_verifies_live_native_signup_page(self):
