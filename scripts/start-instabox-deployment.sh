@@ -296,10 +296,30 @@ echo "Resolved Data Centre runtime images from source $DATA_CENTRE_RUNTIME_SHA (
 BASE_ENV="$BACKEND/deploy/self-hosted/.env"
 BASE_COMPOSE="$BACKEND/deploy/self-hosted/docker-compose.yml"
 normalize_env_file() {
-  local env_file="$1"
+  local env_file="$1" backup_file line_number line
   # Existing VPS .env files may have been edited on Windows; CRLF turns the final
   # character of a sourced assignment into a shell command and aborts deployment.
   sed -i 's/\r$//' "$env_file"
+
+  # Remove only exact standalone Docker Compose progress tokens left in the
+  # existing VPS .env. Preserve the original file before any repair.
+  backup_file="${env_file}.pre-compose-noise-repair"
+  if grep -Eq '^(Pulling|Pulled|Creating|Created|Starting|Started|Recreating|Recreated|Stopping|Stopped|Removing|Removed|Downloading|Extracting|Waiting|Verifying Checksum|Download complete|Pull complete|Already exists)$' "$env_file"; then
+    if [[ ! -e "$backup_file" ]]; then cp -a "$env_file" "$backup_file"; fi
+    sed -i -E '/^(Pulling|Pulled|Creating|Created|Starting|Started|Recreating|Recreated|Stopping|Stopped|Removing|Removed|Downloading|Extracting|Waiting|Verifying Checksum|Download complete|Pull complete|Already exists)$/d' "$env_file"
+    echo "Removed standalone Docker Compose progress noise from $env_file (original preserved at $backup_file)."
+  fi
+
+  # Validate before sourcing: no arbitrary terminal output may execute as shell.
+  line_number=0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line_number=$((line_number + 1))
+    [[ -z "$line" || "$line" =~ ^[[:space:]]*# ]] && continue
+    if [[ ! "$line" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then
+      echo "::error::Unsafe/malformed environment entry in $env_file at line $line_number; refusing to source it."
+      return 1
+    fi
+  done < "$env_file"
 }
 if [[ ! -f "$BASE_ENV" ]]; then
   POSTGRES_PASSWORD="$(openssl rand -hex 32)"
