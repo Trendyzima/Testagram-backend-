@@ -10,6 +10,7 @@ on:
       - "cmd/api/feed_home.go"
       - "cmd/api/social_search_readiness.go"
       - "cmd/api/social_search_readiness_integration_test.go"
+      - "cmd/api/search_api_integration_test.go"
       - ".github/workflows/social-search-readiness-integration.yml"
   push:
     branches: [main]
@@ -20,6 +21,7 @@ on:
       - "cmd/api/search_api.go"
       - "cmd/api/social_search_readiness.go"
       - "cmd/api/social_search_readiness_integration_test.go"
+      - "cmd/api/search_api_integration_test.go"
       - ".github/workflows/social-search-readiness-integration.yml"
 
 permissions:
@@ -113,3 +115,7 @@ jobs:
         env:
           TESTAGRAM_TEST_DATABASE_URL: postgres://postgres:ci-only-password@localhost:5432/postgres?sslmode=disable
         run: go test -race -count=1 ./cmd/api -run '^TestSocialSearchSchemaReadinessPostgresIntegration$' -v
+      - name: Execute exact production posts-search SQL and visibility filters
+        env:
+          TESTAGRAM_TEST_DATABASE_URL: postgres://postgres:ci-only-password@localhost:5432/postgres?sslmode=disable
+        run: go test -race -count=1 ./cmd/api -run '^TestSearchAPIPostsQueryPostgresIntegration$' -v
