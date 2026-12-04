@@ -19,32 +19,33 @@ class NativeMailDeploymentTest(unittest.TestCase):
 
     def test_env_repair_removes_only_compose_noise_and_preserves_backup(self):
         deploy = (ROOT / "scripts/start-instabox-deployment.sh").read_text()
-        function = "normalize_env_file() {" + deploy.split("normalize_env_file() {", 1)[1].split("\\n}", 1)[0] + "\\n}"
+        function = "normalize_env_file() {" + deploy.split("normalize_env_file() {", 1)[1].split("\n}", 1)[0] + "\n}"
         with tempfile.TemporaryDirectory() as directory:
             env_file = Path(directory) / ".env"
-            env_file.write_bytes(b"APP_ENV=production\\r\\nPulling\\r\\nDATABASE_URL=postgres://db\\r\\n")
+            env_file.write_bytes(b"APP_ENV=production\\r\nPulling\\r\nDATABASE_URL=postgres://db\\r\n")
             result = subprocess.run(
-                ["bash", "-c", function + '\\nnormalize_env_file "$1"', "bash", str(env_file)],
+                ["bash", "-c", function + '\nnormalize_env_file "$1"', "bash", str(env_file)],
                 capture_output=True, text=True,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(env_file.read_text(), "APP_ENV=production\\nDATABASE_URL=postgres://db\\n")
+            self.assertEqual(env_file.read_text(), "APP_ENV=production\nDATABASE_URL=postgres://db\n")
             backup = Path(str(env_file) + ".pre-compose-noise-repair")
             self.assertTrue(backup.exists())
             self.assertIn("Pulling", backup.read_text())
 
     def test_env_repair_refuses_unrecognized_executable_line(self):
         deploy = (ROOT / "scripts/start-instabox-deployment.sh").read_text()
-        function = "normalize_env_file() {" + deploy.split("normalize_env_file() {", 1)[1].split("\\n}", 1)[0] + "\\n}"
+        function = "normalize_env_file() {" + deploy.split("normalize_env_file() {", 1)[1].split("\n}", 1)[0] + "\n}"
         with tempfile.TemporaryDirectory() as directory:
             env_file = Path(directory) / ".env"
-            env_file.write_text("APP_ENV=production\\nmalicious-command\\n")
+            env_file.write_text("APP_ENV=production\nmalicious-command\n")
             result = subprocess.run(
-                ["bash", "-c", function + '\\nnormalize_env_file "$1"', "bash", str(env_file)],
+                ["bash", "-c", function + '\nnormalize_env_file "$1"', "bash", str(env_file)],
                 capture_output=True, text=True,
             )
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("Unsafe/malformed environment entry", result.stdout)
+
     def test_staff_invitation_producer_shares_outbox_encryption_key_with_api_worker(self):
         compose = (ROOT / "deploy/self-hosted/docker-compose.yml").read_text()
         deploy = (ROOT / "scripts/start-instabox-deployment.sh").read_text()
