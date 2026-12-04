@@ -18,14 +18,14 @@ Do not set `TESTAGRAM_MAIL_STATIC_EGRESS_IPV4` until InstaBox/AWS confirms in wr
 1. Ask InstaBox to confirm the machine's underlying provider, region, public egress allocation, and whether outbound TCP/25 is restricted.
 2. Obtain a static/dedicated IPv4 address if the current egress is not guaranteed stable.
 3. Configure the GitHub Actions `production` environment variable `TESTAGRAM_MAIL_STATIC_EGRESS_IPV4` to that confirmed IPv4.
-4. A manually confirmed production deployment runs `scripts/bootstrap-instabox-mail-host-a.sh` before the remote VPS deployment. The script publishes only the DNS-only `mail.testagram.site A` record, refuses ambiguous A/CNAME states, and verifies visibility through Cloudflare and Google public recursive resolvers.
+4. Run the dedicated GitHub Actions workflow **Bootstrap Testagram mail hostname in Cloudflare** from the Backend repository's Actions tab. Select the `production` environment and set `confirm_cloudflare_mail_a=true`. This workflow uses the existing `CLOUDFLARE_API_TOKEN` secret and the production environment variable above; it runs `scripts/bootstrap-instabox-mail-host-a.sh` and changes only the DNS-only `mail.testagram.site A` record. It refuses ambiguous A/CNAME states and verifies visibility through Cloudflare and Google public recursive resolvers. This is separate from the InstaBox deployment workflow and does not wake the machine or deploy services.
 5. After the A record is publicly visible, the provider can configure the matching PTR. For EC2 Elastic IPs, AWS requires the corresponding forward A record before reverse DNS can be registered.
 6. Request removal of any provider/EC2 outbound TCP/25 restriction. If the machine is EC2-backed, this is an AWS account/region-level support request; the InstaBox machine operator may need to submit it.
 7. Re-run the read-only diagnostic and deployment. Native mail activation still requires two independent public IPv4 reflectors to match the approved static IP, matching PTR, TCP/25 reachability, certificate-verified SMTP STARTTLS to Gmail/Outlook/Yahoo, successful DNS/authentication reconciliation, and verified Cloudflare bounce ingress.
 
 ## Failure behaviour
 
-- If the approved static-IP variable is absent, the DNS bootstrap is skipped and native mail remains disabled.
+- If the approved static-IP variable is absent, the dedicated DNS workflow refuses to run and makes no DNS change; native mail remains disabled.
 - If observed VPS egress differs from the approved static IP, native mail remains disabled.
 - If PTR is missing or mismatched, native mail remains disabled.
 - If outbound TCP/25 or STARTTLS fails, core services can still deploy, but the mail outbox remains paused.
