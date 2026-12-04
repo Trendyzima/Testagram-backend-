@@ -1,0 +1,68 @@
+name: Bootstrap Testagram mail hostname in Cloudflare
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_cloudflare_mail_a:
+        description: "Authorize the DNS-only A-record change for mail.testagram.site using the provider-confirmed static InstaBox IPv4"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testagram-cloudflare-mail-host-a
+  cancel-in-progress: false
+
+jobs:
+  bootstrap-mail-host-a:
+    name: Reconcile only mail.testagram.site A record
+    if: github.event_name == 'workflow_dispatch' && inputs.confirm_cloudflare_mail_a == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    environment: production
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      TESTAGRAM_MAIL_STATIC_EGRESS_IPV4: ${{ vars.TESTAGRAM_MAIL_STATIC_EGRESS_IPV4 || '' }}
+    steps:
+      - name: Check out the reviewed DNS bootstrap script
+        uses: actions/checkout@v4
+
+      - name: Validate explicit DNS authorization and provider identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]] || {
+            echo "::error::This DNS mutation is manual-dispatch only."
+            exit 1
+          }
+          [[ -n "${CLOUDFLARE_API_TOKEN}" ]] || {
+            echo "::error::Missing the existing CLOUDFLARE_API_TOKEN secret in the production environment."
+            exit 1
+          }
+          [[ -n "${TESTAGRAM_MAIL_STATIC_EGRESS_IPV4}" ]] || {
+            echo "::error::Set the provider-confirmed, dedicated static IPv4 as the TESTAGRAM_MAIL_STATIC_EGRESS_IPV4 Actions variable before authorizing this DNS change."
+            exit 1
+          }
+          bash -n scripts/bootstrap-instabox-mail-host-a.sh
+
+      - name: Apply the isolated Cloudflare DNS-only A-record change
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/bootstrap-instabox-mail-host-a.sh
+
+      - name: Record DNS bootstrap result
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### Testagram mail hostname DNS bootstrap"
+            echo
+            echo "- Scope: mail.testagram.site A record only"
+            echo "- Proxy: DNS-only"
+            echo "- Target: provider-confirmed TESTAGRAM_MAIL_STATIC_EGRESS_IPV4 Actions variable"
+            echo "- No InstaBox machine wake, backend deployment, MX change, SPF/DKIM/DMARC mutation, or mail activation was performed by this workflow."
+          } >> "$GITHUB_STEP_SUMMARY"
