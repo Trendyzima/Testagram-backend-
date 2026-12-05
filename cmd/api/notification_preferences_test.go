@@ -14,6 +14,7 @@ type notificationPreferenceTestRow struct {
 	social   bool
 	wallet   bool
 	messages bool
+	commerce bool
 	err      error
 }
 
@@ -21,12 +22,13 @@ func (r notificationPreferenceTestRow) Scan(dest ...any) error {
 	if r.err != nil {
 		return r.err
 	}
-	if len(dest) != 3 {
+	if len(dest) != 4 {
 		return errors.New("unexpected notification preference scan shape")
 	}
 	*dest[0].(*bool) = r.social
 	*dest[1].(*bool) = r.wallet
 	*dest[2].(*bool) = r.messages
+	*dest[3].(*bool) = r.commerce
 	return nil
 }
 
@@ -39,7 +41,7 @@ func (db notificationPreferenceTestDB) QueryRow(context.Context, string, ...any)
 }
 
 func TestLoadNotificationPreferencesDefaultsEnabledWhenMissing(t *testing.T) {
-	social, wallet, messages, err := loadNotificationPreferences(
+	social, wallet, messages, commerce, err := loadNotificationPreferences(
 		context.Background(),
 		notificationPreferenceTestDB{row: notificationPreferenceTestRow{err: pgx.ErrNoRows}},
 		"00000000-0000-4000-8000-000000000001",
@@ -47,7 +49,7 @@ func TestLoadNotificationPreferencesDefaultsEnabledWhenMissing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loadNotificationPreferences() error = %v", err)
 	}
-	if !social || !wallet || !messages {
+	if !social || !wallet || !messages || !commerce {
 		t.Fatalf("missing preferences = (%v, %v, %v), want all enabled", social, wallet, messages)
 	}
 }
@@ -61,7 +63,7 @@ func TestLoadNotificationPreferencesReturnsPersistedValues(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loadNotificationPreferences() error = %v", err)
 	}
-	if social || !wallet || messages {
+	if social || !wallet || messages || !commerce {
 		t.Fatalf("persisted preferences = (%v, %v, %v), want (false, true, false)", social, wallet, messages)
 	}
 }
@@ -84,7 +86,7 @@ func TestWriteNotificationPreferencesReturnsBackendEnvelope(t *testing.T) {
 	writeNotificationPreferences(
 		response,
 		request,
-		notificationPreferenceTestDB{row: notificationPreferenceTestRow{social: true, wallet: false, messages: true}},
+		notificationPreferenceTestDB{row: notificationPreferenceTestRow{social: true, wallet: false, messages: true, commerce: true}},
 		"00000000-0000-4000-8000-000000000001",
 		"request-123",
 	)
@@ -97,6 +99,7 @@ func TestWriteNotificationPreferencesReturnsBackendEnvelope(t *testing.T) {
 		"\"push_social_enabled\":true",
 		"\"push_wallet_enabled\":false",
 		"\"push_messages_enabled\":true",
+		"\"push_commerce_enabled\":true",
 		"\"request_id\":\"request-123\"",
 	} {
 		if !strings.Contains(body, marker) {
