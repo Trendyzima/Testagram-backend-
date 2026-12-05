@@ -55,22 +55,22 @@ func TestLoadNotificationPreferencesDefaultsEnabledWhenMissing(t *testing.T) {
 }
 
 func TestLoadNotificationPreferencesReturnsPersistedValues(t *testing.T) {
-	social, wallet, messages, err := loadNotificationPreferences(
+	social, wallet, messages, commerce, err := loadNotificationPreferences(
 		context.Background(),
-		notificationPreferenceTestDB{row: notificationPreferenceTestRow{social: false, wallet: true, messages: false}},
+		notificationPreferenceTestDB{row: notificationPreferenceTestRow{social: false, wallet: true, messages: false, commerce: true}},
 		"00000000-0000-4000-8000-000000000001",
 	)
 	if err != nil {
 		t.Fatalf("loadNotificationPreferences() error = %v", err)
 	}
 	if social || !wallet || messages || !commerce {
-		t.Fatalf("persisted preferences = (%v, %v, %v), want (false, true, false)", social, wallet, messages)
+		t.Fatalf("persisted preferences = (%v, %v, %v), want (false, true, false, true)", social, wallet, messages, commerce)
 	}
 }
 
 func TestLoadNotificationPreferencesPropagatesDatabaseFailure(t *testing.T) {
 	wantErr := errors.New("database unavailable")
-	_, _, _, err := loadNotificationPreferences(
+	_, _, _, _, err := loadNotificationPreferences(
 		context.Background(),
 		notificationPreferenceTestDB{row: notificationPreferenceTestRow{err: wantErr}},
 		"00000000-0000-4000-8000-000000000001",
