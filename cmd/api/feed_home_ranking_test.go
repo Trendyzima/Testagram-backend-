@@ -7,6 +7,20 @@ import (
 	"github.com/Trendyzima/Testagram-backend-/internal/algorithmclient"
 )
 
+func TestHomeFeedRankingFeaturesIncludeServerDerivedAffinity(t *testing.T) {
+	features := homeFeedRankingFeatures(true, true, true, 10, 5, 2)
+	if !features.Following || features.MutualAffinity != 1 || features.InterestAffinity != 1 {
+		t.Fatalf("affinity signals = %#v", features)
+	}
+	if features.Quality <= 0 || features.Conversation != 0.25 {
+		t.Fatalf("engagement signals = %#v", features)
+	}
+	withoutAffinity := homeFeedRankingFeatures(false, false, false, 0, 0, 0)
+	if withoutAffinity.Following || withoutAffinity.MutualAffinity != 0 || withoutAffinity.InterestAffinity != 0 {
+		t.Fatalf("missing affinity should remain neutral: %#v", withoutAffinity)
+	}
+}
+
 func TestParseHomeFeedMode(t *testing.T) {
 	cases := []struct {
 		input   string
