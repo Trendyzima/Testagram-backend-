@@ -12,6 +12,7 @@ func TestParseNotificationCategory(t *testing.T) {
 		{" ALL ", "all", true},
 		{"mentions", "mentions", true},
 		{"wallet", "wallet", true},
+		{"commerce", "commerce", true},
 		{"messages", "messages", true},
 		{"unknown", "", false},
 		{"all;wallet", "", false},
