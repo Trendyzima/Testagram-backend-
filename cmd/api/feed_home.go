@@ -297,6 +297,22 @@ func orderHomeFeedByRanking(posts []homeFeedPost, ranked []algorithmclient.Ranke
 	return ordered, true
 }
 
+func homeFeedRankingFeatures(following, mutual, interest bool, likes, replies, reposts int64) algorithmclient.Features {
+	quality := math.Min(1, float64(likes+2*replies+2*reposts)/50)
+	conversation := math.Min(1, float64(replies)/20)
+	mutualAffinity, interestAffinity := 0.0, 0.0
+	if mutual {
+		mutualAffinity = 1
+	}
+	if interest {
+		interestAffinity = 1
+	}
+	return algorithmclient.Features{
+		Following: following, MutualAffinity: mutualAffinity,
+		InterestAffinity: interestAffinity, Quality: quality, Conversation: conversation,
+	}
+}
+
 func (s *service) socialBookmarksFeed(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	query.Set("bookmarks_only", "true")
@@ -381,7 +397,24 @@ SELECT p.id::text, p.author_id::text, p.text, p.visibility, p.media_ids,
        COALESCE((p.author_id = $1::uuid OR EXISTS (
           SELECT 1 FROM testagram_local.follows f
           WHERE f.follower_id=$1::uuid AND f.following_id=p.author_id AND f.status='accepted'
-       )),false) AS is_following
+       )),false) AS is_following,
+       EXISTS (
+          SELECT 1
+          FROM testagram_local.follows viewer_follow
+          JOIN testagram_local.follows author_follow
+            ON author_follow.follower_id=p.author_id
+           AND author_follow.following_id=$1::uuid
+           AND author_follow.status='accepted'
+          WHERE viewer_follow.follower_id=$1::uuid
+            AND viewer_follow.following_id=p.author_id
+            AND viewer_follow.status='accepted'
+       ) AS is_mutual,
+       EXISTS (
+          SELECT 1
+          FROM testagram_local.hashtag_follows hf
+          CROSS JOIN LATERAL regexp_matches(p.text,'#([[:alnum:]_]{1,64})','g') AS extracted(parts)
+          WHERE hf.user_id=$1::uuid AND hf.tag=lower(extracted.parts[1])
+       ) AS matches_followed_hashtag
 FROM testagram_local.posts p
 JOIN testagram_local.accounts a ON a.user_id=p.author_id
 WHERE p.deleted_at IS NULL
@@ -520,10 +553,10 @@ WHERE l.id=$1::uuid AND l.deleted_at IS NULL
 		var post homeFeedPost
 		var mediaRaw []byte
 		var username, displayName, avatarKey string
-		var protected, following bool
+		var protected, following, mutual, interest bool
 		if err := rows.Scan(&post.ID, &post.UserID, &post.Content, &post.Visibility, &mediaRaw,
 			&post.Language, &post.CreatedAt, &post.LikesCount, &post.RepliesCount, &post.RepostsCount,
-			&username, &displayName, &avatarKey, &protected, &following); err != nil {
+			&username, &displayName, &avatarKey, &protected, &following, &mutual, &interest); err != nil {
 			writeJSON(w, http.StatusServiceUnavailable, errorBody("FEED_SCAN_FAILED", "Feed could not be loaded", requestID))
 			return
 		}
@@ -536,12 +569,10 @@ WHERE l.id=$1::uuid AND l.deleted_at IS NULL
 		post.Author = map[string]any{"id": post.UserID, "username": username, "display_name": displayName, "avatar_key": avatarKey, "avatar_url": publicMediaURL(avatarKey), "protected_account": protected}
 		post.IsFollowing = following
 		post.Origin = "local"
-		quality := math.Min(1, float64(post.LikesCount+2*post.RepliesCount+2*post.RepostsCount)/50)
-		conversation := math.Min(1, float64(post.RepliesCount)/20)
 		posts = append(posts, post)
 		candidates = append(candidates, algorithmclient.Candidate{
 			ID: post.ID, AuthorID: post.UserID, Source: "native", CreatedAt: post.CreatedAt, Visible: true,
-			Features: algorithmclient.Features{Following: following, Quality: quality, Conversation: conversation},
+			Features: homeFeedRankingFeatures(following, mutual, interest, post.LikesCount, post.RepliesCount, post.RepostsCount),
 		})
 	}
 	if err := rows.Err(); err != nil {
