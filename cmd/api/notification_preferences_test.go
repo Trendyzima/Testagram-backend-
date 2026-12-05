@@ -50,7 +50,7 @@ func TestLoadNotificationPreferencesDefaultsEnabledWhenMissing(t *testing.T) {
 		t.Fatalf("loadNotificationPreferences() error = %v", err)
 	}
 	if !social || !wallet || !messages || !commerce {
-		t.Fatalf("missing preferences = (%v, %v, %v), want all enabled", social, wallet, messages)
+		t.Fatalf("missing preferences = (%v, %v, %v, %v), want all enabled", social, wallet, messages, commerce)
 	}
 }
 
@@ -64,7 +64,7 @@ func TestLoadNotificationPreferencesReturnsPersistedValues(t *testing.T) {
 		t.Fatalf("loadNotificationPreferences() error = %v", err)
 	}
 	if social || !wallet || messages || !commerce {
-		t.Fatalf("persisted preferences = (%v, %v, %v), want (false, true, false, true)", social, wallet, messages, commerce)
+		t.Fatalf("persisted preferences = (%v, %v, %v, %v), want (false, true, false, true)", social, wallet, messages, commerce)
 	}
 }
 
