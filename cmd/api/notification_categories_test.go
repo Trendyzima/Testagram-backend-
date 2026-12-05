@@ -35,6 +35,10 @@ func TestNotificationCategory(t *testing.T) {
 		"social.repost":               "reposts",
 		"message.new":                 "messages",
 		"wallet.transfer.received":    "wallet",
+		"marketplace.order.placed":    "commerce",
+		"commerce.refund.completed":   "commerce",
+		"delivery.status.updated":     "commerce",
+		"seller.verification.approved": "commerce",
 		"security.alert":              "system",
 	}
 	for kind, want := range tests {
