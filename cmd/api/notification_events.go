@@ -78,6 +78,7 @@ func publishNotificationEvent(ctx context.Context, tx pgx.Tx, event notification
 		AND COALESCE((
 			SELECT CASE WHEN $3 LIKE 'wallet.%' THEN p.push_wallet_enabled
 			            WHEN $3 LIKE 'message.%' THEN p.push_messages_enabled
+			            WHEN $3 LIKE 'marketplace.%' OR $3 LIKE 'commerce.%' OR $3 LIKE 'order.%' OR $3 LIKE 'delivery.%' OR $3 LIKE 'refund.%' OR $3 LIKE 'seller.%' THEN p.push_commerce_enabled
 			            ELSE p.push_social_enabled END
 			FROM testagram_local.notification_preferences p WHERE p.user_id=$2
 		),TRUE)
