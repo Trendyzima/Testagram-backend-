@@ -8,6 +8,7 @@ import (
 const notificationCategorySQL = `CASE
 	WHEN n.kind = 'mention' OR n.kind LIKE '%.mention%' THEN 'mentions'
 	WHEN n.kind LIKE 'wallet.%' THEN 'wallet'
+	WHEN n.kind LIKE 'marketplace.%' OR n.kind LIKE 'commerce.%' OR n.kind LIKE 'order.%' OR n.kind LIKE 'delivery.%' OR n.kind LIKE 'refund.%' OR n.kind LIKE 'seller.%' THEN 'commerce'
 	WHEN n.kind LIKE 'message.%' OR n.kind LIKE '%.message' THEN 'messages'
 	WHEN n.kind LIKE '%follow%' THEN 'follows'
 	WHEN n.kind LIKE '%reply%' OR n.kind LIKE '%comment%' THEN 'replies'
@@ -18,7 +19,7 @@ END`
 
 var notificationCategories = map[string]struct{}{
 	"all": {}, "mentions": {}, "likes": {}, "follows": {},
-	"replies": {}, "reposts": {}, "messages": {}, "wallet": {}, "system": {},
+	"replies": {}, "reposts": {}, "messages": {}, "wallet": {}, "commerce": {}, "system": {},
 }
 
 func parseNotificationCategory(value string) (string, error) {
@@ -39,6 +40,8 @@ func notificationCategory(kind string) string {
 		return "mentions"
 	case strings.HasPrefix(kind, "wallet."):
 		return "wallet"
+	case strings.HasPrefix(kind, "marketplace."), strings.HasPrefix(kind, "commerce."), strings.HasPrefix(kind, "order."), strings.HasPrefix(kind, "delivery."), strings.HasPrefix(kind, "refund."), strings.HasPrefix(kind, "seller."):
+		return "commerce"
 	case strings.HasPrefix(kind, "message.") || strings.HasSuffix(kind, ".message"):
 		return "messages"
 	case strings.Contains(kind, "follow"):
