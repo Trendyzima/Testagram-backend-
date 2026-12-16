@@ -30,3 +30,11 @@ The retired alternate `freshstorage` implementation also described separate stor
 ## Deployment
 
 The only supported backend entrypoint is cmd/api in the self-hosted Testagram deployment. The obsolete deploy/fresh profile, its environment variables and its external-provider OpenAPI contract are removed. Cross-repository public and private API contracts are governed by Trendyzima/testagram-api.
+
+## Blogger-owned creator media boundary
+
+The native Backend media lifecycle is not the upload authority for public media that belongs to a creator's Blogger publication. The Blogger integration in `Trendyzima/blogger-and-GitHub-` owns that flow: each creator selects their own connected Blogger blog, uploads supported images through the approved Mail2Blogger path, uploads Blogger-native video through Blogger's editor, and publishes by synchronizing the exact Blogger post. The Backend's general-media upload intents must not silently become a fallback for that public Blogger publishing path.
+
+The Backend native media service remains responsible for native Testagram media use cases that require its own product authorization and storage lifecycle. In particular, private avatar delivery and other private/native attachments must retain owner checks, private visibility, authorization on every read, checksum verification, deletion jobs and provider durability gates. A public Blogger URL must never be substituted for a private attachment. Identity evidence remains in its separate private evidence lifecycle.
+
+Cross-repository rule: select the storage authority from the product intent and visibility before creating an upload intent. Do not route all files to Blogger merely because a file is an image or video, and do not route Blogger publication media to B2/R2 merely because the Backend has a generic upload gateway.
