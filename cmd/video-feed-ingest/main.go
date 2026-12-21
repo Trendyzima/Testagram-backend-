@@ -38,7 +38,7 @@ const (
 var (
 	jobIDPattern  = regexp.MustCompile(`^[A-Za-z0-9_-]{16,96}$`)
 	blogIDPattern = regexp.MustCompile(`^[0-9]{5,30}$`)
-	postIDPattern = regexp.MustCompile(`post-([0-9]{5,30})`)
+	postIDPattern = regexp.MustCompile(`blog-([0-9]{5,30})\\.post-([0-9]{5,30})`)
 	videoPattern  = regexp.MustCompile(`(?i)BLOG_video_class|b-hbp-video|/video\.g\?token=|blogger\.googleusercontent\.com/.+\.(mp4|m4v|webm|ogv?)(?:[?#"' ]|$)`)
 )
 
