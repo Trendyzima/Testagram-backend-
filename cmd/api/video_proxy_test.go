@@ -192,7 +192,7 @@ func TestVideoHLSFilenameUsesSafeCharacterAllowlist(t *testing.T) {
 }
 
 func TestPublicCaddyIngressDoesNotExposePrivateVideoOrigin(t *testing.T) {
-	config, err := os.ReadFile("../../deploy/self-hosted/Caddyfile")
+	config, err := os.ReadFile("../../archive/retired-vps/deploy/self-hosted/Caddyfile")
 	if err != nil {
 		t.Fatalf("read canonical Caddy ingress config: %v", err)
 	}
@@ -212,7 +212,7 @@ func TestPublicCaddyIngressDoesNotExposePrivateVideoOrigin(t *testing.T) {
 }
 
 func TestCaddyAndVideoUseDisjointNetworks(t *testing.T) {
-	compose, err := os.ReadFile("../../deploy/self-hosted/docker-compose.yml")
+	compose, err := os.ReadFile("../../archive/retired-vps/deploy/self-hosted/docker-compose.yml")
 	if err != nil {
 		t.Fatalf("read canonical self-hosted compose file: %v", err)
 	}
@@ -241,7 +241,7 @@ func TestCaddyAndVideoUseDisjointNetworks(t *testing.T) {
 		t.Fatal("Backend Compose must create the dedicated internal video-private network")
 	}
 
-	script, err := os.ReadFile("../../scripts/start-instabox-deployment.sh")
+	script, err := os.ReadFile("../../archive/retired-vps/scripts/start-instabox-deployment.sh")
 	if err != nil {
 		t.Fatalf("read Backend deployment script: %v", err)
 	}
