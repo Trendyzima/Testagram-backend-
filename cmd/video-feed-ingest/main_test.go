@@ -261,7 +261,8 @@ func TestConditionalBloggerFeedUsesETagAndHandlesNotModified(t *testing.T) {
 
 func TestJobRejectsCRLFConditionalValidators(t *testing.T) {
 	s := testServer(t)
-	body := []byte(`{"job_id":"job_5234567890123456","blog_id":"123456789012345","etag":"safe\\r\\nInjected: yes"}`)
+	body, err := json.Marshal(jobRequest{JobID:"job_5234567890123456", BlogID:"123456789012345", ETag:"safe\\r\\nInjected: yes"})
+	if err != nil { t.Fatal(err) }
 	r := signedRequest(s, body, time.Now(), "nonce-crlf-123456789")
 	w := httptest.NewRecorder()
 	s.handleJob(w, r)
