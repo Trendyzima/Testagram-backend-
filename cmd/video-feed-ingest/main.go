@@ -426,7 +426,7 @@ func (s *Server) handleJob(w http.ResponseWriter, r *http.Request) {
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&input); err != nil || !safeJobID(input.JobID) || !blogIDPattern.MatchString(input.BlogID) ||
-		len(input.ETag) > 256 || strings.ContainsAny(input.ETag, "\\r\\n") ||
+		len(input.ETag) > 256 || strings.ContainsAny(input.ETag, "\r\n") ||
 		len(input.LastModified) > 128 || (input.LastModified != "" && func() bool { _, err := http.ParseTime(input.LastModified); return err != nil }()) {
 		http.Error(w, "invalid job", http.StatusBadRequest)
 		return
