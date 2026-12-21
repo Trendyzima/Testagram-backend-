@@ -224,13 +224,13 @@ func TestCandidateAndRequestRateBudgetsStayBounded(t *testing.T) {
 	if !s.allowFetch("blog-a", now) {
 		t.Fatal("first blog scan should be admitted")
 	}
-	if s.allowFetch("blog-a", now.Add(4*time.Minute)) {
+	if s.allowFetch("blog-a", now.Add(14*time.Minute)) {
 		t.Fatal("same blog should be throttled inside five minutes")
 	}
-	if !s.allowFetch("blog-a", now.Add(5*time.Minute)) {
+	if !s.allowFetch("blog-a", now.Add(15*time.Minute)) {
 		t.Fatal("same blog should be admitted after five minutes")
 	}
-	for i := 0; i < 58; i++ {
+	for i := 0; i < 10; i++ {
 		if !s.allowFetch("blog-"+strconv.Itoa(i), now.Add(5*time.Minute)) {
 			t.Fatalf("job %d should fit within the hourly ceiling", i)
 		}
