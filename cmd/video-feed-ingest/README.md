@@ -14,6 +14,7 @@ This directory is the only VPS workload permitted for Testagram. It is a small, 
 
 - `GET /healthz` returns only a minimal liveness response.
 - `POST /v1/jobs` accepts a signed JSON body containing a stable job ID and numeric Blogger blog ID.
+- `DELETE /v1/jobs/{job_id}` requires the same HMAC authentication and immediately deletes a manifest after Main confirms durable acknowledgment.
 - Authentication uses HMAC-SHA256 over method, escaped path, timestamp, nonce and SHA-256 body digest in the `X-Testagram-*` headers.
 - Timestamps outside five minutes, invalid MACs, reused nonces, unknown fields, arbitrary URLs and malformed IDs are rejected.
 - The feed fetch is HTTPS-only to `www.blogger.com`, redirects are rejected, timeouts and response bytes are bounded, and only metadata is returned.
@@ -24,7 +25,7 @@ This directory is the only VPS workload permitted for Testagram. It is a small, 
 
 - Default spool ceiling: 10 MiB and 100 files (configurable downward; configure only after measuring the provider's disk/inode budget).
 - Maximum manifest size: 256 KiB.
-- Maximum retention: four hours; successful acknowledgment should be followed by an explicit delete endpoint in the next integration phase, while expiry remains the crash-safe upper bound.
+- Maximum retention: four hours; Main must call the authenticated DELETE endpoint immediately after durable D1 acknowledgment. Expiry remains the crash-safe upper bound.
 - Cleanup runs at startup, before admission, and every 15 minutes.
 - Spool directory mode is 0700, files are 0600, writes are atomic and quota admission fails closed.
 - No video binary, private post, token, cookie or raw request body is persisted.
