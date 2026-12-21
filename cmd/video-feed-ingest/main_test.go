@@ -213,3 +213,28 @@ func TestDeleteEndpointRequiresSignedEmptyRequest(t *testing.T) {
 		t.Fatalf("manifest remains: %v", err)
 	}
 }
+
+func TestCandidateAndRequestRateBudgetsStayBounded(t *testing.T) {
+	if maxCandidates != 20 {
+		t.Fatalf("candidate ceiling changed unexpectedly: %d", maxCandidates)
+	}
+	s := testServer(t)
+	now := time.Now()
+	if !s.allowFetch("blog-a", now) {
+		t.Fatal("first blog scan should be admitted")
+	}
+	if s.allowFetch("blog-a", now.Add(4*time.Minute)) {
+		t.Fatal("same blog should be throttled inside five minutes")
+	}
+	if !s.allowFetch("blog-a", now.Add(5*time.Minute)) {
+		t.Fatal("same blog should be admitted after five minutes")
+	}
+	for i := 0; i < 58; i++ {
+		if !s.allowFetch("blog-"+strconv.Itoa(i), now.Add(5*time.Minute)) {
+			t.Fatalf("job %d should fit within the hourly ceiling", i)
+		}
+	}
+	if s.allowFetch("blog-over-limit", now.Add(5*time.Minute)) {
+		t.Fatal("hourly ingestion ceiling was exceeded")
+	}
+}
