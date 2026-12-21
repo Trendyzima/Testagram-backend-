@@ -188,6 +188,13 @@ def parse_feed(blog_id: str, feed_url: str, body: bytes) -> list[dict[str, str]]
     return candidates
 
 
+def one_candidate_per_blog(candidates: list[dict[str, str]]) -> list[dict[str, str]]:
+    unique: dict[str, dict[str, str]] = {}
+    for candidate in candidates:
+        unique.setdefault(candidate["blog_id"], candidate)
+    return list(unique.values())[:MAX_CANDIDATES]
+
+
 def run_job(payload: dict[str, Any]) -> dict[str, Any]:
     job_id = payload.get("job_id")
     if not isinstance(job_id, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{8,128}", job_id):
@@ -227,10 +234,7 @@ def run_job(payload: dict[str, Any]) -> dict[str, Any]:
                 errors.append({"blog_id": blog_id, "error": str(exc)[:180]})
     # Main only needs one independently revalidated video hint per blog. Avoid
     # shipping a full post inventory or bloating the machine-exec response.
-    one_per_blog: dict[str, dict[str, str]] = {}
-    for candidate in results:
-        one_per_blog.setdefault(candidate["blog_id"], candidate)
-    results = list(one_per_blog.values())[:MAX_CANDIDATES]
+    results = one_candidate_per_blog(results)
     return {
         "schema": "testagram.video-discovery-candidates.v1",
         "job_id": job_id,
