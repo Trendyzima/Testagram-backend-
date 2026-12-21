@@ -125,13 +125,21 @@ func (s *Spool) Cleanup(now time.Time) error {
 	for _, entry := range entries {
 		if entry.IsDir() { return fmt.Errorf("unexpected directory in spool") }
 		name := entry.Name()
+		info, err := entry.Info()
+		if err != nil { return err }
+		if !info.Mode().IsRegular() { return fmt.Errorf("non-regular spool entry") }
+		if strings.HasPrefix(name, ".manifest-") && strings.HasSuffix(name, ".tmp") {
+			if err := os.Remove(filepath.Join(s.dir, name)); err != nil { return err }
+			continue
+		}
 		if !strings.HasSuffix(name, ".json") { return fmt.Errorf("unexpected file in spool") }
 		id := strings.TrimSuffix(name, ".json")
 		if !safeJobID(id) { return fmt.Errorf("unexpected spool filename") }
 		path := s.path(id)
-		info, err := entry.Info()
-		if err != nil { return err }
-		if !info.Mode().IsRegular() { return fmt.Errorf("non-regular spool entry") }
+		if info.Size() > maxManifest {
+			if err := os.Remove(path); err != nil { return err }
+			continue
+		}
 		raw, err := os.ReadFile(path)
 		if err != nil { return err }
 		var manifest Manifest
@@ -160,6 +168,15 @@ func (s *Spool) Get(id string, now time.Time) (*Manifest, error) {
 		return nil, nil
 	}
 	return &m, nil
+}
+
+func (s *Spool) Delete(id string) error {
+	if !safeJobID(id) { return errors.New("invalid job id") }
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	err := os.Remove(s.path(id))
+	if errors.Is(err, os.ErrNotExist) { return nil }
+	return err
 }
 
 func (s *Spool) Put(m Manifest, now time.Time) error {
@@ -296,6 +313,27 @@ func (s *Server) handleJob(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, manifest)
 }
 
+func (s *Server) handleJobDelete(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodDelete {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed); return
+	}
+	id := strings.TrimPrefix(r.URL.Path, "/v1/jobs/")
+	if strings.Contains(id, "/") || !safeJobID(id) {
+		http.Error(w, "invalid job id", http.StatusBadRequest); return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, 1))
+	if err != nil || len(body) != 0 {
+		http.Error(w, "delete body must be empty", http.StatusBadRequest); return
+	}
+	if !s.authenticate(r, body, time.Now()) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized); return
+	}
+	if err := s.spool.Delete(id); err != nil {
+		http.Error(w, "spool delete failed", http.StatusServiceUnavailable); return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) fetchBloggerCandidates(ctx context.Context, blogID string) ([]Candidate, error) {
 	if !blogIDPattern.MatchString(blogID) { return nil, errors.New("invalid Blogger blog id") }
 	feedURL := s.fetchBase + "/" + blogID + "/posts/default?alt=atom&max-results=100"
@@ -321,7 +359,8 @@ func (s *Server) fetchBloggerCandidates(ctx context.Context, blogID string) ([]C
 		for _, link := range entry.Links {
 			if link.Rel == "alternate" && link.Href != "" {
 				u, err := url.Parse(link.Href)
-				if err == nil && u.Scheme == "https" && u.User == nil && (u.Hostname() == "blogspot.com" || strings.HasSuffix(u.Hostname(), ".blogspot.com") || u.Hostname() == "www.blogger.com") {
+				if err == nil && u.Scheme == "https" && u.User == nil && u.Port() == "" &&
+					u.Hostname() != "" && u.Hostname() != "localhost" && !strings.HasSuffix(u.Hostname(), ".localhost") {
 					postURL = u.String(); break
 				}
 			}
@@ -341,7 +380,8 @@ func (s *Server) fetchBloggerCandidates(ctx context.Context, blogID string) ([]C
 
 func truncate(value string, limit int) string {
 	value = strings.TrimSpace(value)
-	if len(value) > limit { return value[:limit] }
+	runes := []rune(value)
+	if len(runes) > limit { return string(runes[:limit]) }
 	return value
 }
 
@@ -359,6 +399,7 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("/v1/jobs", s.handleJob)
+	mux.HandleFunc("/v1/jobs/", s.handleJobDelete)
 	return mux
 }
 
