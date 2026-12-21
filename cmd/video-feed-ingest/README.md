@@ -46,7 +46,7 @@ The repository-root `docker-compose.yml` now contains only this worker. The prev
 - The image runs as UID/GID 10001, has no shell or database client, and contains only the statically linked Go worker.
 - Set `VIDEO_INGEST_IMAGE` to the immutable GHCR digest produced by the manual image-release workflow.
 - Set `TESTAGRAM_INGEST_HMAC_KEY_FILE` to a host path containing at least 32 raw random bytes. The file must be readable by UID/GID 10001 and mode 0400; do not put the key in Compose YAML or source control.
-- Set `INGEST_SPOOL_HOST_DIR` to a dedicated host directory on a quota-controlled filesystem. The application enforces a 10 MiB default byte ceiling and 100-file ceiling; also apply a host filesystem/project quota and reserve OS headroom.
+- Before starting Compose, create `INGEST_SPOOL_HOST_DIR` as a dedicated directory owned by UID/GID 10001 with mode 0700 (for example, provision `/var/lib/testagram-video-ingest/spool` through the provider's authorized host-management method). Do not let Docker create it as root. Place it on a quota-controlled filesystem. The application enforces a 10 MiB default byte ceiling and 100-file ceiling; also apply a host filesystem/project quota and reserve at least 25% OS headroom.
 - The service binds only to host loopback `127.0.0.1:8788`. Put an authenticated Cloudflare Tunnel/Access service in front of it; do not publish the port publicly.
 - Container limits are 256 MiB RAM, 0.50 CPU, 32 PIDs, read-only root filesystem, no Linux capabilities, bounded JSON logs and a 16 MiB temporary filesystem.
 
