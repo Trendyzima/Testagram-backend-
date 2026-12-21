@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"html"
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -237,4 +238,32 @@ func TestCandidateAndRequestRateBudgetsStayBounded(t *testing.T) {
 	if s.allowFetch("blog-over-limit", now.Add(5*time.Minute)) {
 		t.Fatal("hourly ingestion ceiling was exceeded")
 	}
+}
+
+func TestConditionalBloggerFeedUsesETagAndHandlesNotModified(t *testing.T) {
+	lastModified := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC).Format(http.TimeFormat)
+	var sawETag, sawLastModified string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawETag = r.Header.Get("If-None-Match")
+		sawLastModified = r.Header.Get("If-Modified-Since")
+		w.Header().Set("ETag", `"feed-v2"`)
+		w.Header().Set("Last-Modified", lastModified)
+		w.WriteHeader(http.StatusNotModified)
+	}))
+	defer upstream.Close()
+	s := &Server{fetchBase: upstream.URL, client: upstream.Client()}
+	candidates, etag, modified, err := s.fetchBloggerCandidates(context.Background(), "123456789012345", `"feed-v1"`, lastModified)
+	if err != nil { t.Fatal(err) }
+	if len(candidates) != 0 { t.Fatalf("304 should return no candidates, got %d", len(candidates)) }
+	if sawETag != `"feed-v1"` || sawLastModified != lastModified { t.Fatalf("conditional headers missing: %q %q", sawETag, sawLastModified) }
+	if etag != `"feed-v2"` || modified != lastModified { t.Fatalf("validators not returned: %q %q", etag, modified) }
+}
+
+func TestJobRejectsCRLFConditionalValidators(t *testing.T) {
+	s := testServer(t)
+	body := []byte(`{"job_id":"job_5234567890123456","blog_id":"123456789012345","etag":"safe\\r\\nInjected: yes"}`)
+	r := signedRequest(s, body, time.Now(), "nonce-crlf-123456789")
+	w := httptest.NewRecorder()
+	s.handleJob(w, r)
+	if w.Code != http.StatusBadRequest { t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String()) }
 }
