@@ -575,7 +575,20 @@ func (s *Server) fetchBloggerCandidates(ctx context.Context, blogID, etag, lastM
 			break
 		}
 	}
-	return out, resp.Header.Get("ETag"), resp.Header.Get("Last-Modified"), nil
+	return out, safeETag(resp.Header.Get("ETag")), safeLastModified(resp.Header.Get("Last-Modified")), nil
+}
+
+func safeETag(value string) string {
+	value = strings.TrimSpace(value)
+	if len(value) > 256 || strings.ContainsAny(value, "\r\n") { return "" }
+	return value
+}
+
+func safeLastModified(value string) string {
+	value = strings.TrimSpace(value)
+	if len(value) > 128 || strings.ContainsAny(value, "\r\n") { return "" }
+	if value != "" { if _, err := http.ParseTime(value); err != nil { return "" } }
+	return value
 }
 
 func truncate(value string, limit int) string {
