@@ -63,16 +63,20 @@ type Candidate struct {
 }
 
 type Manifest struct {
-	JobID      string      `json:"job_id"`
-	BlogID     string      `json:"blog_id"`
-	CreatedAt  time.Time   `json:"created_at"`
-	ExpiresAt  time.Time   `json:"expires_at"`
-	Candidates []Candidate `json:"candidates"`
+	JobID        string      `json:"job_id"`
+	BlogID       string      `json:"blog_id"`
+	CreatedAt    time.Time   `json:"created_at"`
+	ExpiresAt    time.Time   `json:"expires_at"`
+	ETag         string      `json:"etag,omitempty"`
+	LastModified string      `json:"last_modified,omitempty"`
+	Candidates   []Candidate `json:"candidates"`
 }
 
 type jobRequest struct {
-	JobID  string `json:"job_id"`
-	BlogID string `json:"blog_id"`
+	JobID        string `json:"job_id"`
+	BlogID       string `json:"blog_id"`
+	ETag         string `json:"etag,omitempty"`
+	LastModified string `json:"last_modified,omitempty"`
 }
 
 type atomFeed struct {
@@ -383,10 +387,10 @@ func (s *Server) allowFetch(blogID string, now time.Time) bool {
 		s.windowAt = now
 		s.windowN = 0
 	}
-	if s.windowN >= 60 {
+	if s.windowN >= 12 {
 		return false
 	}
-	if last, ok := s.blogFetch[blogID]; ok && now.Sub(last) < 5*time.Minute {
+	if last, ok := s.blogFetch[blogID]; ok && now.Sub(last) < 15*time.Minute {
 		return false
 	}
 	s.blogFetch[blogID] = now
@@ -421,7 +425,9 @@ func (s *Server) handleJob(w http.ResponseWriter, r *http.Request) {
 	var input jobRequest
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&input); err != nil || !safeJobID(input.JobID) || !blogIDPattern.MatchString(input.BlogID) {
+	if err := dec.Decode(&input); err != nil || !safeJobID(input.JobID) || !blogIDPattern.MatchString(input.BlogID) ||
+		len(input.ETag) > 256 || strings.ContainsAny(input.ETag, "\r\n") ||
+		len(input.LastModified) > 128 || (input.LastModified != "" && func() bool { _, err := http.ParseTime(input.LastModified); return err != nil }()) {
 		http.Error(w, "invalid job", http.StatusBadRequest)
 		return
 	}
@@ -449,7 +455,7 @@ func (s *Server) handleJob(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "ingestion busy", http.StatusTooManyRequests)
 		return
 	}
-	candidates, err := s.fetchBloggerCandidates(r.Context(), input.BlogID)
+	candidates, etag, lastModified, err := s.fetchBloggerCandidates(r.Context(), input.BlogID, input.ETag, input.LastModified)
 	if err != nil {
 		http.Error(w, "Blogger feed temporarily unavailable", http.StatusBadGateway)
 		return
@@ -457,7 +463,7 @@ func (s *Server) handleJob(w http.ResponseWriter, r *http.Request) {
 	if len(candidates) > maxCandidates {
 		candidates = candidates[:maxCandidates]
 	}
-	manifest := Manifest{JobID: input.JobID, BlogID: input.BlogID, CreatedAt: now.UTC(), ExpiresAt: now.Add(maxJobTTL).UTC(), Candidates: candidates}
+	manifest := Manifest{JobID: input.JobID, BlogID: input.BlogID, CreatedAt: now.UTC(), ExpiresAt: now.Add(maxJobTTL).UTC(), ETag: etag, LastModified: lastModified, Candidates: candidates}
 	if err := s.spool.Put(manifest, now); err != nil {
 		if strings.Contains(err.Error(), "quota") {
 			http.Error(w, "spool quota reached", http.StatusInsufficientStorage)
@@ -495,38 +501,55 @@ func (s *Server) handleJobDelete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) fetchBloggerCandidates(ctx context.Context, blogID string) ([]Candidate, error) {
+func (s *Server) fetchBloggerCandidates(ctx context.Context, blogID, etag, lastModified string) ([]Candidate, string, string, error) {
 	if !blogIDPattern.MatchString(blogID) {
-		return nil, errors.New("invalid Blogger blog id")
+		return nil, "", "", errors.New("invalid Blogger blog id")
 	}
 	feedURL := s.fetchBase + "/" + blogID + "/posts/default?alt=atom&max-results=100"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, feedURL, nil)
 	if err != nil {
-		return nil, err
+		return nil, "", "", err
 	}
 	req.Header.Set("Accept", "application/atom+xml, application/xml;q=0.9")
+	if etag != "" {
+		req.Header.Set("If-None-Match", etag)
+	}
+	if lastModified != "" {
+		req.Header.Set("If-Modified-Since", lastModified)
+	}
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, "", "", err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotModified {
+		newETag := resp.Header.Get("ETag")
+		if newETag == "" {
+			newETag = etag
+		}
+		newLastModified := resp.Header.Get("Last-Modified")
+		if newLastModified == "" {
+			newLastModified = lastModified
+		}
+		return []Candidate{}, newETag, newLastModified, nil
+	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Blogger returned status %d", resp.StatusCode)
+		return nil, "", "", fmt.Errorf("Blogger returned status %d", resp.StatusCode)
 	}
 	if resp.ContentLength > maxFeedBytes {
-		return nil, errors.New("Blogger feed too large")
+		return nil, "", "", errors.New("Blogger feed too large")
 	}
 	contentType := strings.ToLower(resp.Header.Get("Content-Type"))
 	if !strings.Contains(contentType, "xml") && !strings.Contains(contentType, "atom") {
-		return nil, errors.New("Blogger feed is not XML")
+		return nil, "", "", errors.New("Blogger feed is not XML")
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxFeedBytes+1))
 	if err != nil || len(raw) > maxFeedBytes {
-		return nil, errors.New("Blogger feed exceeds limit")
+		return nil, "", "", errors.New("Blogger feed exceeds limit")
 	}
 	var feed atomFeed
 	if err := xml.Unmarshal(raw, &feed); err != nil {
-		return nil, err
+		return nil, "", "", err
 	}
 	out := make([]Candidate, 0, len(feed.Entries))
 	for _, entry := range feed.Entries {
@@ -562,7 +585,28 @@ func (s *Server) fetchBloggerCandidates(ctx context.Context, blogID string) ([]C
 			break
 		}
 	}
-	return out, nil
+	return out, safeETag(resp.Header.Get("ETag")), safeLastModified(resp.Header.Get("Last-Modified")), nil
+}
+
+func safeETag(value string) string {
+	value = strings.TrimSpace(value)
+	if len(value) > 256 || strings.ContainsAny(value, "\r\n") {
+		return ""
+	}
+	return value
+}
+
+func safeLastModified(value string) string {
+	value = strings.TrimSpace(value)
+	if len(value) > 128 || strings.ContainsAny(value, "\r\n") {
+		return ""
+	}
+	if value != "" {
+		if _, err := http.ParseTime(value); err != nil {
+			return ""
+		}
+	}
+	return value
 }
 
 func truncate(value string, limit int) string {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -223,18 +224,59 @@ func TestCandidateAndRequestRateBudgetsStayBounded(t *testing.T) {
 	if !s.allowFetch("blog-a", now) {
 		t.Fatal("first blog scan should be admitted")
 	}
-	if s.allowFetch("blog-a", now.Add(4*time.Minute)) {
+	if s.allowFetch("blog-a", now.Add(14*time.Minute)) {
 		t.Fatal("same blog should be throttled inside five minutes")
 	}
-	if !s.allowFetch("blog-a", now.Add(5*time.Minute)) {
+	if !s.allowFetch("blog-a", now.Add(15*time.Minute)) {
 		t.Fatal("same blog should be admitted after five minutes")
 	}
-	for i := 0; i < 58; i++ {
+	for i := 0; i < 10; i++ {
 		if !s.allowFetch("blog-"+strconv.Itoa(i), now.Add(5*time.Minute)) {
 			t.Fatalf("job %d should fit within the hourly ceiling", i)
 		}
 	}
 	if s.allowFetch("blog-over-limit", now.Add(5*time.Minute)) {
 		t.Fatal("hourly ingestion ceiling was exceeded")
+	}
+}
+
+func TestConditionalBloggerFeedUsesETagAndHandlesNotModified(t *testing.T) {
+	lastModified := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC).Format(http.TimeFormat)
+	var sawETag, sawLastModified string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawETag = r.Header.Get("If-None-Match")
+		sawLastModified = r.Header.Get("If-Modified-Since")
+		w.Header().Set("ETag", `"feed-v2"`)
+		w.Header().Set("Last-Modified", lastModified)
+		w.WriteHeader(http.StatusNotModified)
+	}))
+	defer upstream.Close()
+	s := &Server{fetchBase: upstream.URL, client: upstream.Client()}
+	candidates, etag, modified, err := s.fetchBloggerCandidates(context.Background(), "123456789012345", `"feed-v1"`, lastModified)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(candidates) != 0 {
+		t.Fatalf("304 should return no candidates, got %d", len(candidates))
+	}
+	if sawETag != `"feed-v1"` || sawLastModified != lastModified {
+		t.Fatalf("conditional headers missing: %q %q", sawETag, sawLastModified)
+	}
+	if etag != `"feed-v2"` || modified != lastModified {
+		t.Fatalf("validators not returned: %q %q", etag, modified)
+	}
+}
+
+func TestJobRejectsCRLFConditionalValidators(t *testing.T) {
+	s := testServer(t)
+	body, err := json.Marshal(jobRequest{JobID: "job_5234567890123456", BlogID: "123456789012345", ETag: "safe\r\nInjected: yes"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := signedRequest(s, body, time.Now(), "nonce-crlf-123456789")
+	w := httptest.NewRecorder()
+	s.handleJob(w, r)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
 	}
 }
