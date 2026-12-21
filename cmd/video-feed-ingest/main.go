@@ -30,7 +30,7 @@ const (
 	maxRequestBytes = 16 << 10
 	maxFeedBytes    = 2 << 20
 	maxManifest     = 256 << 10
-	maxCandidates   = 100
+	maxCandidates   = 20
 	maxJobTTL       = 4 * time.Hour
 	signatureSkew   = 5 * time.Minute
 )
