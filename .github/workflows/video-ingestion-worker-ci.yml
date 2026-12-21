@@ -1,0 +1,40 @@
+name: Video ingestion worker CI
+
+on:
+  pull_request:
+    paths:
+      - "video-ingestion/**"
+      - ".github/workflows/video-ingestion-worker-ci.yml"
+  push:
+    branches: [main]
+    paths:
+      - "video-ingestion/**"
+      - ".github/workflows/video-ingestion-worker-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testagram-video-worker-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile worker and tests
+        run: python -m py_compile video-ingestion/worker.py video-ingestion/test_worker.py
+      - name: Run bounded discovery tests
+        run: python -m unittest discover -s video-ingestion -p 'test_*.py' -v
+      - name: Build isolated worker image
+        run: docker build --pull -t testagram-video-ingestion:ci video-ingestion
+      - name: Verify non-root image configuration
+        run: |
+          test "$(docker image inspect testagram-video-ingestion:ci --format '{{.Config.User}}')" = "10001:10001"
+          test "$(docker image inspect testagram-video-ingestion:ci --format '{{json .Config.Entrypoint}}')" = '["python","/app/worker.py"]'
