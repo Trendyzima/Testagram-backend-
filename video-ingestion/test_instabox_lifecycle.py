@@ -51,7 +51,7 @@ class InstaBoxLifecycleTests(unittest.TestCase):
         self.assertEqual(result["action"], "wait")
 
     def test_untracked_lifecycle_operation_is_rejected(self):
-        with self.assertRaisesRegex(ValueError, "operationId"):
+        with self.assertRaisesRegex(ValueError, "operation-123"):
             lifecycle.decide({
                 "state": "running",
                 "desiredState": "running",
