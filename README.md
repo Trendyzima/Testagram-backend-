@@ -2,7 +2,7 @@
 
 # Testagram Backend — legacy source archive
 
-This repository preserves historical Go/PostgreSQL service code, schema and migration history for forensic review and carefully approved component extraction. **It is not an active Testagram runtime.**
+This repository preserves Go/PostgreSQL service code, schema and migration history for forensic review and carefully approved component extraction. **Operational-state reconciliation is required:** the project owner reports that a deployment from this repository is currently running on the Instabox VPS, while this repository's archived workflows and prior documentation describe the deployment as retired. GitHub source alone cannot establish the live host state. An authorized read-only host/provider inspection must identify the deployed commit, processes, containers, database, jobs, routes and data before anyone claims it is inactive or shuts it down. This is repository nine and a temporary migration source, not an approved target production runtime.
 
 ## Current ownership
 
@@ -21,13 +21,13 @@ This repository preserves historical Go/PostgreSQL service code, schema and migr
 - Separate notification, federation, ranking or AI production services.
 - Published legacy backend container images as a production deployment artifact.
 
-The legacy deployment workflows are being converted to validation-only or disabled states. The CI runners are ephemeral GitHub-hosted runners; they are not product servers.
+The archived legacy deployment workflows are validation-only/disabled in source. Their state does not prove the provider host is stopped. The CI runners are ephemeral GitHub-hosted runners; they are not product servers.
 
 ## Safe reuse rules
 
-A component may be extracted only when its purpose, owner, data model, API contract, security boundary, managed-service dependency, migration plan and rollback path have been reviewed. The destination must be one of the six core repositories. Production identity, Blogger ownership, D1 data, secrets and user content must not be copied or cut over as part of source reuse.
+A component may be extracted only when its purpose, owner, data model, API contract, security boundary, managed-service dependency, migration plan and rollback path have been reviewed. The destination must be Main or another explicitly approved managed service/repository in the nine-repository integration plan; never a second production runtime. Production identity, Blogger ownership, D1 data, secrets and user content must not be copied or cut over as part of source reuse.
 
-Do not start the legacy stack to test ordinary product changes. Use Main's local Worker/test fixtures and the cross-repository CI gates. Do not delete this repository or its historical migrations as part of retirement.
+Do not start, stop, restart, deploy or prune the legacy stack to test ordinary product changes. Use Main's local Worker/test fixtures and the cross-repository CI gates. Do not delete this repository or its historical migrations as part of retirement.
 
 ## Historical architecture records
 
