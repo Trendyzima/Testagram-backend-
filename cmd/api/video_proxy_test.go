@@ -241,7 +241,7 @@ func TestCaddyAndVideoUseDisjointNetworks(t *testing.T) {
 		t.Fatal("Backend Compose must create the dedicated internal video-private network")
 	}
 
-	script, err := os.ReadFile("../../scripts/start-instabox-deployment.sh")
+	script, err := os.ReadFile("../../archive/retired-vps/scripts/start-instabox-deployment.sh")
 	if err != nil {
 		t.Fatalf("read Backend deployment script: %v", err)
 	}
