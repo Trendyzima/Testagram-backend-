@@ -1,8 +1,6 @@
-name: InstaBox production backup (free-plan safe)
+name: Legacy InstaBox archive export (manual only)
 
 on:
-  schedule:
-    - cron: "17 2 * * *"
   workflow_dispatch:
     inputs:
       initialize_restic_repository:
@@ -31,7 +29,7 @@ concurrency:
 jobs:
   backup:
     name: Wake for a real backup, then allow idle pause
-    if: github.event_name == 'workflow_dispatch' || vars.TESTAGRAM_PRODUCTION_BACKUP_ENABLED == 'true'
+    if: github.event_name == 'workflow_dispatch' # Manual archival export only; never a scheduled product dependency.
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:

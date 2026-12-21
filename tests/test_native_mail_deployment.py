@@ -93,10 +93,10 @@ class NativeMailDeploymentTest(unittest.TestCase):
         self.assertIn('printenv TESTAGRAM_MAIL_DELIVERY_ENABLED', deploy)
         self.assertIn('= true', deploy[runtime_assertion:])
 
-    def test_authorized_native_mail_diagnostic_wakes_paused_instabox_before_exec(self):
+    def test_native_mail_diagnostic_code_is_retained_but_job_disabled(self):
         workflow = (ROOT / ".github/workflows/instabox-deploy.yml").read_text()
         diagnostic = workflow.split("  diagnose-native-mail-egress:", 1)[1].split("\n  deploy:", 1)[0]
-        self.assertIn("inputs.confirm_diagnostic_wake == true", diagnostic)
+        self.assertIn("if: false # Retired: Testagram has no VPS dependency; retain this code for historical audit only.", diagnostic)
         self.assertIn("uses: actions/checkout@v4", diagnostic)
         self.assertIn("scripts/instabox-machine-lifecycle.py", diagnostic)
         self.assertIn("/v1/machines/$INSTABOX_MACHINE_ID/wake", diagnostic)
@@ -206,25 +206,25 @@ class NativeMailDeploymentTest(unittest.TestCase):
         self.assertIn('--arg worker "testagram-bounce-ingress"', worker_deploy)
         self.assertIn("api.testagram.site/internal/mail/bounce", worker_deploy)
 
-    def test_production_deploy_requires_explicit_manual_confirmation(self):
+    def test_legacy_production_deploy_is_disabled(self):
         workflow = (ROOT / ".github/workflows/instabox-deploy.yml").read_text()
         deploy_header = workflow.split("  deploy:", 1)[1].split("    name:", 1)[0]
-        self.assertIn("github.event_name == 'workflow_dispatch'", deploy_header)
-        self.assertIn("inputs.confirm_production_deploy == true", deploy_header)
+        self.assertIn("if: false # Retired: no InstaBox/VPS production deployment is permitted.", deploy_header)
+        self.assertNotIn("inputs.confirm_production_deploy == true", deploy_header)
         self.assertNotIn("github.event_name == 'push'", deploy_header)
-    def test_read_only_mail_diagnostic_is_independent_of_core_production_deploy(self):
+    def test_read_only_mail_diagnostic_and_core_deploy_are_disabled(self):
         workflow = (ROOT / ".github/workflows/instabox-deploy.yml").read_text()
         job_start = workflow.index("  diagnose-native-mail-egress:")
         job_end = workflow.index("  deploy:", job_start)
         diagnostic = workflow[job_start:job_end]
         deploy = workflow[job_end:]
-        self.assertIn("inputs.confirm_production_deploy == true || (inputs.diagnose_native_mail_egress == true && inputs.confirm_diagnostic_wake == true)", diagnostic)
+        self.assertIn("if: false # Retired: Testagram has no VPS dependency; retain this code for historical audit only.", diagnostic)
         self.assertNotIn("github.event_name == 'push'", diagnostic)
         self.assertIn("needs: [validate, diagnose-native-mail-egress]", deploy)
         self.assertIn("always()", deploy)
         self.assertIn("needs: [validate, diagnose-native-mail-egress]", deploy)
-        self.assertIn("inputs.confirm_production_deploy == true", deploy)
-        self.assertIn("needs.validate.result == 'success'", deploy)
+        self.assertIn("if: false # Retired: no InstaBox/VPS production deployment is permitted.", deploy)
+        self.assertNotIn("needs.validate.result == 'success'", deploy)
         self.assertNotIn("needs['diagnose-native-mail-egress'].result", deploy)
         self.assertIn("remote deployment performs its own live SMTP preflight", deploy)
         self.assertIn("keeps native mail fail-closed", deploy)

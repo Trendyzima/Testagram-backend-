@@ -1,4 +1,4 @@
-name: Test and deploy Testagram API edge gateway
+name: Validate retired secondary API gateway (deployment disabled)
 
 on:
   pull_request:
@@ -42,7 +42,7 @@ jobs:
 
   deploy:
     name: Deploy production API hostname route
-    if: github.event_name == 'workflow_dispatch' && inputs.confirm_production_deploy == true
+    if: false # Main Worker is the only API runtime; this secondary gateway must never deploy.
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 10

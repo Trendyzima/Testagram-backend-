@@ -1,4 +1,4 @@
-name: Deploy Testagram to InstaBox
+name: Legacy InstaBox deployment validation only (production jobs retired)
 
 on:
   # Pushes/merges and pull requests run validation only; never wake production.
@@ -109,7 +109,7 @@ jobs:
     name: Read-only InstaBox native mail network diagnostic
     needs: validate
     environment: production
-    if: github.event_name == 'workflow_dispatch' && (inputs.confirm_production_deploy == true || (inputs.diagnose_native_mail_egress == true && inputs.confirm_diagnostic_wake == true))
+    if: false # Retired: Testagram has no VPS dependency; retain this code for historical audit only.
     runs-on: ubuntu-latest
     timeout-minutes: 12
     env:
@@ -445,12 +445,7 @@ jobs:
     needs: [validate, diagnose-native-mail-egress]
     # always() lets core deployment proceed even if the diagnostic fails/skips;
     # validation and explicit production confirmation remain mandatory.
-    if: >-
-      always() &&
-      github.ref == 'refs/heads/main' &&
-      github.event_name == 'workflow_dispatch' &&
-      inputs.confirm_production_deploy == true &&
-      needs.validate.result == 'success'
+    if: false # Retired: no InstaBox/VPS production deployment is permitted.
     name: Deploy backend and private services
     runs-on: ubuntu-latest
     environment: production

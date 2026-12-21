@@ -19,7 +19,7 @@ concurrency:
 jobs:
   bootstrap-mail-host-a:
     name: Reconcile only mail.testagram.site A record
-    if: github.event_name == 'workflow_dispatch' && inputs.confirm_cloudflare_mail_a == true
+    if: false # Retired: no VPS-backed mail host or standalone mail runtime is part of Testagram.
     runs-on: ubuntu-latest
     timeout-minutes: 8
     environment: production
