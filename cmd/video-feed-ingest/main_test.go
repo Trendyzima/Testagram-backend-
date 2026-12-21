@@ -2,12 +2,12 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
 	"html"
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -253,18 +253,30 @@ func TestConditionalBloggerFeedUsesETagAndHandlesNotModified(t *testing.T) {
 	defer upstream.Close()
 	s := &Server{fetchBase: upstream.URL, client: upstream.Client()}
 	candidates, etag, modified, err := s.fetchBloggerCandidates(context.Background(), "123456789012345", `"feed-v1"`, lastModified)
-	if err != nil { t.Fatal(err) }
-	if len(candidates) != 0 { t.Fatalf("304 should return no candidates, got %d", len(candidates)) }
-	if sawETag != `"feed-v1"` || sawLastModified != lastModified { t.Fatalf("conditional headers missing: %q %q", sawETag, sawLastModified) }
-	if etag != `"feed-v2"` || modified != lastModified { t.Fatalf("validators not returned: %q %q", etag, modified) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(candidates) != 0 {
+		t.Fatalf("304 should return no candidates, got %d", len(candidates))
+	}
+	if sawETag != `"feed-v1"` || sawLastModified != lastModified {
+		t.Fatalf("conditional headers missing: %q %q", sawETag, sawLastModified)
+	}
+	if etag != `"feed-v2"` || modified != lastModified {
+		t.Fatalf("validators not returned: %q %q", etag, modified)
+	}
 }
 
 func TestJobRejectsCRLFConditionalValidators(t *testing.T) {
 	s := testServer(t)
-	body, err := json.Marshal(jobRequest{JobID:"job_5234567890123456", BlogID:"123456789012345", ETag:"safe\r\nInjected: yes"})
-	if err != nil { t.Fatal(err) }
+	body, err := json.Marshal(jobRequest{JobID: "job_5234567890123456", BlogID: "123456789012345", ETag: "safe\r\nInjected: yes"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	r := signedRequest(s, body, time.Now(), "nonce-crlf-123456789")
 	w := httptest.NewRecorder()
 	s.handleJob(w, r)
-	if w.Code != http.StatusBadRequest { t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String()) }
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
+	}
 }
