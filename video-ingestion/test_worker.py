@@ -52,10 +52,17 @@ class VideoWorkerTests(unittest.TestCase):
         with self.assertRaises(worker.JobError):
             worker.run_job({"job_id": "testagram-job-123", "sources": [{}] * 21})
 
+    def test_deduplicates_multiple_video_posts_to_one_hint_per_blog(self):
+        candidates = [{"blog_id": "1", "post_url": "first"}, {"blog_id": "1", "post_url": "second"}, {"blog_id": "2", "post_url": "third"}]
+        result = worker.one_candidate_per_blog(candidates)
+        self.assertEqual([item["post_url"] for item in result], ["first", "third"])
+        self.assertLessEqual(len(result), worker.MAX_CANDIDATES)
+
     def test_result_never_downloads_video_bytes(self):
         self.assertEqual(worker.MAX_FEED_BYTES, 1_200_000)
         self.assertEqual(worker.MAX_TOTAL_BYTES, 12_000_000)
         self.assertEqual(worker.MAX_WORKERS, 3)
+        self.assertEqual(worker.MAX_CANDIDATES, 20)
 
 
 if __name__ == "__main__":
