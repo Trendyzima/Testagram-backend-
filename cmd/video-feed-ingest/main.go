@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
+	"html"
 	"errors"
 	"fmt"
 	"io"
@@ -86,8 +87,8 @@ type atomEntry struct {
 	Published string `xml:"published"`
 	Author  struct { Name string `xml:"name"` } `xml:"author"`
 	Links   []atomLink `xml:"link"`
-	Content string `xml:"content"`
-	Summary string `xml:"summary"`
+	Content string `xml:"content,innerxml"`
+	Summary string `xml:"summary,innerxml"`
 }
 
 type atomLink struct {
@@ -158,6 +159,10 @@ func (s *Spool) Get(id string, now time.Time) (*Manifest, error) {
 	if !safeJobID(id) { return nil, errors.New("invalid job id") }
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	info, statErr := os.Stat(s.path(id))
+	if errors.Is(statErr, os.ErrNotExist) { return nil, nil }
+	if statErr != nil { return nil, statErr }
+	if !info.Mode().IsRegular() || info.Size() > maxManifest { return nil, errors.New("invalid spool manifest") }
 	raw, err := os.ReadFile(s.path(id))
 	if errors.Is(err, os.ErrNotExist) { return nil, nil }
 	if err != nil { return nil, err }
@@ -224,6 +229,10 @@ type Server struct {
 	nonceMu   sync.Mutex
 	nonces    map[string]time.Time
 	jobMu     sync.Mutex
+	rateMu    sync.Mutex
+	blogFetch map[string]time.Time
+	windowAt  time.Time
+	windowN   int
 }
 
 func NewServer(cfg Config) (*Server, error) {
@@ -238,7 +247,7 @@ func NewServer(cfg Config) (*Server, error) {
 	return &Server{
 		cfg: cfg, spool: spool, fetchBase: strings.TrimRight(cfg.FeedBaseURL, "/"),
 		client: &http.Client{Timeout: 12*time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }},
-		sem: make(chan struct{}, 1), nonces: make(map[string]time.Time),
+		sem: make(chan struct{}, 1), nonces: make(map[string]time.Time), blogFetch: make(map[string]time.Time),
 	}, nil
 }
 
@@ -269,6 +278,21 @@ func (s *Server) authenticate(r *http.Request, body []byte, now time.Time) bool 
 	return true
 }
 
+func (s *Server) allowFetch(blogID string, now time.Time) bool {
+	s.rateMu.Lock()
+	defer s.rateMu.Unlock()
+	if s.windowAt.IsZero() || now.Sub(s.windowAt) >= time.Hour {
+		s.windowAt = now
+		s.windowN = 0
+	}
+	if s.windowN >= 60 { return false }
+	if last, ok := s.blogFetch[blogID]; ok && now.Sub(last) < 5*time.Minute { return false }
+	s.blogFetch[blogID] = now
+	s.windowN++
+	for id, at := range s.blogFetch { if now.Sub(at) >= time.Hour { delete(s.blogFetch, id) } }
+	return true
+}
+
 func (s *Server) handleJob(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost || r.URL.Path != "/v1/jobs" {
 		http.NotFound(w, r); return
@@ -293,6 +317,9 @@ func (s *Server) handleJob(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "spool unavailable", http.StatusServiceUnavailable); return
 	} else if cached != nil {
 		writeJSON(w, http.StatusOK, cached); return
+	}
+	if !s.allowFetch(input.BlogID, now) {
+		http.Error(w, "Blogger feed rate limit reached", http.StatusTooManyRequests); return
 	}
 	select {
 	case s.sem <- struct{}{}:
@@ -354,7 +381,7 @@ func (s *Server) fetchBloggerCandidates(ctx context.Context, blogID string) ([]C
 	out := make([]Candidate, 0, len(feed.Entries))
 	for _, entry := range feed.Entries {
 		match := postIDPattern.FindStringSubmatch(entry.ID)
-		if len(match) != 2 { continue }
+		if len(match) != 3 || match[1] != blogID { continue }
 		postURL := ""
 		for _, link := range entry.Links {
 			if link.Rel == "alternate" && link.Href != "" {
@@ -366,10 +393,11 @@ func (s *Server) fetchBloggerCandidates(ctx context.Context, blogID string) ([]C
 			}
 		}
 		if postURL == "" { continue }
-		content := entry.Content + entry.Summary
+		content := html.UnescapeString(entry.Content + entry.Summary)
+		if !videoPattern.MatchString(content) { continue }
 		hash := sha256.Sum256([]byte(content))
 		out = append(out, Candidate{
-			PostID: match[1], PostURL: postURL, Title: truncate(entry.Title, 300),
+			PostID: match[2], PostURL: postURL, Title: truncate(entry.Title, 300),
 			Author: truncate(entry.Author.Name, 120), Published: entry.Published, Updated: entry.Updated,
 			HasVideo: videoPattern.MatchString(content), ContentHash: hex.EncodeToString(hash[:]),
 		})
