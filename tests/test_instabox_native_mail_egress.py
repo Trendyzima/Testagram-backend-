@@ -48,7 +48,8 @@ class InstaBoxNativeMailEgressTests(unittest.TestCase):
         deploy_header = workflow.split("  deploy:", 1)[1].split("    name:", 1)[0]
         self.assertIn("needs: [validate, diagnose-native-mail-egress]", deploy_header)
         self.assertIn("always()", deploy_header)
-        self.assertIn("inputs.confirm_production_deploy == true", deploy_header)
+        self.assertIn("if: false # Retired: no InstaBox/VPS production deployment is permitted.", deploy_header)
+        self.assertNotIn("inputs.confirm_production_deploy == true", deploy_header)
         self.assertNotIn("needs['diagnose-native-mail-egress'].result", deploy_header)
         self.assertIn("remote deployment performs its own live SMTP preflight", deploy_header)
 
