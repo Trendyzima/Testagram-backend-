@@ -1,4 +1,4 @@
-> **ARCHITECTURE STATUS — SUPPORTING / LEGACY SOURCE ONLY (2026-12-21).** This repository is not an independent Testagram production API, identity authority, database or runtime. The authoritative product runtime is `Trendyzima/blogger-and-GitHub-` (Main Worker/Pages/D1). Preserve this repository's Go/PostgreSQL source and migration history for controlled review and migration reuse only. Do not deploy its InstaBox/self-hosted stack, expose its API, connect its database to production, or introduce a competing authentication/session authority. No VPS is required or permitted as a Testagram production dependency. GitHub Actions performs CI and orchestration; Google AI capabilities, where approved, are integrated through Main's secured server-side adapter.
+> **ARCHITECTURE STATUS — SUPPORTING / LEGACY SOURCE ONLY (2026-12-21).** This repository is not an independent Testagram production API, identity authority, database or runtime. The authoritative product runtime is `Trendyzima/blogger-and-GitHub-` (Main Worker/Pages/D1). Preserve this repository's Go/PostgreSQL source and migration history for controlled review and migration reuse only. Do not deploy its InstaBox/self-hosted stack, expose its API, connect its database to production, or introduce a competing authentication/session authority. An optional Instabox VPS is permitted only for a bounded Blogger video-feed metadata ingestion/injection worker with a four-hour maximum scratch TTL, hard byte/inode quotas and graceful offline fallback. It is not a general backend, identity authority, durable database, media origin, playback proxy or federation service. GitHub Actions performs CI and orchestration; Google AI capabilities, where approved, are integrated through Main's secured server-side adapter.
 
 # Testagram Backend — legacy source archive
 
@@ -16,12 +16,16 @@ This repository preserves Go/PostgreSQL service code, schema and migration histo
 ## Explicitly retired as product dependencies
 
 - Go API server and PostgreSQL as a second production identity/data authority.
-- InstaBox, VPS, self-hosted Compose, Caddy and node-agent deployments.
+- Historical full-stack InstaBox/self-hosted Compose, Caddy and node-agent deployments. Only a separately reviewed, minimal video-feed metadata ingestion worker may run on the VPS.
 - Independent public API routes, media APIs, HLS processing and object-storage origins.
 - Separate notification, federation, ranking or AI production services.
 - Published legacy backend container images as a production deployment artifact.
 
 The archived legacy deployment workflows are validation-only/disabled in source. Their state does not prove the provider host is stopped. The CI runners are ephemeral GitHub-hosted runners; they are not product servers.
+
+## Approved narrow VPS worker boundary
+
+The only permitted VPS workload is a small, stateless video-feed metadata ingestion/injection worker. Cloudflare Main/D1 remains the durable queue, ownership authority and feed database. The worker may process metadata for an explicitly connected member-owned Blogger blog and return candidates to Main for independent verification. It must not store video binaries, proxy playback, transcode, run HLS/DASH, host federation, hold OAuth tokens, become an API gateway, or use a local PostgreSQL database as a product authority. Temporary manifest/job scratch has a four-hour maximum TTL, is deleted immediately after Main acknowledgment, and is protected by hard byte/inode quotas, bounded concurrency, cleanup on startup/admission/completion, and backpressure. If the VPS sleeps or fails, Main serves already verified D1 feed data and defers discovery. See Main\'s [bounded VPS video-ingestion contract](https://github.com/Trendyzima/blogger-and-GitHub-/blob/main/docs/BLOGGER_CLOUDFLARE_VPS_VIDEO_INGESTION.md).
 
 ## Safe reuse rules
 

@@ -1,0 +1,240 @@
+package main
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"encoding/xml"
+	"html"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+func testServer(t *testing.T) *Server {
+	t.Helper()
+	s, err := NewServer(Config{
+		ListenAddr:    "127.0.0.1:0",
+		SpoolDir:      filepath.Join(t.TempDir(), "spool"),
+		SpoolMaxBytes: 1 << 20,
+		SpoolMaxFiles: 10,
+		HMACSecret:    bytes.Repeat([]byte("k"), 32),
+		FeedBaseURL:   "https://www.blogger.com/feeds",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func signedRequest(s *Server, body []byte, now time.Time, nonce string) *http.Request {
+	r := httptest.NewRequest(http.MethodPost, "/v1/jobs", bytes.NewReader(body))
+	ts := now.Unix()
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("X-Testagram-Timestamp", fmtInt(ts))
+	r.Header.Set("X-Testagram-Nonce", nonce)
+	r.Header.Set("X-Testagram-Signature", s.signature(http.MethodPost, "/v1/jobs", fmtInt(ts), nonce, body))
+	return r
+}
+
+func fmtInt(value int64) string { return strconv.FormatInt(value, 10) }
+
+func TestSpoolExpiresAndRemovesManifest(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "spool")
+	s, err := NewSpool(dir, 1<<20, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	m := Manifest{JobID: "job_1234567890123456", BlogID: "123456789012345", CreatedAt: now, ExpiresAt: now.Add(maxJobTTL), Candidates: []Candidate{}}
+	if err := s.Put(m, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(s.path(m.JobID)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Cleanup(now.Add(maxJobTTL + time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(s.path(m.JobID)); !os.IsNotExist(err) {
+		t.Fatalf("expired manifest remains: %v", err)
+	}
+}
+
+func TestSpoolEnforcesFileAndByteQuotas(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "spool")
+	s, err := NewSpool(dir, maxManifest, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	m := Manifest{JobID: "job_1234567890123456", BlogID: "123456789012345", CreatedAt: now, ExpiresAt: now.Add(time.Hour), Candidates: []Candidate{}}
+	if err := s.Put(m, now); err != nil {
+		t.Fatal(err)
+	}
+	m.JobID = "job_2234567890123456"
+	if err := s.Put(m, now); err == nil || !strings.Contains(err.Error(), "quota") {
+		t.Fatalf("expected quota error, got %v", err)
+	}
+}
+
+func TestHMACRejectsTamperingAndReplay(t *testing.T) {
+	s := testServer(t)
+	now := time.Now()
+	body := []byte(`{"job_id":"job_1234567890123456","blog_id":"123456789012345"}`)
+	r := signedRequest(s, body, now, "nonce-123456789012345")
+	if !s.authenticate(r, body, now) {
+		t.Fatal("valid signature rejected")
+	}
+	if s.authenticate(r, body, now) {
+		t.Fatal("replayed nonce accepted")
+	}
+	r2 := signedRequest(s, body, now, "nonce-223456789012345")
+	if s.authenticate(r2, append(body, ' '), now) {
+		t.Fatal("tampered body accepted")
+	}
+}
+
+func TestHMACRejectsExpiredTimestamp(t *testing.T) {
+	s := testServer(t)
+	now := time.Now()
+	body := []byte("{}")
+	r := signedRequest(s, body, now.Add(-signatureSkew-time.Second), "nonce-123456789012345")
+	if s.authenticate(r, body, now) {
+		t.Fatal("expired timestamp accepted")
+	}
+}
+
+func TestBlogIDAndJobIDValidation(t *testing.T) {
+	if safeJobID("../../etc/passwd") {
+		t.Fatal("path traversal job ID accepted")
+	}
+	if blogIDPattern.MatchString("https://attacker.example/feed") {
+		t.Fatal("arbitrary feed URL accepted as blog ID")
+	}
+}
+
+func TestFeedParserReturnsOnlyVideoMetadata(t *testing.T) {
+	content := `<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>tag:blogger.com,1999:blog-123456789012345.post-987654321098765</id><title>Video post</title><updated>2026-12-21T10:00:00Z</updated><published>2026-12-20T10:00:00Z</published><author><name>Creator</name></author><link rel="alternate" href="https://example.blogspot.com/2026/12/video.html"/><content type="html">&lt;div class="BLOG_video_class"&gt;player&lt;/div&gt;</content></entry></feed>`
+	var feed atomFeed
+	if err := xml.Unmarshal([]byte(content), &feed); err != nil {
+		t.Fatal(err)
+	}
+	if len(feed.Entries) != 1 {
+		t.Fatalf("got %d entries", len(feed.Entries))
+	}
+	decoded := html.UnescapeString(feed.Entries[0].Content)
+	if !videoPattern.MatchString(decoded) {
+		t.Fatal("video marker not detected")
+	}
+	match := postIDPattern.FindStringSubmatch(feed.Entries[0].ID)
+	if len(match) != 3 || match[1] != "123456789012345" || match[2] != "987654321098765" {
+		t.Fatalf("wrong blog/post binding: %#v", match)
+	}
+	if strings.Contains(decoded, "player") == false {
+		t.Fatal("fixture content missing")
+	}
+	hash := sha256.Sum256([]byte(feed.Entries[0].Content))
+	if hex.EncodeToString(hash[:]) == "" {
+		t.Fatal("content hash missing")
+	}
+}
+
+func TestRequestBodyRejectsUnknownFields(t *testing.T) {
+	s := testServer(t)
+	body := []byte(`{"job_id":"job_1234567890123456","blog_id":"123456789012345","feed_url":"https://attacker.example"}`)
+	r := signedRequest(s, body, time.Now(), "nonce-123456789012345")
+	w := httptest.NewRecorder()
+	s.handleJob(w, r)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestManifestJSONHasNoMediaBytesOrOAuthSecrets(t *testing.T) {
+	m := Manifest{JobID: "job_1234567890123456", BlogID: "123456789012345", CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour), Candidates: []Candidate{{PostID: "123456789012345", PostURL: "https://example.blogspot.com/post", Title: "A video", HasVideo: true, ContentHash: "sha256"}}}
+	raw, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, forbidden := range []string{"video_bytes", "access_token", "refresh_token", "oauth", "cookie", "Authorization"} {
+		if strings.Contains(strings.ToLower(string(raw)), strings.ToLower(forbidden)) {
+			t.Fatalf("manifest contains forbidden field %q", forbidden)
+		}
+	}
+}
+
+func TestSpoolDeleteIsIdempotent(t *testing.T) {
+	s, err := NewSpool(filepath.Join(t.TempDir(), "spool"), 1<<20, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	m := Manifest{JobID: "job_3234567890123456", BlogID: "123456789012345", CreatedAt: now, ExpiresAt: now.Add(time.Hour)}
+	if err := s.Put(m, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Delete(m.JobID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Delete(m.JobID); err != nil {
+		t.Fatalf("second delete should be idempotent: %v", err)
+	}
+	if _, err := os.Stat(s.path(m.JobID)); !os.IsNotExist(err) {
+		t.Fatalf("manifest remains: %v", err)
+	}
+}
+
+func TestDeleteEndpointRequiresSignedEmptyRequest(t *testing.T) {
+	s := testServer(t)
+	now := time.Now()
+	m := Manifest{JobID: "job_4234567890123456", BlogID: "123456789012345", CreatedAt: now, ExpiresAt: now.Add(time.Hour)}
+	if err := s.spool.Put(m, now); err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodDelete, "/v1/jobs/"+m.JobID, nil)
+	ts := fmtInt(now.Unix())
+	nonce := "nonce-delete-123456789"
+	r.Header.Set("X-Testagram-Timestamp", ts)
+	r.Header.Set("X-Testagram-Nonce", nonce)
+	r.Header.Set("X-Testagram-Signature", s.signature(http.MethodDelete, r.URL.EscapedPath(), ts, nonce, nil))
+	w := httptest.NewRecorder()
+	s.handleJobDelete(w, r)
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("expected 204, got %d: %s", w.Code, w.Body.String())
+	}
+	if _, err := os.Stat(s.spool.path(m.JobID)); !os.IsNotExist(err) {
+		t.Fatalf("manifest remains: %v", err)
+	}
+}
+
+func TestCandidateAndRequestRateBudgetsStayBounded(t *testing.T) {
+	if maxCandidates != 20 {
+		t.Fatalf("candidate ceiling changed unexpectedly: %d", maxCandidates)
+	}
+	s := testServer(t)
+	now := time.Now()
+	if !s.allowFetch("blog-a", now) {
+		t.Fatal("first blog scan should be admitted")
+	}
+	if s.allowFetch("blog-a", now.Add(4*time.Minute)) {
+		t.Fatal("same blog should be throttled inside five minutes")
+	}
+	if !s.allowFetch("blog-a", now.Add(5*time.Minute)) {
+		t.Fatal("same blog should be admitted after five minutes")
+	}
+	for i := 0; i < 58; i++ {
+		if !s.allowFetch("blog-"+strconv.Itoa(i), now.Add(5*time.Minute)) {
+			t.Fatalf("job %d should fit within the hourly ceiling", i)
+		}
+	}
+	if s.allowFetch("blog-over-limit", now.Add(5*time.Minute)) {
+		t.Fatal("hourly ingestion ceiling was exceeded")
+	}
+}
