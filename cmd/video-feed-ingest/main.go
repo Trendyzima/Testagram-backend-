@@ -511,16 +511,26 @@ func (s *Server) fetchBloggerCandidates(ctx context.Context, blogID, etag, lastM
 		return nil, "", "", err
 	}
 	req.Header.Set("Accept", "application/atom+xml, application/xml;q=0.9")
-	if etag != "" { req.Header.Set("If-None-Match", etag) }
-	if lastModified != "" { req.Header.Set("If-Modified-Since", lastModified) }
+	if etag != "" {
+		req.Header.Set("If-None-Match", etag)
+	}
+	if lastModified != "" {
+		req.Header.Set("If-Modified-Since", lastModified)
+	}
 	resp, err := s.client.Do(req)
 	if err != nil {
 		return nil, "", "", err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotModified {
-		newETag := resp.Header.Get("ETag"); if newETag == "" { newETag = etag }
-		newLastModified := resp.Header.Get("Last-Modified"); if newLastModified == "" { newLastModified = lastModified }
+		newETag := resp.Header.Get("ETag")
+		if newETag == "" {
+			newETag = etag
+		}
+		newLastModified := resp.Header.Get("Last-Modified")
+		if newLastModified == "" {
+			newLastModified = lastModified
+		}
 		return []Candidate{}, newETag, newLastModified, nil
 	}
 	if resp.StatusCode != http.StatusOK {
@@ -580,14 +590,22 @@ func (s *Server) fetchBloggerCandidates(ctx context.Context, blogID, etag, lastM
 
 func safeETag(value string) string {
 	value = strings.TrimSpace(value)
-	if len(value) > 256 || strings.ContainsAny(value, "\r\n") { return "" }
+	if len(value) > 256 || strings.ContainsAny(value, "\r\n") {
+		return ""
+	}
 	return value
 }
 
 func safeLastModified(value string) string {
 	value = strings.TrimSpace(value)
-	if len(value) > 128 || strings.ContainsAny(value, "\r\n") { return "" }
-	if value != "" { if _, err := http.ParseTime(value); err != nil { return "" } }
+	if len(value) > 128 || strings.ContainsAny(value, "\r\n") {
+		return ""
+	}
+	if value != "" {
+		if _, err := http.ParseTime(value); err != nil {
+			return ""
+		}
+	}
 	return value
 }
 
