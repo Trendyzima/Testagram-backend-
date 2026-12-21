@@ -2,6 +2,7 @@ name: Video ingestion worker CI
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "video-ingestion/**"
       - ".github/workflows/video-ingestion-worker-ci.yml"
