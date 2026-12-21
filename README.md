@@ -16,12 +16,12 @@ This repository preserves Go/PostgreSQL service code, schema and migration histo
 ## Explicitly retired as product dependencies
 
 - Go API server and PostgreSQL as a second production identity/data authority.
-- Historical full-stack InstaBox/self-hosted Compose, Caddy and node-agent deployments. Only a separately reviewed, minimal video-feed metadata ingestion worker may run on the VPS.
+- Historical full-stack InstaBox/self-hosted Compose, Caddy and node-agent deployments. The root `docker-compose.yml` is now restricted to the minimal video-feed metadata worker; the old PostgreSQL/API compose file is preserved under `archive/retired-vps/` and must not be started on the VPS.
 - Independent public API routes, media APIs, HLS processing and object-storage origins.
 - Separate notification, federation, ranking or AI production services.
 - Published legacy backend container images as a production deployment artifact.
 
-The archived legacy deployment workflows are validation-only/disabled in source. Their state does not prove the provider host is stopped. The CI runners are ephemeral GitHub-hosted runners; they are not product servers.
+The archived legacy deployment workflows are validation-only/disabled in source. Their state does not prove the provider host is stopped. The root Compose file starts only the metadata-only worker, binds it to host loopback, mounts a protected HMAC secret file, and applies container resource limits. It does not remove old containers or volumes; a read-only host inventory and separately reviewed migration are required before retiring any legacy process. The CI runners are ephemeral GitHub-hosted runners; they are not product servers.
 
 ## Approved narrow VPS worker boundary
 
