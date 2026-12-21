@@ -52,21 +52,21 @@ type Config struct {
 }
 
 type Candidate struct {
-	PostID      string    `json:"post_id"`
-	PostURL     string    `json:"post_url"`
-	Title       string    `json:"title"`
-	Author      string    `json:"author"`
-	Published   string    `json:"published,omitempty"`
-	Updated     string    `json:"updated,omitempty"`
-	HasVideo    bool      `json:"has_video"`
-	ContentHash string    `json:"content_hash"`
+	PostID      string `json:"post_id"`
+	PostURL     string `json:"post_url"`
+	Title       string `json:"title"`
+	Author      string `json:"author"`
+	Published   string `json:"published,omitempty"`
+	Updated     string `json:"updated,omitempty"`
+	HasVideo    bool   `json:"has_video"`
+	ContentHash string `json:"content_hash"`
 }
 
 type Manifest struct {
-	JobID     string      `json:"job_id"`
-	BlogID    string      `json:"blog_id"`
-	CreatedAt time.Time   `json:"created_at"`
-	ExpiresAt time.Time   `json:"expires_at"`
+	JobID      string      `json:"job_id"`
+	BlogID     string      `json:"blog_id"`
+	CreatedAt  time.Time   `json:"created_at"`
+	ExpiresAt  time.Time   `json:"expires_at"`
 	Candidates []Candidate `json:"candidates"`
 }
 
@@ -81,13 +81,15 @@ type atomFeed struct {
 }
 
 type atomEntry struct {
-	ID      string   `xml:"id"`
-	Title   string   `xml:"title"`
-	Updated string   `xml:"updated"`
+	ID        string `xml:"id"`
+	Title     string `xml:"title"`
+	Updated   string `xml:"updated"`
 	Published string `xml:"published"`
-	Author  struct { Name string `xml:"name"` } `xml:"author"`
+	Author    struct {
+		Name string `xml:"name"`
+	} `xml:"author"`
 	Links   []atomLink `xml:"link"`
-	Content string `xml:",innerxml"`
+	Content string     `xml:",innerxml"`
 }
 
 type atomLink struct {
@@ -106,10 +108,16 @@ func NewSpool(dir string, maxBytes int64, maxFiles int) (*Spool, error) {
 	if strings.TrimSpace(dir) == "" || maxBytes < maxManifest || maxFiles < 1 {
 		return nil, errors.New("invalid spool configuration")
 	}
-	if err := os.MkdirAll(dir, 0700); err != nil { return nil, err }
-	if err := os.Chmod(dir, 0700); err != nil { return nil, err }
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return nil, err
+	}
+	if err := os.Chmod(dir, 0700); err != nil {
+		return nil, err
+	}
 	s := &Spool{dir: dir, maxBytes: maxBytes, maxFiles: maxFiles}
-	if err := s.Cleanup(time.Now()); err != nil { return nil, err }
+	if err := s.Cleanup(time.Now()); err != nil {
+		return nil, err
+	}
 	return s, nil
 }
 
@@ -121,52 +129,88 @@ func (s *Spool) Cleanup(now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	entries, err := os.ReadDir(s.dir)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	for _, entry := range entries {
-		if entry.IsDir() { return fmt.Errorf("unexpected directory in spool") }
+		if entry.IsDir() {
+			return fmt.Errorf("unexpected directory in spool")
+		}
 		name := entry.Name()
 		info, err := entry.Info()
-		if err != nil { return err }
-		if !info.Mode().IsRegular() { return fmt.Errorf("non-regular spool entry") }
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("non-regular spool entry")
+		}
 		if strings.HasPrefix(name, ".manifest-") && strings.HasSuffix(name, ".tmp") {
-			if err := os.Remove(filepath.Join(s.dir, name)); err != nil { return err }
+			if err := os.Remove(filepath.Join(s.dir, name)); err != nil {
+				return err
+			}
 			continue
 		}
-		if !strings.HasSuffix(name, ".json") { return fmt.Errorf("unexpected file in spool") }
+		if !strings.HasSuffix(name, ".json") {
+			return fmt.Errorf("unexpected file in spool")
+		}
 		id := strings.TrimSuffix(name, ".json")
-		if !safeJobID(id) { return fmt.Errorf("unexpected spool filename") }
+		if !safeJobID(id) {
+			return fmt.Errorf("unexpected spool filename")
+		}
 		path := s.path(id)
 		if info.Size() > maxManifest {
-			if err := os.Remove(path); err != nil { return err }
+			if err := os.Remove(path); err != nil {
+				return err
+			}
 			continue
 		}
 		raw, err := os.ReadFile(path)
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		var manifest Manifest
 		if json.Unmarshal(raw, &manifest) != nil || manifest.JobID != id || manifest.ExpiresAt.IsZero() {
-			if err := os.Remove(path); err != nil { return err }
+			if err := os.Remove(path); err != nil {
+				return err
+			}
 			continue
 		}
 		if !manifest.ExpiresAt.After(now) {
-			if err := os.Remove(path); err != nil { return err }
+			if err := os.Remove(path); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
 }
 
 func (s *Spool) Get(id string, now time.Time) (*Manifest, error) {
-	if !safeJobID(id) { return nil, errors.New("invalid job id") }
+	if !safeJobID(id) {
+		return nil, errors.New("invalid job id")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	info, statErr := os.Stat(s.path(id))
-	if errors.Is(statErr, os.ErrNotExist) { return nil, nil }
-	if statErr != nil { return nil, statErr }
-	if !info.Mode().IsRegular() || info.Size() > maxManifest { return nil, errors.New("invalid spool manifest") }
+	if errors.Is(statErr, os.ErrNotExist) {
+		return nil, nil
+	}
+	if statErr != nil {
+		return nil, statErr
+	}
+	if !info.Mode().IsRegular() || info.Size() > maxManifest {
+		return nil, errors.New("invalid spool manifest")
+	}
 	raw, err := os.ReadFile(s.path(id))
-	if errors.Is(err, os.ErrNotExist) { return nil, nil }
-	if err != nil { return nil, err }
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
 	var m Manifest
-	if err := json.Unmarshal(raw, &m); err != nil { return nil, err }
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil, err
+	}
 	if m.JobID != id || !m.ExpiresAt.After(now) {
 		_ = os.Remove(s.path(id))
 		return nil, nil
@@ -175,45 +219,82 @@ func (s *Spool) Get(id string, now time.Time) (*Manifest, error) {
 }
 
 func (s *Spool) Delete(id string) error {
-	if !safeJobID(id) { return errors.New("invalid job id") }
+	if !safeJobID(id) {
+		return errors.New("invalid job id")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	err := os.Remove(s.path(id))
-	if errors.Is(err, os.ErrNotExist) { return nil }
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
 	return err
 }
 
 func (s *Spool) Put(m Manifest, now time.Time) error {
-	if !safeJobID(m.JobID) || !blogIDPattern.MatchString(m.BlogID) { return errors.New("invalid spool identity") }
-	if !m.ExpiresAt.After(now) || m.ExpiresAt.After(m.CreatedAt.Add(maxJobTTL)) { return errors.New("invalid manifest expiry") }
+	if !safeJobID(m.JobID) || !blogIDPattern.MatchString(m.BlogID) {
+		return errors.New("invalid spool identity")
+	}
+	if !m.ExpiresAt.After(now) || m.ExpiresAt.After(m.CreatedAt.Add(maxJobTTL)) {
+		return errors.New("invalid manifest expiry")
+	}
 	raw, err := json.Marshal(m)
-	if err != nil { return err }
-	if len(raw) > maxManifest { return errors.New("manifest exceeds size limit") }
+	if err != nil {
+		return err
+	}
+	if len(raw) > maxManifest {
+		return errors.New("manifest exceeds size limit")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	entries, err := os.ReadDir(s.dir)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	var used int64
 	var count int
 	for _, entry := range entries {
-		if entry.IsDir() { return errors.New("unexpected spool directory") }
+		if entry.IsDir() {
+			return errors.New("unexpected spool directory")
+		}
 		info, err := entry.Info()
-		if err != nil { return err }
-		if !info.Mode().IsRegular() { return errors.New("unexpected spool entry type") }
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return errors.New("unexpected spool entry type")
+		}
 		used += info.Size()
 		count++
 	}
-	if count >= s.maxFiles || used+int64(len(raw)) > s.maxBytes { return errors.New("spool quota exceeded") }
+	if count >= s.maxFiles || used+int64(len(raw)) > s.maxBytes {
+		return errors.New("spool quota exceeded")
+	}
 	tmp, err := os.CreateTemp(s.dir, ".manifest-*.tmp")
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	tmpName := tmp.Name()
 	defer os.Remove(tmpName)
-	if err := tmp.Chmod(0600); err != nil { tmp.Close(); return err }
-	if _, err := tmp.Write(raw); err != nil { tmp.Close(); return err }
-	if err := tmp.Sync(); err != nil { tmp.Close(); return err }
-	if err := tmp.Close(); err != nil { return err }
+	if err := tmp.Chmod(0600); err != nil {
+		tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(raw); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
 	if err := os.Link(tmpName, s.path(m.JobID)); err != nil {
-		if errors.Is(err, os.ErrExist) { return errors.New("job already exists") }
+		if errors.Is(err, os.ErrExist) {
+			return errors.New("job already exists")
+		}
 		return err
 	}
 	return nil
@@ -235,18 +316,24 @@ type Server struct {
 }
 
 func NewServer(cfg Config) (*Server, error) {
-	if len(cfg.HMACSecret) < 32 { return nil, errors.New("HMAC secret must be at least 32 bytes") }
-	if cfg.FeedBaseURL == "" { cfg.FeedBaseURL = "https://www.blogger.com/feeds" }
+	if len(cfg.HMACSecret) < 32 {
+		return nil, errors.New("HMAC secret must be at least 32 bytes")
+	}
+	if cfg.FeedBaseURL == "" {
+		cfg.FeedBaseURL = "https://www.blogger.com/feeds"
+	}
 	base, err := url.Parse(cfg.FeedBaseURL)
 	if err != nil || base.Scheme != "https" || base.Host != "www.blogger.com" || base.Path != "/feeds" {
 		return nil, errors.New("feed base URL must be the fixed Blogger HTTPS feed origin")
 	}
 	spool, err := NewSpool(cfg.SpoolDir, cfg.SpoolMaxBytes, cfg.SpoolMaxFiles)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	return &Server{
 		cfg: cfg, spool: spool, fetchBase: strings.TrimRight(cfg.FeedBaseURL, "/"),
-		client: &http.Client{Timeout: 12*time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }},
-		sem: make(chan struct{}, 1), nonces: make(map[string]time.Time), blogFetch: make(map[string]time.Time),
+		client: &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }},
+		sem:    make(chan struct{}, 1), nonces: make(map[string]time.Time), blogFetch: make(map[string]time.Time),
 	}, nil
 }
 
@@ -263,16 +350,28 @@ func (s *Server) authenticate(r *http.Request, body []byte, now time.Time) bool 
 	nonce := r.Header.Get("X-Testagram-Nonce")
 	sig := r.Header.Get("X-Testagram-Signature")
 	unix, err := strconv.ParseInt(ts, 10, 64)
-	if err != nil || nonce == "" || len(nonce) < 16 || len(nonce) > 128 || len(sig) != 64 { return false }
+	if err != nil || nonce == "" || len(nonce) < 16 || len(nonce) > 128 || len(sig) != 64 {
+		return false
+	}
 	requestTime := time.Unix(unix, 0)
-	if requestTime.Before(now.Add(-signatureSkew)) || requestTime.After(now.Add(signatureSkew)) { return false }
+	if requestTime.Before(now.Add(-signatureSkew)) || requestTime.After(now.Add(signatureSkew)) {
+		return false
+	}
 	expected, err := hex.DecodeString(s.signature(r.Method, r.URL.EscapedPath(), ts, nonce, body))
 	actual, decodeErr := hex.DecodeString(sig)
-	if err != nil || decodeErr != nil || !hmac.Equal(expected, actual) { return false }
+	if err != nil || decodeErr != nil || !hmac.Equal(expected, actual) {
+		return false
+	}
 	s.nonceMu.Lock()
 	defer s.nonceMu.Unlock()
-	for key, expiry := range s.nonces { if !expiry.After(now) { delete(s.nonces, key) } }
-	if _, exists := s.nonces[nonce]; exists { return false }
+	for key, expiry := range s.nonces {
+		if !expiry.After(now) {
+			delete(s.nonces, key)
+		}
+	}
+	if _, exists := s.nonces[nonce]; exists {
+		return false
+	}
 	s.nonces[nonce] = now.Add(signatureSkew)
 	return true
 }
@@ -284,123 +383,184 @@ func (s *Server) allowFetch(blogID string, now time.Time) bool {
 		s.windowAt = now
 		s.windowN = 0
 	}
-	if s.windowN >= 60 { return false }
-	if last, ok := s.blogFetch[blogID]; ok && now.Sub(last) < 5*time.Minute { return false }
+	if s.windowN >= 60 {
+		return false
+	}
+	if last, ok := s.blogFetch[blogID]; ok && now.Sub(last) < 5*time.Minute {
+		return false
+	}
 	s.blogFetch[blogID] = now
 	s.windowN++
-	for id, at := range s.blogFetch { if now.Sub(at) >= time.Hour { delete(s.blogFetch, id) } }
+	for id, at := range s.blogFetch {
+		if now.Sub(at) >= time.Hour {
+			delete(s.blogFetch, id)
+		}
+	}
 	return true
 }
 
 func (s *Server) handleJob(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost || r.URL.Path != "/v1/jobs" {
-		http.NotFound(w, r); return
+		http.NotFound(w, r)
+		return
 	}
 	if r.Header.Get("Content-Type") != "application/json" {
-		http.Error(w, "unsupported content type", http.StatusUnsupportedMediaType); return
+		http.Error(w, "unsupported content type", http.StatusUnsupportedMediaType)
+		return
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxRequestBytes+1))
-	if err != nil || len(body) > maxRequestBytes { http.Error(w, "request too large", http.StatusRequestEntityTooLarge); return }
+	if err != nil || len(body) > maxRequestBytes {
+		http.Error(w, "request too large", http.StatusRequestEntityTooLarge)
+		return
+	}
 	now := time.Now()
-	if !s.authenticate(r, body, now) { http.Error(w, "unauthorized", http.StatusUnauthorized); return }
+	if !s.authenticate(r, body, now) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
 	var input jobRequest
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&input); err != nil || !safeJobID(input.JobID) || !blogIDPattern.MatchString(input.BlogID) {
-		http.Error(w, "invalid job", http.StatusBadRequest); return
+		http.Error(w, "invalid job", http.StatusBadRequest)
+		return
 	}
 	s.jobMu.Lock()
 	defer s.jobMu.Unlock()
-	if err := s.spool.Cleanup(now); err != nil { http.Error(w, "spool unavailable", http.StatusServiceUnavailable); return }
+	if err := s.spool.Cleanup(now); err != nil {
+		http.Error(w, "spool unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	if cached, err := s.spool.Get(input.JobID, now); err != nil {
-		http.Error(w, "spool unavailable", http.StatusServiceUnavailable); return
+		http.Error(w, "spool unavailable", http.StatusServiceUnavailable)
+		return
 	} else if cached != nil {
-		writeJSON(w, http.StatusOK, cached); return
+		writeJSON(w, http.StatusOK, cached)
+		return
 	}
 	if !s.allowFetch(input.BlogID, now) {
-		http.Error(w, "Blogger feed rate limit reached", http.StatusTooManyRequests); return
+		http.Error(w, "Blogger feed rate limit reached", http.StatusTooManyRequests)
+		return
 	}
 	select {
 	case s.sem <- struct{}{}:
-		defer func(){ <-s.sem }()
+		defer func() { <-s.sem }()
 	default:
-		http.Error(w, "ingestion busy", http.StatusTooManyRequests); return
+		http.Error(w, "ingestion busy", http.StatusTooManyRequests)
+		return
 	}
 	candidates, err := s.fetchBloggerCandidates(r.Context(), input.BlogID)
 	if err != nil {
-		http.Error(w, "Blogger feed temporarily unavailable", http.StatusBadGateway); return
+		http.Error(w, "Blogger feed temporarily unavailable", http.StatusBadGateway)
+		return
 	}
-	if len(candidates) > maxCandidates { candidates = candidates[:maxCandidates] }
+	if len(candidates) > maxCandidates {
+		candidates = candidates[:maxCandidates]
+	}
 	manifest := Manifest{JobID: input.JobID, BlogID: input.BlogID, CreatedAt: now.UTC(), ExpiresAt: now.Add(maxJobTTL).UTC(), Candidates: candidates}
 	if err := s.spool.Put(manifest, now); err != nil {
-		if strings.Contains(err.Error(), "quota") { http.Error(w, "spool quota reached", http.StatusInsufficientStorage); return }
-		http.Error(w, "spool write failed", http.StatusServiceUnavailable); return
+		if strings.Contains(err.Error(), "quota") {
+			http.Error(w, "spool quota reached", http.StatusInsufficientStorage)
+			return
+		}
+		http.Error(w, "spool write failed", http.StatusServiceUnavailable)
+		return
 	}
 	writeJSON(w, http.StatusOK, manifest)
 }
 
 func (s *Server) handleJobDelete(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodDelete {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed); return
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
 	}
 	id := strings.TrimPrefix(r.URL.Path, "/v1/jobs/")
 	if strings.Contains(id, "/") || !safeJobID(id) {
-		http.Error(w, "invalid job id", http.StatusBadRequest); return
+		http.Error(w, "invalid job id", http.StatusBadRequest)
+		return
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 1))
 	if err != nil || len(body) != 0 {
-		http.Error(w, "delete body must be empty", http.StatusBadRequest); return
+		http.Error(w, "delete body must be empty", http.StatusBadRequest)
+		return
 	}
 	if !s.authenticate(r, body, time.Now()) {
-		http.Error(w, "unauthorized", http.StatusUnauthorized); return
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
 	}
 	if err := s.spool.Delete(id); err != nil {
-		http.Error(w, "spool delete failed", http.StatusServiceUnavailable); return
+		http.Error(w, "spool delete failed", http.StatusServiceUnavailable)
+		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) fetchBloggerCandidates(ctx context.Context, blogID string) ([]Candidate, error) {
-	if !blogIDPattern.MatchString(blogID) { return nil, errors.New("invalid Blogger blog id") }
+	if !blogIDPattern.MatchString(blogID) {
+		return nil, errors.New("invalid Blogger blog id")
+	}
 	feedURL := s.fetchBase + "/" + blogID + "/posts/default?alt=atom&max-results=100"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, feedURL, nil)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	req.Header.Set("Accept", "application/atom+xml, application/xml;q=0.9")
 	resp, err := s.client.Do(req)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK { return nil, fmt.Errorf("Blogger returned status %d", resp.StatusCode) }
-	if resp.ContentLength > maxFeedBytes { return nil, errors.New("Blogger feed too large") }
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("Blogger returned status %d", resp.StatusCode)
+	}
+	if resp.ContentLength > maxFeedBytes {
+		return nil, errors.New("Blogger feed too large")
+	}
 	contentType := strings.ToLower(resp.Header.Get("Content-Type"))
-	if !strings.Contains(contentType, "xml") && !strings.Contains(contentType, "atom") { return nil, errors.New("Blogger feed is not XML") }
+	if !strings.Contains(contentType, "xml") && !strings.Contains(contentType, "atom") {
+		return nil, errors.New("Blogger feed is not XML")
+	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxFeedBytes+1))
-	if err != nil || len(raw) > maxFeedBytes { return nil, errors.New("Blogger feed exceeds limit") }
+	if err != nil || len(raw) > maxFeedBytes {
+		return nil, errors.New("Blogger feed exceeds limit")
+	}
 	var feed atomFeed
-	if err := xml.Unmarshal(raw, &feed); err != nil { return nil, err }
+	if err := xml.Unmarshal(raw, &feed); err != nil {
+		return nil, err
+	}
 	out := make([]Candidate, 0, len(feed.Entries))
 	for _, entry := range feed.Entries {
 		match := postIDPattern.FindStringSubmatch(entry.ID)
-		if len(match) != 3 || match[1] != blogID { continue }
+		if len(match) != 3 || match[1] != blogID {
+			continue
+		}
 		postURL := ""
 		for _, link := range entry.Links {
 			if link.Rel == "alternate" && link.Href != "" {
 				u, err := url.Parse(link.Href)
 				if err == nil && u.Scheme == "https" && u.User == nil && u.Port() == "" &&
 					u.Hostname() != "" && u.Hostname() != "localhost" && !strings.HasSuffix(u.Hostname(), ".localhost") {
-					postURL = u.String(); break
+					postURL = u.String()
+					break
 				}
 			}
 		}
-		if postURL == "" { continue }
+		if postURL == "" {
+			continue
+		}
 		content := html.UnescapeString(entry.Content)
-		if !videoPattern.MatchString(content) { continue }
+		if !videoPattern.MatchString(content) {
+			continue
+		}
 		hash := sha256.Sum256([]byte(content))
 		out = append(out, Candidate{
 			PostID: match[2], PostURL: postURL, Title: truncate(entry.Title, 300),
 			Author: truncate(entry.Author.Name, 120), Published: entry.Published, Updated: entry.Updated,
 			HasVideo: videoPattern.MatchString(content), ContentHash: hex.EncodeToString(hash[:]),
 		})
-		if len(out) >= maxCandidates { break }
+		if len(out) >= maxCandidates {
+			break
+		}
 	}
 	return out, nil
 }
@@ -408,7 +568,9 @@ func (s *Server) fetchBloggerCandidates(ctx context.Context, blogID string) ([]C
 func truncate(value string, limit int) string {
 	value = strings.TrimSpace(value)
 	runes := []rune(value)
-	if len(runes) > limit { return string(runes[:limit]) }
+	if len(runes) > limit {
+		return string(runes[:limit])
+	}
 	return value
 }
 
@@ -422,7 +584,10 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet { http.Error(w, "method not allowed", http.StatusMethodNotAllowed); return }
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("/v1/jobs", s.handleJob)
@@ -432,51 +597,73 @@ func (s *Server) Handler() http.Handler {
 
 func envInt(name string, fallback int64) int64 {
 	value := strings.TrimSpace(os.Getenv(name))
-	if value == "" { return fallback }
+	if value == "" {
+		return fallback
+	}
 	parsed, err := strconv.ParseInt(value, 10, 64)
-	if err != nil || parsed <= 0 { return fallback }
+	if err != nil || parsed <= 0 {
+		return fallback
+	}
 	return parsed
 }
 
 func run() error {
 	secret := []byte(os.Getenv("TESTAGRAM_INGEST_HMAC_KEY"))
-	if len(secret) < 32 { return errors.New("TESTAGRAM_INGEST_HMAC_KEY must be configured with at least 32 bytes") }
+	if len(secret) < 32 {
+		return errors.New("TESTAGRAM_INGEST_HMAC_KEY must be configured with at least 32 bytes")
+	}
 	cfg := Config{
-		ListenAddr: env("INGEST_LISTEN_ADDR", "127.0.0.1:8788"),
-		SpoolDir: env("INGEST_SPOOL_DIR", "/var/lib/testagram-video-ingest/spool"),
+		ListenAddr:    env("INGEST_LISTEN_ADDR", "127.0.0.1:8788"),
+		SpoolDir:      env("INGEST_SPOOL_DIR", "/var/lib/testagram-video-ingest/spool"),
 		SpoolMaxBytes: envInt("INGEST_SPOOL_MAX_BYTES", 10<<20),
 		SpoolMaxFiles: int(envInt("INGEST_SPOOL_MAX_FILES", 100)),
-		HMACSecret: secret,
+		HMACSecret:    secret,
 	}
 	server, err := NewServer(cfg)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	go func(){
-		ticker := time.NewTicker(15*time.Minute)
+	go func() {
+		ticker := time.NewTicker(15 * time.Minute)
 		defer ticker.Stop()
 		for {
 			select {
-			case <-ctx.Done(): return
+			case <-ctx.Done():
+				return
 			case now := <-ticker.C:
-				if err := server.spool.Cleanup(now); err != nil { log.Printf("spool cleanup failed; admission will fail closed: %v", err) }
+				if err := server.spool.Cleanup(now); err != nil {
+					log.Printf("spool cleanup failed; admission will fail closed: %v", err)
+				}
 			}
 		}
 	}()
-	httpServer := &http.Server{Addr: cfg.ListenAddr, Handler: server.Handler(), ReadHeaderTimeout: 5*time.Second, ReadTimeout: 15*time.Second, WriteTimeout: 15*time.Second, IdleTimeout: 30*time.Second, MaxHeaderBytes: 16<<10}
-	go func(){ <-ctx.Done(); shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second); defer cancel(); _ = httpServer.Shutdown(shutdownCtx) }()
+	httpServer := &http.Server{Addr: cfg.ListenAddr, Handler: server.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = httpServer.Shutdown(shutdownCtx)
+	}()
 	log.Printf("video feed metadata worker listening on %s", cfg.ListenAddr)
 	err = httpServer.ListenAndServe()
-	if errors.Is(err, http.ErrServerClosed) { return nil }
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
 	return err
 }
 
 func env(name, fallback string) string {
 	value := strings.TrimSpace(os.Getenv(name))
-	if value == "" { return fallback }
+	if value == "" {
+		return fallback
+	}
 	return value
 }
 
 func main() {
-	if err := run(); err != nil { log.Fatal(err) }
+	if err := run(); err != nil {
+		log.Fatal(err)
+	}
 }
