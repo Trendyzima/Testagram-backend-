@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -94,8 +95,11 @@ func TestFeedParserReturnsOnlyVideoMetadata(t *testing.T) {
 	var feed atomFeed
 	if err := xml.Unmarshal([]byte(content), &feed); err != nil { t.Fatal(err) }
 	if len(feed.Entries) != 1 { t.Fatalf("got %d entries", len(feed.Entries)) }
-	if !videoPattern.MatchString(feed.Entries[0].Content) { t.Fatal("video marker not detected") }
-	if strings.Contains(feed.Entries[0].Content, "player") == false { t.Fatal("fixture content missing") }
+	decoded := html.UnescapeString(feed.Entries[0].Content)
+	if !videoPattern.MatchString(decoded) { t.Fatal("video marker not detected") }
+	match := postIDPattern.FindStringSubmatch(feed.Entries[0].ID)
+	if len(match) != 3 || match[1] != "123456789012345" || match[2] != "987654321098765" { t.Fatalf("wrong blog/post binding: %#v", match) }
+	if strings.Contains(decoded, "player") == false { t.Fatal("fixture content missing") }
 	hash := sha256.Sum256([]byte(feed.Entries[0].Content))
 	if hex.EncodeToString(hash[:]) == "" { t.Fatal("content hash missing") }
 }
