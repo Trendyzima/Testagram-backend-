@@ -27,7 +27,7 @@ from urllib.parse import urlparse
 MAX_JOB_BYTES = 64 * 1024
 MAX_SOURCES = 20
 MAX_FEED_BYTES = 1_200_000
-MAX_TOTAL_BYTES = 12_000_000
+MAX_TOTAL_BYTES = MAX_FEED_BYTES * MAX_SOURCES
 MAX_ENTRIES = 100
 MAX_CANDIDATES = 20
 FETCH_TIMEOUT_SECONDS = 12
@@ -84,7 +84,7 @@ def public_https_url(value: str) -> str:
 
 class SafeRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        public_https_url(newurl)
+        blogspot_feed_url(newurl)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -107,8 +107,19 @@ def bounded_fetch(url: str) -> bytes:
         return body
 
 
-def normalized_feed_url(value: str) -> str:
+def blogspot_feed_url(value: str) -> str:
     safe = public_https_url(value)
+    parsed = urllib.parse.urlsplit(safe)
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if host != "blogspot.com" and not host.endswith(".blogspot.com"):
+        raise JobError("temporary discovery accepts only Blogger-hosted blogspot.com feed origins")
+    if parsed.path.rstrip("/") != "/feeds/posts/default":
+        raise JobError("only the canonical Blogger Atom posts feed may be fetched")
+    return safe
+
+
+def normalized_feed_url(value: str) -> str:
+    safe = blogspot_feed_url(value)
     parsed = urllib.parse.urlsplit(safe)
     query = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
     query = [(k, v) for k, v in query if k.lower() not in {"max-results", "alt"}]
