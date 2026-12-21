@@ -1,5 +1,12 @@
 # TESTAGRAM-VIDEO-WORKER — isolated InstaBox ingestion component
 
+## Purpose in the Testagram ecosystem
+
+A narrowly isolated, optional InstaBox video-discovery worker. It scans a bounded set of public Blogger Atom feeds for video metadata and submits candidate hints to Main. Main re-fetches and validates every candidate using the member's existing grant, verifies blog ownership/visibility, and writes the durable catalogue.
+
+**Boundary:** It is not Testagram's production backend, database, media origin, OAuth authority or public API. It downloads no video bytes, holds no persistent catalogue, and must never revive the retired all-in-one VPS/Postgres/MinIO stack.
+
+
 ## Testagram's current nine-repository architecture (owner-approved)
 
 This current contract supersedes older README references to six, seven or eight repositories and any conflicting historical deployment topology.
