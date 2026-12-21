@@ -50,7 +50,7 @@ func TestSpoolExpiresAndRemovesManifest(t *testing.T) {
 	now := time.Now()
 	m := Manifest{JobID:"job_1234567890123456",BlogID:"123456789012345",CreatedAt:now,ExpiresAt:now.Add(maxJobTTL),Candidates:[]Candidate{}}
 	if err := s.Put(m, now); err != nil { t.Fatal(err) }
-	if _, err := os.Stat(s.path(m.JobID)); err != nil { t.Fatal(err) }
+	if _, err := os.Stat(s.spool.path(m.JobID)); err != nil { t.Fatal(err) }
 	if err := s.Cleanup(now.Add(maxJobTTL + time.Second)); err != nil { t.Fatal(err) }
 	if _, err := os.Stat(s.path(m.JobID)); !os.IsNotExist(err) { t.Fatalf("expired manifest remains: %v", err) }
 }
