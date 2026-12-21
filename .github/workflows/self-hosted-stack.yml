@@ -57,6 +57,7 @@ concurrency:
 
 jobs:
   compose-validation:
+    if: false # Retired: the self-hosted/VPS stack is not a Testagram runtime or release target.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
