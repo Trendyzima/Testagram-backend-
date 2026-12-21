@@ -280,3 +280,32 @@ func TestJobRejectsCRLFConditionalValidators(t *testing.T) {
 		t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
 	}
 }
+
+func TestLoadHMACSecretFromMountedFile(t *testing.T) {
+	secret := bytes.Repeat([]byte{0x5a}, 32)
+	path := filepath.Join(t.TempDir(), "hmac.key")
+	if err := os.WriteFile(path, secret, 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TESTAGRAM_INGEST_HMAC_KEY", "")
+	t.Setenv("TESTAGRAM_INGEST_HMAC_KEY_FILE", path)
+	got, err := loadHMACSecret()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, secret) {
+		t.Fatal("mounted HMAC secret bytes changed")
+	}
+}
+
+func TestLoadHMACSecretRejectsShortMountedFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "short.key")
+	if err := os.WriteFile(path, []byte("too-short"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TESTAGRAM_INGEST_HMAC_KEY", "")
+	t.Setenv("TESTAGRAM_INGEST_HMAC_KEY_FILE", path)
+	if _, err := loadHMACSecret(); err == nil {
+		t.Fatal("short mounted HMAC key was accepted")
+	}
+}
