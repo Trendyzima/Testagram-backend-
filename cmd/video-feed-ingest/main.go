@@ -71,8 +71,10 @@ type Manifest struct {
 }
 
 type jobRequest struct {
-	JobID  string `json:"job_id"`
-	BlogID string `json:"blog_id"`
+	JobID        string `json:"job_id"`
+	BlogID       string `json:"blog_id"`
+	ETag         string `json:"etag,omitempty"`
+	LastModified string `json:"last_modified,omitempty"`
 }
 
 type atomFeed struct {
@@ -562,7 +564,7 @@ func (s *Server) fetchBloggerCandidates(ctx context.Context, blogID string) ([]C
 			break
 		}
 	}
-	return out, nil
+	return out, resp.Header.Get("ETag"), resp.Header.Get("Last-Modified"), nil
 }
 
 func truncate(value string, limit int) string {
