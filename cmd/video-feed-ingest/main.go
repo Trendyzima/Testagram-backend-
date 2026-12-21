@@ -87,8 +87,7 @@ type atomEntry struct {
 	Published string `xml:"published"`
 	Author  struct { Name string `xml:"name"` } `xml:"author"`
 	Links   []atomLink `xml:"link"`
-	Content string `xml:"content,innerxml"`
-	Summary string `xml:"summary,innerxml"`
+	Content string `xml:",innerxml"`
 }
 
 type atomLink struct {
@@ -393,7 +392,7 @@ func (s *Server) fetchBloggerCandidates(ctx context.Context, blogID string) ([]C
 			}
 		}
 		if postURL == "" { continue }
-		content := html.UnescapeString(entry.Content + entry.Summary)
+		content := html.UnescapeString(entry.Content)
 		if !videoPattern.MatchString(content) { continue }
 		hash := sha256.Sum256([]byte(content))
 		out = append(out, Candidate{
