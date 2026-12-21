@@ -27,3 +27,14 @@ jobs:
         run: |
           node --check infra/cloudflare-api-gateway/src/index.mjs
           node --test infra/cloudflare-api-gateway/test/index.test.mjs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile and test bounded video discovery worker
+        run: |
+          python -m py_compile video-ingestion/worker.py video-ingestion/test_worker.py
+          python -m unittest discover -s video-ingestion -p 'test_*.py' -v
+      - name: Build isolated video worker container
+        run: |
+          docker build --pull -t testagram-video-ingestion:ci video-ingestion
+          test "$(docker image inspect testagram-video-ingestion:ci --format '{{.Config.User}}')" = "10001:10001"
