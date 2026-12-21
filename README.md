@@ -39,7 +39,7 @@ This current contract supersedes older README references to six, seven or eight 
 - Wake only for real bounded jobs; no artificial keepalive probes or endless resume loops.
 - Enforce job deadlines, concurrency limits, download byte caps, CPU/memory limits, disk watermarks, per-job scratch directories, log rotation and cleanup on success, failure, timeout and restart.
 - Persist checkpoints and accepted metadata outside the worker before deleting scratch data. Never delete persistent databases, volumes or user media during cleanup.
-- Stop or pause the worker after each batch. Disposable-machine deletion is allowed only after proving no durable state is stored on that machine.
+- Allow provider auto-pause after each bounded batch. The orchestration runs hourly so even the default 30-minute idle policy can suspend the machine between jobs; it never wakes an operator-stopped machine. Disposable-machine deletion is allowed only after proving no durable state is stored on that machine.
 - Keep secrets in approved GitHub Actions/Worker secret stores. Never put InstaBox credentials, Google grants or service tokens in client code, logs or committed files.
 - Existing authentication, member-owned Blogger ownership and canonical production domains remain unchanged.
 
