@@ -1,16 +1,10 @@
-name: Deploy Testagram InstaBox Sentinel
+name: Validate retired InstaBox Sentinel (no deployment)
 
 on:
   pull_request:
     paths:
       - "infra/instabox-sentinel/**"
       - ".github/workflows/deploy-instabox-sentinel.yml"
-  push:
-    branches: [main]
-    paths:
-      - "infra/instabox-sentinel/**"
-      - ".github/workflows/deploy-instabox-sentinel.yml"
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -21,6 +15,7 @@ concurrency:
 
 jobs:
   test-and-deploy:
+    if: github.event_name == 'pull_request' # CI validation only; production Worker and webhook deployment retired.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
