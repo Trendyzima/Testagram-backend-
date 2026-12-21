@@ -47,8 +47,8 @@ jobs:
           push: true
           platforms: linux/amd64
           tags: |
-            ghcr.io/${{ github.repository_owner }}/testagram-video-feed-ingest:${{ inputs.release_tag }}
-            ghcr.io/${{ github.repository_owner }}/testagram-video-feed-ingest:sha-${{ github.sha }}
+            ghcr.io/trendyzima/testagram-video-feed-ingest:${{ inputs.release_tag }}
+            ghcr.io/trendyzima/testagram-video-feed-ingest:sha-${{ github.sha }}
           provenance: true
           sbom: true
           cache-from: type=gha
@@ -56,7 +56,7 @@ jobs:
       - name: Report immutable image reference
         env:
           DIGEST: ${{ steps.image.outputs.digest }}
-          OWNER: ${{ github.repository_owner }}
+          OWNER: trendyzima
         run: |
           test -n "$DIGEST"
           echo "Published worker image digest: ghcr.io/$OWNER/testagram-video-feed-ingest@$DIGEST"
