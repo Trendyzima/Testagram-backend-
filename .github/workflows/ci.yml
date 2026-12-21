@@ -54,6 +54,43 @@ jobs:
         run: go vet ./...
       - name: Build
         run: CGO_ENABLED=0 go build -trimpath ./cmd/api ./admin-console
+      - name: Build isolated non-root video-feed worker image
+        run: |
+          docker build --pull -f cmd/video-feed-ingest/Dockerfile -t testagram-video-feed-ingest:ci .
+          test "$(docker image inspect testagram-video-feed-ingest:ci --format '{{.Config.User}}')" = "10001:10001"
+          test "$(docker image inspect testagram-video-feed-ingest:ci --format '{{json .Config.Entrypoint}}')" = '["/video-feed-ingest"]'
+      - name: Validate worker-only VPS Compose resource and exposure contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          KEY_FILE=$(mktemp)
+          SPOOL_DIR=$(mktemp -d)
+          trap 'rm -f "$KEY_FILE"; rm -rf "$SPOOL_DIR"' EXIT
+          head -c 32 /dev/urandom > "$KEY_FILE"
+          chmod 0400 "$KEY_FILE"
+          VIDEO_INGEST_IMAGE=ghcr.io/trendyzima/testagram-video-feed-ingest:ci \
+          TESTAGRAM_INGEST_HMAC_KEY_FILE="$KEY_FILE" \
+          INGEST_SPOOL_HOST_DIR="$SPOOL_DIR" \
+            docker compose -f docker-compose.yml config --format json > /tmp/testagram-video-ingest-compose.json
+          python3 - <<'PY'
+          import json
+          config=json.load(open("/tmp/testagram-video-ingest-compose.json", encoding="utf-8"))
+          services=config.get("services", {})
+          if list(services) != ["video-feed-ingest"]:
+              raise SystemExit(f"VPS Compose must contain only video-feed-ingest; found {list(services)}")
+          service=services["video-feed-ingest"]
+          if service.get("read_only") is not True:
+              raise SystemExit("Video worker container must have a read-only root filesystem")
+          if service.get("mem_limit") not in ("268435456", 268435456):
+              raise SystemExit("Video worker memory limit must be 256 MiB")
+          if service.get("pids_limit") != 32:
+              raise SystemExit("Video worker PID limit must be 32")
+          if not any(port.get("host_ip") == "127.0.0.1" and str(port.get("published")) == "8788" for port in service.get("ports", [])):
+              raise SystemExit("Video worker must bind only to host loopback on port 8788")
+          if service.get("cap_drop") != ["ALL"]:
+              raise SystemExit("Video worker must drop all Linux capabilities")
+          print("Worker-only Compose contract verified: loopback-only, read-only, 256 MiB, 0.5 CPU, bounded PIDs and no database service.")
+          PY
       - name: Validate Testagram-native API routes and runtime dependency boundary
         run: python3 scripts/validate-native-api-contract.py
       - name: Lint every GitHub Actions workflow

@@ -651,10 +651,28 @@ func envInt(name string, fallback int64) int64 {
 	return parsed
 }
 
-func run() error {
+func loadHMACSecret() ([]byte, error) {
+	if secretFile := strings.TrimSpace(os.Getenv("TESTAGRAM_INGEST_HMAC_KEY_FILE")); secretFile != "" {
+		secret, err := os.ReadFile(secretFile)
+		if err != nil {
+			return nil, fmt.Errorf("read TESTAGRAM_INGEST_HMAC_KEY_FILE: %w", err)
+		}
+		if len(secret) < 32 {
+			return nil, errors.New("HMAC key file must contain at least 32 raw bytes")
+		}
+		return secret, nil
+	}
 	secret := []byte(os.Getenv("TESTAGRAM_INGEST_HMAC_KEY"))
 	if len(secret) < 32 {
-		return errors.New("TESTAGRAM_INGEST_HMAC_KEY must be configured with at least 32 bytes")
+		return nil, errors.New("TESTAGRAM_INGEST_HMAC_KEY or TESTAGRAM_INGEST_HMAC_KEY_FILE must provide at least 32 bytes")
+	}
+	return secret, nil
+}
+
+func run() error {
+	secret, err := loadHMACSecret()
+	if err != nil {
+		return err
 	}
 	cfg := Config{
 		ListenAddr:    env("INGEST_LISTEN_ADDR", "127.0.0.1:8788"),
