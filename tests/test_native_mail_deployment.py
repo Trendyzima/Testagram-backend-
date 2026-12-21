@@ -224,7 +224,7 @@ class NativeMailDeploymentTest(unittest.TestCase):
         self.assertIn("always()", deploy)
         self.assertIn("needs: [validate, diagnose-native-mail-egress]", deploy)
         self.assertIn("if: false # Retired: no InstaBox/VPS production deployment is permitted.", deploy)
-        self.assertIn("needs.validate.result == 'success'", deploy)
+        self.assertNotIn("needs.validate.result == 'success'", deploy)
         self.assertNotIn("needs['diagnose-native-mail-egress'].result", deploy)
         self.assertIn("remote deployment performs its own live SMTP preflight", deploy)
         self.assertIn("keeps native mail fail-closed", deploy)
