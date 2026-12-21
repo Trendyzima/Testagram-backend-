@@ -5,9 +5,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/xml"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -114,4 +116,32 @@ func TestManifestJSONHasNoMediaBytesOrOAuthSecrets(t *testing.T) {
 	for _, forbidden := range []string{"video_bytes","access_token","refresh_token","oauth","cookie","Authorization"} {
 		if strings.Contains(strings.ToLower(string(raw)), strings.ToLower(forbidden)) { t.Fatalf("manifest contains forbidden field %q", forbidden) }
 	}
+}
+
+func TestSpoolDeleteIsIdempotent(t *testing.T) {
+	s, err := NewSpool(filepath.Join(t.TempDir(), "spool"), 1<<20, 10)
+	if err != nil { t.Fatal(err) }
+	now := time.Now()
+	m := Manifest{JobID:"job_3234567890123456",BlogID:"123456789012345",CreatedAt:now,ExpiresAt:now.Add(time.Hour)}
+	if err := s.Put(m, now); err != nil { t.Fatal(err) }
+	if err := s.Delete(m.JobID); err != nil { t.Fatal(err) }
+	if err := s.Delete(m.JobID); err != nil { t.Fatalf("second delete should be idempotent: %v", err) }
+	if _, err := os.Stat(s.path(m.JobID)); !os.IsNotExist(err) { t.Fatalf("manifest remains: %v", err) }
+}
+
+func TestDeleteEndpointRequiresSignedEmptyRequest(t *testing.T) {
+	s := testServer(t)
+	now := time.Now()
+	m := Manifest{JobID:"job_4234567890123456",BlogID:"123456789012345",CreatedAt:now,ExpiresAt:now.Add(time.Hour)}
+	if err := s.spool.Put(m, now); err != nil { t.Fatal(err) }
+	r := httptest.NewRequest(http.MethodDelete, "/v1/jobs/"+m.JobID, nil)
+	ts := fmtInt(now.Unix())
+	nonce := "nonce-delete-123456789"
+	r.Header.Set("X-Testagram-Timestamp", ts)
+	r.Header.Set("X-Testagram-Nonce", nonce)
+	r.Header.Set("X-Testagram-Signature", s.signature(http.MethodDelete, r.URL.EscapedPath(), ts, nonce, nil))
+	w := httptest.NewRecorder()
+	s.handleJobDelete(w, r)
+	if w.Code != http.StatusNoContent { t.Fatalf("expected 204, got %d: %s", w.Code, w.Body.String()) }
+	if _, err := os.Stat(s.path(m.JobID)); !os.IsNotExist(err) { t.Fatalf("manifest remains: %v", err) }
 }
