@@ -387,10 +387,10 @@ func (s *Server) allowFetch(blogID string, now time.Time) bool {
 		s.windowAt = now
 		s.windowN = 0
 	}
-	if s.windowN >= 60 {
+	if s.windowN >= 12 {
 		return false
 	}
-	if last, ok := s.blogFetch[blogID]; ok && now.Sub(last) < 5*time.Minute {
+	if last, ok := s.blogFetch[blogID]; ok && now.Sub(last) < 15*time.Minute {
 		return false
 	}
 	s.blogFetch[blogID] = now
