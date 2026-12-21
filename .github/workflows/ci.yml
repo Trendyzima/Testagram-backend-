@@ -658,7 +658,8 @@ jobs:
         run: docker stop testagram-social-schema-ci || true
 
   compose:
-    name: Self-hosted Compose validation
+    name: Legacy self-hosted Compose validation (retired)
+    if: false # Retired: the self-hosted/VPS stack is not a Testagram runtime or release target.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
