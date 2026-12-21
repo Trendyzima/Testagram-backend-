@@ -18,11 +18,14 @@ class VideoWorkerTests(unittest.TestCase):
             with self.assertRaises(worker.JobError):
                 worker.public_https_url(url)
 
-    def test_feed_url_is_bounded_to_atom_page(self):
+    def test_feed_url_is_bounded_to_atom_page_and_blogspot_origin(self):
         value = worker.normalized_feed_url("https://example.blogspot.com/feeds/posts/default?alt=json")
         self.assertIn("max-results=100", value)
         self.assertIn("alt=atom", value)
         self.assertNotIn("alt=json", value)
+        for unsafe in ("https://attacker.example/feeds/posts/default", "https://example.blogspot.com/other/path"):
+            with self.assertRaises(worker.JobError):
+                worker.normalized_feed_url(unsafe)
 
     def test_extracts_only_native_blogger_video_candidates(self):
         xml = b"""<?xml version='1.0'?>
@@ -60,7 +63,7 @@ class VideoWorkerTests(unittest.TestCase):
 
     def test_result_never_downloads_video_bytes(self):
         self.assertEqual(worker.MAX_FEED_BYTES, 1_200_000)
-        self.assertEqual(worker.MAX_TOTAL_BYTES, 12_000_000)
+        self.assertEqual(worker.MAX_TOTAL_BYTES, 24_000_000)
         self.assertEqual(worker.MAX_WORKERS, 3)
         self.assertEqual(worker.MAX_CANDIDATES, 20)
 
