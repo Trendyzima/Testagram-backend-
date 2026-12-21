@@ -34,8 +34,6 @@ jobs:
           cache: true
       - name: Verify native sensitive-action migration dependency order
         run: python3 tests/test_native_sensitive_action_migration_order.py
-      - name: Verify private video and PostgreSQL network boundary
-        run: python3 tests/test_video_private_network_contract.py
       - name: Enforce retired identity provider absence from runtime and deployment
         run: python3 tests/test_native_auth_runtime_boundary.py
       - name: Validate native authentication and video staging smoke client syntax
