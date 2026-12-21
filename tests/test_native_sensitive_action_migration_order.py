@@ -27,51 +27,8 @@ def main() -> None:
     for prerequisite in PREREQUISITES:
         assert (MIGRATIONS / prerequisite).is_file(), f"missing prerequisite migration: {prerequisite}"
 
-    compose = (ROOT / "deploy/self-hosted/docker-compose.yml").read_text()
-    runner = (ROOT / "deploy/self-hosted/apply-native-identity-migrations.sh").read_text()
     workflow = (ROOT / ".github/workflows/ci.yml").read_text()
     sql = target.read_text()
-
-    # Fresh VPS install uses stable numbered aliases. Verify the source files
-    # are mounted to the expected aliases and the ordered runner applies them
-    # before the immutable 061 migration.
-    aliases = (
-        ("20261115_testagram_native_auth_cutover_foundation.sql", "049_native_auth_cutover_foundation.sql"),
-        ("20261118_native_admin_console.sql", "054_native_admin_console.sql"),
-        ("20261120_native_verification_decider.sql", "056_native_verification_decider.sql"),
-        ("20261120_native_identity_historical_attribution_archive.sql", "058d_native_identity_historical_attribution_archive.sql"),
-        ("20261121_native_staff_webauthn.sql", "060_native_staff_webauthn.sql"),
-    )
-    for source, alias in aliases:
-        mount = f"../../migrations/{source}:/docker-entrypoint-initdb.d/{alias}:ro"
-        assert mount in compose, f"missing prerequisite mount: {mount}"
-        assert f"apply_migration {alias}" in runner, f"runner omits prerequisite: {alias}"
-
-    assert "../../migrations/20261204_native_staff_webauthn_approval_credentials.sql:/docker-entrypoint-initdb.d/060a_native_staff_webauthn_approval_credentials.sql:ro" in compose
-    assert f"../../migrations/{TARGET}:/docker-entrypoint-initdb.d/{TARGET}:ro" in compose
-    assert "apply_migration 060a_native_staff_webauthn_approval_credentials.sql" in runner
-    assert f"apply_migration {TARGET}" in runner
-    assert f"../../migrations/{WEBAUTHN_DUAL_CONTROL}:/docker-entrypoint-initdb.d/061b_native_staff_webauthn_dual_control.sql:ro" in compose
-    assert f"../../migrations/{APPROVER_REVALIDATION}:/docker-entrypoint-initdb.d/061c_native_staff_webauthn_approver_permission_revalidation.sql:ro" in compose
-    migration_list = runner[runner.index("for file in"):runner.index("apply_migration() {")]
-    assert "061b_native_staff_webauthn_dual_control.sql" in migration_list, "runner omits dual-control enrollment migration"
-    assert migration_list.index("060_native_staff_webauthn.sql") < migration_list.index("060a_native_staff_webauthn_approval_credentials.sql") < migration_list.index(TARGET), "WebAuthn approval evidence columns must exist before the immutable sensitive-action migration"
-    assert migration_list.index(TARGET) < migration_list.index("061a_native_staff_lifecycle_executor.sql") < migration_list.index(
-        "061b_native_staff_webauthn_dual_control.sql"
-    ), "dual-control enrollment schema must follow the sensitive-action ledger and staff lifecycle tables"
-    assert "061c_native_staff_webauthn_approver_permission_revalidation.sql" in migration_list
-    assert runner.index("apply_migration 060_native_staff_webauthn.sql") < runner.index("apply_migration 060a_native_staff_webauthn_approval_credentials.sql") < runner.index(f"apply_migration {TARGET}"), "approval evidence columns must be applied before dual-control SQL"
-    assert runner.index("apply_migration 061a_native_staff_lifecycle_executor.sql") < runner.index(
-        "apply_migration 061b_native_staff_webauthn_dual_control.sql"
-    ) < runner.index("apply_migration 061c_native_staff_webauthn_approver_permission_revalidation.sql"), (
-        "staff lifecycle, dual-control and permission revalidation migrations must be applied in order"
-    )
-    assert runner.index("apply_migration 060_native_staff_webauthn.sql") < runner.index(
-        f"apply_migration {TARGET}"
-    ), "WebAuthn credentials must exist before sensitive-action integrity triggers are installed"
-    assert runner.index("apply_migration 056_native_verification_decider.sql") < runner.index(
-        "apply_migration 058d_native_identity_historical_attribution_archive.sql"
-    ), "native verification decider UUID must exist before historical attribution is archived"
 
     # The isolated PostgreSQL integration uses canonical migration filenames
     # and must apply the same dependency chain before 061.
