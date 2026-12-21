@@ -1,3 +1,55 @@
+# TESTAGRAM-VIDEO-WORKER — isolated InstaBox ingestion component
+
+## Testagram's current nine-repository architecture (owner-approved)
+
+This current contract supersedes older README references to six, seven or eight repositories and any conflicting historical deployment topology.
+
+| Repository | Responsibility | Runtime boundary |
+|---|---|---|
+| blogger-and-GitHub- | Main webapp, sole production API, identity, authorization, D1 video catalogue, feeds, Blogger integration and releases | Sole product runtime |
+| testagram-flutter-client- | Android/mobile UX, device media selection, native playback and client state | Client only; consumes Main APIs |
+| testagram-api | Versioned API contracts, event schemas, OpenAPI, SDKs and compatibility rules | Contract authority; no runtime |
+| actions-rank | Cross-repository CI, bounded ingestion orchestration, resource-policy checks and offline ranking evaluation | GitHub Actions control plane |
+| federation | ActivityPub/WebFinger protocol primitives and serialization | Library; Main owns execution and identity |
+| cdn- | Media-origin compatibility, HTTP range, cache and playback conformance tests | Compatibility tooling; no canonical media store |
+| the-algorithm | Deterministic ranking logic, research and offline evaluation | No independent public ranking runtime |
+| communitynotes | Community context/notes methodology, scoring research and offline evaluation | Main owns notes and moderation state |
+| Testagram-backend- | Isolated temporary InstaBox video-discovery/validation worker and reusable ingestion logic | Optional bounded worker; not a second product backend |
+
+### Unified video ingestion and delivery
+
+1. Main is authoritative for member identity, Google/Blogger grants, connected blog IDs, ownership, public visibility, the durable D1 video catalogue, feed APIs and deployment.
+2. Actions Rank schedules or dispatches bounded jobs. The dedicated InstaBox worker in Testagram-backend- fetches Blogger post metadata and validates eligible video references; it does not own users, sessions, social records or the permanent catalogue.
+3. Worker results use a versioned Testagram API contract. Main independently revalidates the member/blog/post relationship, visibility, canonical source and idempotency before upserting metadata.
+4. Blogger remains the canonical binary host for public Blogger videos. D1 stores durable metadata and stable pagination keys, not video bytes. No temporary worker URL may enter a public feed.
+5. The webapp and Flutter consume Main's public video/feed APIs. CDN and Flutter tests verify byte-range playback, seeking, buffering and Blogger's native video.g player.
+6. Federation carries eligible public activity references without copying media. Ranking can reorder only Main-authorized candidate IDs. Community Notes adds separately attributed context and never silently edits source posts.
+7. When InstaBox is idle or unavailable, previously indexed feed entries remain available. New discovery waits for the next successful run. Playback still depends on the canonical Blogger source being reachable.
+
+### InstaBox resource and lifecycle policy
+
+- Run only a dedicated video-ingestion workload, not the retired general-purpose Go API/PostgreSQL/MinIO stack.
+- Wake only for real bounded jobs; no artificial keepalive probes or endless resume loops.
+- Enforce job deadlines, concurrency limits, download byte caps, CPU/memory limits, disk watermarks, per-job scratch directories, log rotation and cleanup on success, failure, timeout and restart.
+- Persist checkpoints and accepted metadata outside the worker before deleting scratch data. Never delete persistent databases, volumes or user media during cleanup.
+- Stop or pause the worker after each batch. Disposable-machine deletion is allowed only after proving no durable state is stored on that machine.
+- Keep secrets in approved GitHub Actions/Worker secret stores. Never put InstaBox credentials, Google grants or service tokens in client code, logs or committed files.
+- Existing authentication, member-owned Blogger ownership and canonical production domains remain unchanged.
+
+### Integration acceptance
+
+Prove duplicate-safe discovery; Main-side ownership and visibility enforcement; durable feed availability while InstaBox is stopped; stable pagination; transient-fetch recovery; cleanup after success and crash; resource-limit enforcement; Blogger-native playback and HTTP range behavior; and no authentication regression. A green repository build alone is not system acceptance.
+
+**Current approved role:** preserve historical Go/PostgreSQL source for audit and controlled reuse, and develop a separately scoped, temporary InstaBox video-discovery/validation worker. This is an explicit narrow exception to the former blanket VPS-retirement language: InstaBox may be used for bounded video ingestion only. It is not reinstated as Testagram's general-purpose production backend.
+
+**Allowed:** discover due member-owned Blogger blogs from a server-side job payload; fetch bounded Blogger post metadata; identify and validate eligible public video references; normalize metadata; submit results to Main through the versioned API contract; checkpoint resumable jobs outside ephemeral scratch storage; report cleanup and resource metrics.
+
+**Forbidden:** user identity or sessions; Google OAuth token authority; canonical social/feed database; permanent video storage; public video delivery; public API gateway; independent PostgreSQL/MinIO authority; HLS/DASH transcoding service; commerce, notifications or federation runtime. Do not deploy the retired all-in-one Compose stack.
+
+**Resource safety:** per-run scratch directories; maximum job duration; bounded fetch size, batch size, concurrency and retries; CPU/memory limits; disk watermarks; cleanup on all exit paths; log rotation; no broad volume pruning; no public exposure of internal ports; no worker-only URL in catalogue records. Main must durably accept metadata before worker scratch is removed. Machine pause/stop is expected between batches.
+
+---
+
 > **ARCHITECTURE STATUS — SUPPORTING / LEGACY SOURCE ONLY (2026-12-21).** This repository is not an independent Testagram production API, identity authority, database or runtime. The authoritative product runtime is `Trendyzima/blogger-and-GitHub-` (Main Worker/Pages/D1). Preserve this repository's Go/PostgreSQL source and migration history for controlled review and migration reuse only. Do not deploy its InstaBox/self-hosted stack, expose its API, connect its database to production, or introduce a competing authentication/session authority. No VPS is required or permitted as a Testagram production dependency. GitHub Actions performs CI and orchestration; Google AI capabilities, where approved, are integrated through Main's secured server-side adapter.
 
 # Testagram Backend — legacy source archive
