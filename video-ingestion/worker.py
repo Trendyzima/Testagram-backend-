@@ -29,7 +29,7 @@ MAX_SOURCES = 20
 MAX_FEED_BYTES = 1_200_000
 MAX_TOTAL_BYTES = 12_000_000
 MAX_ENTRIES = 100
-MAX_CANDIDATES = 500
+MAX_CANDIDATES = 20
 FETCH_TIMEOUT_SECONDS = 12
 MAX_WORKERS = 3
 USER_AGENT = "Testagram-Video-Discovery/1.0 (+https://blueski.top)"
@@ -225,8 +225,12 @@ def run_job(payload: dict[str, Any]) -> dict[str, Any]:
                 results.extend(found)
             except Exception as exc:
                 errors.append({"blog_id": blog_id, "error": str(exc)[:180]})
-    if len(results) > MAX_CANDIDATES:
-        results = results[:MAX_CANDIDATES]
+    # Main only needs one independently revalidated video hint per blog. Avoid
+    # shipping a full post inventory or bloating the machine-exec response.
+    one_per_blog: dict[str, dict[str, str]] = {}
+    for candidate in results:
+        one_per_blog.setdefault(candidate["blog_id"], candidate)
+    results = list(one_per_blog.values())[:MAX_CANDIDATES]
     return {
         "schema": "testagram.video-discovery-candidates.v1",
         "job_id": job_id,
