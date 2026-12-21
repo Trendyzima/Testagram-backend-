@@ -59,7 +59,7 @@ Prove duplicate-safe discovery; Main-side ownership and visibility enforcement; 
 
 ---
 
-> **ARCHITECTURE STATUS — SUPPORTING / LEGACY SOURCE ONLY (2026-12-21).** This repository is not an independent Testagram production API, identity authority, database or runtime. The authoritative product runtime is `Trendyzima/blogger-and-GitHub-` (Main Worker/Pages/D1). Preserve this repository's Go/PostgreSQL source and migration history for controlled review and migration reuse only. Do not deploy its InstaBox/self-hosted stack, expose its API, connect its database to production, or introduce a competing authentication/session authority. No VPS is required or permitted as a Testagram production dependency. GitHub Actions performs CI and orchestration; Google AI capabilities, where approved, are integrated through Main's secured server-side adapter.
+> **ARCHITECTURE STATUS — SUPPORTING SOURCE WITH ONE ISOLATED VIDEO-WORKER EXCEPTION (2026-12-21).** This repository is not an independent Testagram production API, identity authority, database or general-purpose runtime. `Trendyzima/blogger-and-GitHub-` (Main Worker/Pages/D1) remains the only production application. The historical Go/PostgreSQL/MinIO/Caddy/Compose service stack remains retired and must not be deployed. The only approved machine workload here is the isolated `video-ingestion/` metadata scanner: temporary InstaBox compute, public blogspot.com Atom feeds only, zero video-byte downloads, no Google OAuth grants, no persistent catalogue, no public API/port and no database. This is not an always-on VPS or production dependency. GitHub Actions performs orchestration; Google AI capabilities, where approved, are integrated through Main's secured server-side adapter.
 
 # Testagram Backend — legacy source archive
 
@@ -77,7 +77,7 @@ This repository preserves historical Go/PostgreSQL service code, schema and migr
 ## Explicitly retired as product dependencies
 
 - Go API server and PostgreSQL as a second production identity/data authority.
-- InstaBox, VPS, self-hosted Compose, Caddy and node-agent deployments.
+- The retired all-in-one InstaBox/VPS/self-hosted Compose/Caddy/node-agent deployment; only the isolated metadata-only `video-ingestion/` worker is approved.
 - Independent public API routes, media APIs, HLS processing and object-storage origins.
 - Separate notification, federation, ranking or AI production services.
 - Published legacy backend container images as a production deployment artifact.
@@ -92,4 +92,4 @@ Do not start the legacy stack to test ordinary product changes. Use Main's local
 
 ## Historical architecture records
 
-Older documents and source files may describe a Go/PostgreSQL production backend, InstaBox deployments, storage nodes, independent media services or external providers. Those descriptions are retained for audit and migration archaeology only; they are not current deployment instructions.
+Older documents and source files may describe a Go/PostgreSQL production backend, all-in-one InstaBox deployments, storage nodes, independent media services or external providers. Those descriptions are retained for audit and migration archaeology only; they are not current deployment instructions. The isolated metadata-only `video-ingestion/` worker documented above is the sole approved InstaBox exception.
