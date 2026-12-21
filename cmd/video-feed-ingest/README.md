@@ -17,7 +17,7 @@ This directory is the only VPS workload permitted for Testagram. It is a small, 
 - `DELETE /v1/jobs/{job_id}` requires the same HMAC authentication and immediately deletes a manifest after Main confirms durable acknowledgment.
 - Authentication uses HMAC-SHA256 over method, escaped path, timestamp, nonce and SHA-256 body digest in the `X-Testagram-*` headers.
 - Timestamps outside five minutes, invalid MACs, reused nonces, unknown fields, arbitrary URLs and malformed IDs are rejected.
-- The feed fetch is HTTPS-only to `www.blogger.com`, redirects are rejected, timeouts and response bytes are bounded, and only metadata is returned.
+- The feed fetch is HTTPS-only to `www.blogger.com`, redirects are rejected, timeouts and response bytes are bounded, and only metadata is returned. Main may pass persisted ETag/Last-Modified validators; the worker uses conditional requests and returns updated validators so unchanged feeds avoid repeated transfer.
 - Repeating a job ID returns the cached manifest; Main must still revalidate every candidate against its own connected-blog ownership and exact Blogger post.
 - The worker returns at most 20 candidates and does not write to Main's database.
 
