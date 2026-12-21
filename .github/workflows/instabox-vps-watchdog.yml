@@ -1,4 +1,4 @@
-name: Instabox VPS Watchdog
+name: Legacy VPS watchdog validation only (lifecycle actions retired)
 
 on:
   pull_request:
@@ -35,7 +35,7 @@ jobs:
   watchdog:
     name: Check and recover Testagram VPS
     needs: validate
-    if: github.event_name == 'workflow_dispatch'
+    if: false # Retired: Testagram does not wake, restart or depend on a VPS.
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
