@@ -2,36 +2,41 @@ import pathlib
 import unittest
 
 
-class MediaForensicMonitorContractTest(unittest.TestCase):
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+WORKFLOW = ROOT / ".github/workflows/media-production-forensic-monitor.yml"
+
+
+class OptionalVideoWorkerBoundaryTest(unittest.TestCase):
     def setUp(self):
-        self.workflow = pathlib.Path(
-            ".github/workflows/media-production-forensic-monitor.yml"
-        ).read_text(encoding="utf-8")
+        self.workflow = WORKFLOW.read_text(encoding="utf-8")
 
-    def test_monitor_targets_approved_blueski_zone(self):
-        self.assertIn("MEDIA_ZONE_NAME: blueski.top", self.workflow)
-        self.assertIn("vars.TESTAGRAM_MEDIA_HOSTNAME", self.workflow)
-        self.assertIn("must be a subdomain of blueski.top", self.workflow)
-        self.assertNotIn("testagram.site", self.workflow)
+    def test_monitor_is_not_misrepresented_as_production_acceptance(self):
+        self.assertIn("Validate metadata-only optional worker boundary", self.workflow)
+        self.assertNotIn("environment: production", self.workflow)
+        self.assertNotIn("media-production-acceptance", self.workflow)
 
-    def test_media_hostname_is_explicit_not_guessed(self):
-        self.assertIn("TESTAGRAM_MEDIA_HOSTNAME repository variable is required", self.workflow)
-        self.assertNotIn("media.blueski.top", self.workflow)
-
-    def test_vps_is_not_a_durable_cdn_availability_dependency(self):
-        self.assertIn("temporary bounded video ingestion only", self.workflow)
+    def test_no_provider_secrets_or_secret_prompts_are_required(self):
+        self.assertNotIn("secrets.", self.workflow)
+        self.assertNotIn("CLOUDFLARE_API_TOKEN", self.workflow)
         self.assertNotIn("INSTABOX_READONLY_API_KEY", self.workflow)
-        self.assertNotIn("api.instabox.sh", self.workflow)
-        self.assertNotIn("8081-", self.workflow)
+        self.assertNotIn("TESTAGRAM_MEDIA_HOSTNAME", self.workflow)
 
-    def test_worker_and_r2_ownership_use_configured_hostname(self):
-        self.assertIn('--arg host "$MEDIA_HOSTNAME"', self.workflow)
-        self.assertIn("select(.hostname==$host", self.workflow)
-        self.assertIn("select(.domain==$host)", self.workflow)
+    def test_worker_is_not_a_public_media_origin(self):
+        for obsolete in ("media.testagram.site", "media.blueski.top", "8081-", "api.instabox.sh"):
+            self.assertNotIn(obsolete, self.workflow)
+        self.assertNotIn("curl ", self.workflow)
 
-    def test_monitor_remains_read_only(self):
-        self.assertIn("contents: read", self.workflow)
-        self.assertIn("no machine wake/start, DNS change, Worker deployment, R2 mutation", self.workflow)
+    def test_monitor_is_local_and_read_only(self):
+        self.assertIn("permissions:\n  contents: read", self.workflow)
+        self.assertIn("persist-credentials: false", self.workflow)
+        self.assertNotIn("wrangler deploy", self.workflow)
+        self.assertNotIn("docker push", self.workflow)
+
+    def test_main_domain_and_media_authority_are_not_redefined_here(self):
+        self.assertNotIn("PUBLIC_HANDLE_ORIGIN", self.workflow)
+        self.assertNotIn("APP_ORIGIN", self.workflow)
+        self.assertNotIn("api.blueski.top", self.workflow)
+        self.assertNotIn("Blogger CDN", self.workflow)
 
 
 if __name__ == "__main__":
