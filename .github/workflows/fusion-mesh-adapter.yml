@@ -12,8 +12,8 @@ permissions:
 
 jobs:
   node:
-    uses: Trendyzima/actions-rank/.github/workflows/reusable-fusion-check.yml@aadf90c5d90f6b9e9dd17aacd4bae0ec72b08a8f
+    uses: Trendyzima/actions-rank/.github/workflows/reusable-fusion-check.yml@57f4d29bcf2c2ac0e6f06f8e9ef147e4141e2539
     with:
       node_id: video-staging
       repository: Trendyzima/Testagram-backend-
-      orchestrator_ref: aadf90c5d90f6b9e9dd17aacd4bae0ec72b08a8f
+      orchestrator_ref: 57f4d29bcf2c2ac0e6f06f8e9ef147e4141e2539
