@@ -1,0 +1,19 @@
+name: Testagram fusion mesh adapter
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  node:
+    uses: Trendyzima/actions-rank/.github/workflows/reusable-fusion-check.yml@aadf90c5d90f6b9e9dd17aacd4bae0ec72b08a8f
+    with:
+      node_id: video-staging
+      repository: Trendyzima/Testagram-backend-
+      orchestrator_ref: aadf90c5d90f6b9e9dd17aacd4bae0ec72b08a8f
