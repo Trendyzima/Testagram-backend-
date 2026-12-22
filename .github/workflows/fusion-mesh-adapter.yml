@@ -13,17 +13,19 @@ on:
       - compatibility.completed
       - evaluation.requested
       - evaluation.completed
+  schedule:
+    - cron: "*/15 * * * *"
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   node:
-    uses: Trendyzima/actions-rank/.github/workflows/reusable-fusion-check.yml@be6e4b46849aaef31475b5a07ab88e0bb2ae1039
+    uses: Trendyzima/actions-rank/.github/workflows/reusable-fusion-check.yml@7e22577a89b960364428c1f84862629dec0339f8
     with:
       node_id: video-staging
       repository: Trendyzima/Testagram-backend-
-      orchestrator_ref: be6e4b46849aaef31475b5a07ab88e0bb2ae1039
+      orchestrator_ref: 7e22577a89b960364428c1f84862629dec0339f8
       event_payload: ${{ github.event_name == 'repository_dispatch' && toJSON(github.event.client_payload) || '{}' }}
       dispatch_action: ${{ github.event_name == 'repository_dispatch' && github.event.action || '' }}
