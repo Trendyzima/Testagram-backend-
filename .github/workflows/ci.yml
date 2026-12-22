@@ -93,6 +93,8 @@ jobs:
           PY
       - name: Validate Testagram-native API routes and runtime dependency boundary
         run: python3 scripts/validate-native-api-contract.py
+      - name: Verify durable media monitor follows Blueski and ephemeral VPS architecture
+        run: python3 -m unittest tests.test_media_forensic_monitor_contract -v
       - name: Lint every GitHub Actions workflow
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 -color -ignore 'SC2034' -ignore 'SC2016' -ignore 'SC2129'
       - name: Enforce Instabox-only deployment policy
