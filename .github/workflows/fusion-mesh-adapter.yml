@@ -22,10 +22,10 @@ permissions:
 
 jobs:
   node:
-    uses: Trendyzima/actions-rank/.github/workflows/reusable-fusion-check.yml@3837c3d0b1d29bd5b7acdf6866ef9e743694fc43
+    uses: Trendyzima/actions-rank/.github/workflows/reusable-fusion-check.yml@7e22577a89b960364428c1f84862629dec0339f8
     with:
       node_id: video-staging
       repository: Trendyzima/Testagram-backend-
-      orchestrator_ref: 3837c3d0b1d29bd5b7acdf6866ef9e743694fc43
+      orchestrator_ref: 7e22577a89b960364428c1f84862629dec0339f8
       event_payload: ${{ github.event_name == 'repository_dispatch' && toJSON(github.event.client_payload) || '{}' }}
       dispatch_action: ${{ github.event_name == 'repository_dispatch' && github.event.action || '' }}
