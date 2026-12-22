@@ -5,6 +5,14 @@ on:
     branches: [main]
   push:
     branches: [main]
+  repository_dispatch:
+    types:
+      - contract.released
+      - repository.changed
+      - compatibility.requested
+      - compatibility.completed
+      - evaluation.requested
+      - evaluation.completed
   workflow_dispatch:
 
 permissions:
@@ -12,8 +20,10 @@ permissions:
 
 jobs:
   node:
-    uses: Trendyzima/actions-rank/.github/workflows/reusable-fusion-check.yml@57f4d29bcf2c2ac0e6f06f8e9ef147e4141e2539
+    uses: Trendyzima/actions-rank/.github/workflows/reusable-fusion-check.yml@e69142ec1028aa84e78cdebf7b1e464d171bff46
     with:
       node_id: video-staging
       repository: Trendyzima/Testagram-backend-
-      orchestrator_ref: 57f4d29bcf2c2ac0e6f06f8e9ef147e4141e2539
+      orchestrator_ref: e69142ec1028aa84e78cdebf7b1e464d171bff46
+      event_payload: ${{ github.event_name == 'repository_dispatch' && toJSON(github.event.client_payload) || '{}' }}
+      dispatch_action: ${{ github.event_name == 'repository_dispatch' && github.event.action || '' }}
