@@ -1,3 +1,5 @@
+> **HISTORICAL / SUPERSEDED — NOT THE ACTIVE MEDIA RUNTIME.** The Go/PostgreSQL upload, replication and storage workers described below are retained as migration source only. Production public publishing/media ownership is member-owned Blogger through Main Worker/D1; Cloudflare is the durable platform layer. The optional VPS worker is metadata-only and must never store or serve video bytes. Do not deploy `cmd/api` or infer that the legacy PostgreSQL media pipeline is active.
+
 # Native Testagram media lifecycle
 
 ## Active owner
