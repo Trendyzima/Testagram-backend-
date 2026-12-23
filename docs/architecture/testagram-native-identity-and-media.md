@@ -1,3 +1,5 @@
+> **HISTORICAL / SUPERSEDED — NOT THE CURRENT PRODUCTION CONTRACT.** The Go/PostgreSQL Backend described here is retained as legacy source only. Main Worker/Pages/D1 in `Trendyzima/blogger-and-GitHub-` owns current production identity, APIs and product state across the nine-repository architecture. Do not use these instructions to deploy or route production traffic. The optional VPS worker is limited to metadata-only Blogger video-feed ingestion with a maximum four-hour scratch TTL. See the root README and the central API repository's nine-repository registry for current ownership.
+
 # Testagram-native identity, sessions and media ownership
 
 ## Runtime authority
