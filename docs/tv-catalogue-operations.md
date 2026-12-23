@@ -1,3 +1,5 @@
+> **LEGACY FEATURE — NOT MIGRATED TO MAIN/D1.** These instructions describe the old Go/PostgreSQL TV catalogue and OIDC-protected `/internal/tv/catalog` and `/internal/tv/health` routes. The current Main Worker does not expose those endpoints, and the Flutter manual monitor currently targets `api.blueski.top` where these routes are absent. Do not dispatch the TV health monitor or claim TV health production readiness until the catalogue data has been safely exported/provisioned and equivalent D1/Worker routes, OIDC validation and regression tests have been implemented and deployed.
+
 # TV catalogue provisioning and health monitoring
 
 ## Ownership
