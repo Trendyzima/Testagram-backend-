@@ -1,3 +1,5 @@
+> **HISTORICAL / SUPERSEDED — NOT THE ACTIVE NOTIFICATION RUNTIME.** The PostgreSQL event ledger, REST/SSE server and Go FCM/APNs dispatcher described below belong to the legacy Backend source. Main Worker/D1 owns current Testagram notification records and inbox APIs. A legacy push worker or passing Go test is not proof of production push delivery. Do not deploy the Go API as a notification service.
+
 # Testagram unified notification engine
 
 ## Ownership and request path

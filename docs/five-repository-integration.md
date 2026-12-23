@@ -4,9 +4,9 @@ This file is retained only as a historical pointer. Its earlier identity, reposi
 
 ## Current authoritative contracts
 
-- [Six-repository runtime integration contract](six-repository-runtime-integration-contract.md) defines current repository ownership and service-to-service boundaries.
-- [Testagram-native replacement ownership](architecture/native-replacement-ownership.md) defines the production Backend runtime and subsystem owners.
-- [Native authentication acceptance](platform/native-auth-acceptance.md) defines the user and staff authentication gates.
+- The repository root README and `Trendyzima/testagram-api/contracts/registry/repository-fusion-mesh-v1.json` define the current nine-repository ownership and service boundaries.
+- `Trendyzima/blogger-and-GitHub-` is the sole production Main Worker/Pages/D1 runtime.
+- This five- and six-repository material is historical migration archaeology only.
 
 ## Current identity and service boundaries
 

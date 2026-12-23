@@ -1,3 +1,5 @@
+> **HISTORICAL / SUPERSEDED — NOT THE CURRENT PRODUCTION CONTRACT.** This document describes the retired Go/PostgreSQL Backend architecture. Current production identity, authorization, product state, APIs and releases belong to Main Worker/Pages/D1 in `Trendyzima/blogger-and-GitHub-`. The platform has nine integrated repositories, not six runtime repositories. Do not use this document to deploy services, route client traffic, or infer that legacy PostgreSQL capabilities are live. The only VPS exception is the bounded metadata-only Blogger video-ingestion worker (maximum four-hour scratch TTL); it is not a general backend or data authority. See the root README and `Trendyzima/testagram-api` nine-repository registry for current contracts.
+
 # Testagram-native authentication acceptance
 
 ## Runtime boundary

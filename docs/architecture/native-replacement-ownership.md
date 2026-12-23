@@ -8,19 +8,20 @@
 
 `Trendyzima/testagram-api` owns API contracts and SDKs only. `Trendyzima/testagram-flutter-client-` is a client. `Trendyzima/actions-rank` is GitHub Actions evaluation/orchestration. `Trendyzima/federation` and `Trendyzima/cdn-` are protocol/compatibility sources. The Data Centre and this Backend remain supporting/legacy repositories only.
 
-## No-VPS and no-competing-runtime boundary
+## Approved production and temporary-worker boundary
 
-- No VPS, InstaBox machine, self-hosted server, Compose stack, Caddy edge, node agent or persistent container host is required or permitted as a Testagram production dependency.
-- No Backend-owned PostgreSQL instance, public Go API, identity/session service, media service or independent notification/federation runtime may receive Testagram production traffic.
-- Legacy deployment, watchdog, sentinel, backup and secondary-gateway workflows are being disabled or reduced to explicit archival/validation operations. A CI container or PostgreSQL fixture on a temporary GitHub-hosted runner is test infrastructure, not a product runtime.
-- GitHub Actions is the automation and orchestration plane. Google AI capabilities, where approved, belong behind Main's secured server-side adapter; do not add a standalone AI server here.
-- Do not introduce Supabase, Xclone, a competing backend, or a second media binary store.
+- Main Worker/Pages/D1 in `Trendyzima/blogger-and-GitHub-` is the sole Testagram product runtime and durable application data authority. It owns member identity, sessions, authorization, social records, Blogger publishing and metadata, notifications, commerce, moderation, federation routes and production releases.
+- Each member owns publishing through their own Blogger blog. Blogger remains the durable origin for that member's public posts and media; do not introduce a central Testagram Blogger publishing account.
+- The only permitted VPS workload is the explicitly bounded Blogger video-feed metadata ingestion/injection worker in this repository. It may retain metadata manifests for at most four hours, with hard byte/file quotas, bounded concurrency and cleanup. It must never download video bytes, proxy playback, transcode, host federation, hold OAuth credentials, own identity, run a public API or use PostgreSQL as a product database.
+- The VPS worker is temporary staging only. Cloudflare Main/D1 remains the durable job, ownership, verification and feed authority. If the VPS is unavailable, Main serves already verified D1 data and defers new ingestion.
+- The legacy Go/PostgreSQL API, identity/session service, media service, independent notification/federation runtime, historical Compose stack, Caddy edge and node agents are not approved production dependencies. CI containers and PostgreSQL fixtures on ephemeral GitHub-hosted runners are test infrastructure only.
+- GitHub Actions is the build/CI/release control plane. Actions Rank is not a production ingestion runtime. Do not introduce Supabase, Xclone, a competing backend or a second durable media store.
 
 ## Historical source that may be reviewed
 
 The repository retains Go handlers, PostgreSQL schema and migrations, native social API work, media lifecycle code, moderation, transactional outbox patterns, security tests and deployment history. These are potential source material, not live service ownership.
 
-Before extracting any component, document its exact behavior, owner, data model, authorization semantics, contract, privacy guarantees, managed runtime requirements, migration/rollback plan and regression coverage. Move approved implementation into one of the six core repositories and make Main the runtime owner. Do not deploy this repository as a service.
+Before extracting any component, document its exact behavior, owner, data model, authorization semantics, contract, privacy guarantees, managed runtime requirements, migration/rollback plan and regression coverage. Move approved implementation into one of the nine integrated repositories and make Main the runtime owner. Do not deploy this repository as a service.
 
 ## Data and migration safety
 

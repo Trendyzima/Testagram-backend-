@@ -4,11 +4,10 @@ This document is retained only as a historical pointer. Its earlier repository c
 
 ## Current authoritative contracts
 
-- [Six-repository runtime integration contract](six-repository-runtime-integration-contract.md) defines the six runtime repositories, separate API contract control plane, service ownership and request paths.
-- [Testagram-native replacement ownership](architecture/native-replacement-ownership.md) defines Backend runtime ownership and native subsystem replacements.
-- [Native authentication acceptance](platform/native-auth-acceptance.md) defines signup, email verification, login, refresh rotation, logout and staff authentication gates.
-- [Virtual storage contract](platform/virtual-storage.md) defines native media storage and lifecycle boundaries.
-- [Replication transport contract](dual-backend-replication-transport.md) defines durable, authenticated, idempotent event delivery.
+- The repository root README and `Trendyzima/testagram-api/contracts/registry/repository-fusion-mesh-v1.json` define the current nine-repository ownership and integration contract.
+- `Trendyzima/blogger-and-GitHub-` is the sole production Main Worker/Pages/D1 runtime.
+- The optional VPS worker is limited to bounded Blogger video-feed metadata ingestion; it is not a general backend.
+- This document and the six-repository contract linked below are historical migration references only.
 
 ## Current identity and authorization boundary
 
