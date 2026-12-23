@@ -2,7 +2,7 @@
 
 ## Current state
 
-Testagram's production authentication authority is native PostgreSQL-backed identity and sessions. The historical identity-provider integration is not an allowed runtime path. The native app must not accept provider JWTs, provider cookies or provider session IDs.
+Testagram's production authentication authority is Main Worker and Cloudflare D1 in `Trendyzima/blogger-and-GitHub-`, using the approved Google OIDC/PKCE flows and Testagram-owned mobile sessions. The legacy Go/PostgreSQL identity service is not the production runtime. Flutter must never accept Google provider access tokens, refresh tokens, provider cookies or provider session IDs as Testagram sessions; Main retains provider credentials server-side and issues Testagram-owned sessions.
 
 ## Preserve evidence, do not preserve dependency
 
