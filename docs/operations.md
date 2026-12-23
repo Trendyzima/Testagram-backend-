@@ -1,3 +1,5 @@
+> **HISTORICAL LEGACY RUNBOOK — DO NOT USE TO DEPLOY TESTAGRAM PRODUCTION.** The Go API, PostgreSQL, self-hosted deployment, `TESTAGRAM_BACKEND_URL` and database operations described below are legacy source/CI guidance. Production releases are owned by `Trendyzima/blogger-and-GitHub-` through Cloudflare Worker/Pages/D1 on `blueski.top`, `www.blueski.top` and `api.blueski.top`. The only VPS exception is the bounded metadata-only Blogger video-feed worker with four-hour maximum TTL. Never start or restore the legacy Go/PostgreSQL stack as part of a production release.
+
 # Operations and capacity runbook
 
 ## Before public deployment
