@@ -1,3 +1,5 @@
+> **HISTORICAL / SUPERSEDED — NOT A PRODUCTION SERVICE CATALOG.** This document records an older six-runtime-repository, PostgreSQL/Backend-owned architecture. It must not be used for deployment, identity, data-ownership or operational decisions. The current architecture is nine integrated repositories with `Trendyzima/blogger-and-GitHub-` as the sole Main Worker/Pages/D1 runtime, member-owned Blogger publishing/media, Cloudflare as the durable backend, and only a bounded four-hour metadata-only VPS video-ingestion worker. See the repository root README and the current nine-repository registry in `Trendyzima/testagram-api` for authoritative ownership.
+
 # Testagram service ownership catalogue
 
 This catalogue reflects the current six-runtime-repository architecture and the separate build-time API contract control plane. Testagram Backend is the sole authority for product identity, sessions, authorization and canonical product state.
