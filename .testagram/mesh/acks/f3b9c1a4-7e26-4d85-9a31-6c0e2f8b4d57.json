@@ -1,0 +1,13 @@
+{
+  "ack_status": "accepted",
+  "correlation_id": "mesh-rollout-20261223-controlled-01",
+  "event_digest": "9c4e63f09db83fd0cee8566992c87f3b17ab6bedfc8994e2d5aacd3984d389b6",
+  "event_id": "f3b9c1a4-7e26-4d85-9a31-6c0e2f8b4d57",
+  "node_id": "video-staging",
+  "received_at": "2026-12-23T15:38:31.179337Z",
+  "receiver_commit": "59dda75575a168411c2bb9aeef6cb896a81f6aa3",
+  "repository": "Trendyzima/Testagram-backend-",
+  "schema_version": 1,
+  "source_commit": "3cdcbffe6a049ef1ecac5516897b6c0b48865db9",
+  "verifier_commit": "3cdcbffe6a049ef1ecac5516897b6c0b48865db9"
+}
