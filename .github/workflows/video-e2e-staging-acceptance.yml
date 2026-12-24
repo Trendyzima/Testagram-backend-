@@ -51,7 +51,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: Trendyzima/testagram-flutter-client-
-          ref: main
+          ref: f60bdceb3eaa72ed4299b9c8dabe6ff812f10134
           path: flutter-client
       - name: Set up Java for Android instrumentation
         uses: actions/setup-java@v6
