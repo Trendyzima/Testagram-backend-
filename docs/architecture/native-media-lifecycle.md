@@ -14,7 +14,7 @@ The Go/PostgreSQL native media authority described in this section is retained a
 - Identity evidence storage and retention: cmd/api/identity_evidence_storage.go and cmd/api/identity_evidence_retention.go.
 - Provider clients and checksum verification: internal/virtualstorage and the approved Data Centre media client.
 
-## Native invariants
+## Historical invariants (not an active product implementation)
 
 1. PostgreSQL is authoritative for upload intents, owner, visibility, quota, asset status, provider placement and deletion jobs.
 2. Upload intents are single-use and claimed before the API reads/spools upload bytes.
@@ -29,9 +29,9 @@ The Go/PostgreSQL native media authority described in this section is retained a
 
 The retired alternate `freshstorage` implementation also described separate story-expiry, cold-archive and purge workers. Those workers are not silently represented as implemented by the native upload/deletion pipeline. Any future story expiry or cold-archive feature must be designed against native PostgreSQL ledgers, have independent retention/legal-hold policy, and pass restore, checksum and destructive-operation tests before activation. Do not run the archived worker commands or point production at the former external-provider collections.
 
-## Deployment
+## Historical deployment inventory
 
-The only supported backend entrypoint is cmd/api in the self-hosted Testagram deployment. The obsolete deploy/fresh profile, its environment variables and its external-provider OpenAPI contract are removed. Cross-repository public and private API contracts are governed by Trendyzima/testagram-api.
+The old self-hosted cmd/api deployment and PostgreSQL media service are not an approved Blueski/Testagram product runtime. Preserve this source for migration/audit only; do not deploy it as a competing API, database or media origin. Current production APIs and deployment are owned by `Trendyzima/blogger-and-GitHub-` on Cloudflare, with contracts governed by `Trendyzima/testagram-api`.
 
 ## Blogger-owned creator media boundary
 
