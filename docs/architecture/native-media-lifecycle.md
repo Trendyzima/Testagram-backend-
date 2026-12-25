@@ -2,9 +2,9 @@
 
 # Native Testagram media lifecycle
 
-## Active owner
+## Historical owner — not active in Blueski/Testagram production
 
-The production media authority is the native API assembled by cmd/api/main.go, backed by PostgreSQL and the Testagram media schema. The former alternate storage worker suite is not part of the supported runtime and has been retired in favor of these native owners.
+The Go/PostgreSQL native media authority described in this section is retained as migration and audit source only. It is not a production API, media store, identity authority or fallback. Main Worker and Cloudflare D1 own the current product; member-owned Blogger blogs store creator public media binaries and D1 stores metadata/references only.
 
 - Upload intent, bounded upload gateway, completion and download authorization: cmd/api/media.go.
 - PostgreSQL asset metadata, upload intents, storage quotas and deletion jobs: testagram_media and testagram_storage.
@@ -37,6 +37,11 @@ The only supported backend entrypoint is cmd/api in the self-hosted Testagram de
 
 The native Backend media lifecycle is not the upload authority for public media that belongs to a creator's Blogger publication. The Blogger integration in `Trendyzima/blogger-and-GitHub-` owns that flow: each creator selects their own connected Blogger blog, uploads supported images through the approved Mail2Blogger path, uploads Blogger-native video through Blogger's editor, and publishes by synchronizing the exact Blogger post. The Backend's general-media upload intents must not silently become a fallback for that public Blogger publishing path.
 
-The Backend native media service remains responsible for native Testagram media use cases that require its own product authorization and storage lifecycle. In particular, private avatar delivery and other private/native attachments must retain owner checks, private visibility, authorization on every read, checksum verification, deletion jobs and provider durability gates. A public Blogger URL must never be substituted for a private attachment. Identity evidence remains in its separate private evidence lifecycle.
+Private or encrypted media is not silently routed to the retired Backend storage pipeline or to public Blogger URLs. Until a separately approved private-media design is implemented in Main, private media publishing/delivery must fail closed. Identity evidence remains a separate protected lifecycle and is not part of public Blogger media.
 
 Cross-repository rule: select the storage authority from the product intent and visibility before creating an upload intent. Do not route all files to Blogger merely because a file is an image or video, and do not route Blogger publication media to B2/R2 merely because the Backend has a generic upload gateway.
+
+
+## Ten-repository media boundary
+
+The optional `cmd/video-feed-ingest` worker is limited to public Blogger Atom feed metadata discovery. It may retain only bounded JSON manifests for no more than four hours, and deletes a manifest after Main acknowledges durable D1 queueing. It must never download video bytes, store media, hold OAuth credentials, serve playback, or become a general-purpose API. Blogger is the binary origin; Cloudflare D1 is the metadata authority. This repository's legacy PostgreSQL/B2/R2/MinIO media stack remains historical only.
