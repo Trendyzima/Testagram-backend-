@@ -33,7 +33,7 @@ jobs:
   main-push-verification:
     if: github.event_name == 'push'
     name: Call Main's reusable ten-node event orchestrator
-    uses: Trendyzima/blogger-and-GitHub-/.github/workflows/blueski-event-orchestrator.yml@bab11badffff6886ef95d98fd968e70e93da0952
+    uses: Trendyzima/blogger-and-GitHub-/.github/workflows/blueski-event-orchestrator.yml@b7bad18b28b8e810430d1a5dfe2801c47e90b6f0
     with:
       producer: video-staging
       source_commit: ${{ github.sha }}
