@@ -1,0 +1,27 @@
+name: Notify Blueski integration mesh
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blueski-mesh-${{ github.repository }}
+  cancel-in-progress: true
+
+jobs:
+  notify-mesh:
+    name: Validate this change across the ten-node mesh
+    uses: Trendyzima/actions-rank/.github/workflows/blueski-event-orchestrator.yml@9c34fd8f748da684569f6860bed2b760326cf6c4
+    with:
+      producer: "video-staging"
+      source_commit: ${{ github.sha }}
+      contract_version: "1"
+    permissions:
+      contents: read
