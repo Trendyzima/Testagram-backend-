@@ -18,7 +18,7 @@ concurrency:
 jobs:
   notify-mesh:
     name: Validate this change across the ten-node mesh
-    uses: Trendyzima/actions-rank/.github/workflows/blueski-event-orchestrator.yml@9c34fd8f748da684569f6860bed2b760326cf6c4
+    uses: Trendyzima/blogger-and-GitHub-/.github/workflows/blueski-event-orchestrator.yml@5d3b0569191f68e412bbebb43b8f043b4a347bc5
     with:
       producer: "video-staging"
       source_commit: ${{ github.sha }}
