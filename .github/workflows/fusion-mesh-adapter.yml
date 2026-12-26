@@ -29,3 +29,14 @@ jobs:
       orchestrator_ref: 2dc808f30b15a59946f9df9b1e7410e56afd1ced
       event_payload: ${{ github.event_name == 'repository_dispatch' && toJSON(github.event.client_payload) || '{}' }}
       dispatch_action: ${{ github.event_name == 'repository_dispatch' && github.event.action || '' }}
+
+  main-push-verification:
+    if: github.event_name == 'push'
+    name: Call Main's reusable ten-node event orchestrator
+    uses: Trendyzima/blogger-and-GitHub-/.github/workflows/blueski-event-orchestrator.yml@8b3410705695e25aa228e28cd81114f0a694eeb2
+    with:
+      producer: video-staging
+      source_commit: ${{ github.sha }}
+      contract_version: "1"
+    permissions:
+      contents: read
