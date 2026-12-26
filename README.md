@@ -1,39 +1,65 @@
-> **ARCHITECTURE STATUS — SUPPORTING / LEGACY SOURCE ONLY (2026-12-21).** This repository is not an independent Testagram production API, identity authority, database or runtime. The authoritative product runtime is `Trendyzima/blogger-and-GitHub-` (Main Worker/Pages/D1). Preserve this repository's Go/PostgreSQL source and migration history for controlled review and migration reuse only. Do not deploy its InstaBox/self-hosted stack, expose its API, connect its database to production, or introduce a competing authentication/session authority. An optional Instabox VPS is permitted only for a bounded Blogger video-feed metadata ingestion/injection worker with a four-hour maximum scratch TTL, hard byte/inode quotas and graceful offline fallback. It is not a general backend, identity authority, durable database, media origin, playback proxy or federation service. GitHub Actions performs CI and orchestration; Google AI capabilities, where approved, are integrated through Main's secured server-side adapter.
+# Blueski/Testagram — bounded video-staging organ
 
-# Testagram Backend — legacy source archive
+> **Architecture status (2026-12-26):** This is one of the ten integrated platform repositories. Its only approved product role is an optional, bounded Blogger video-feed metadata ingestion and temporary staging worker. It is not the platform backend, public API, identity authority, durable database, media origin, playback proxy, or federation host.
 
-This repository preserves Go/PostgreSQL service code, schema and migration history for forensic review and carefully approved component extraction. **Operational-state reconciliation is required:** the project owner reports that a deployment from this repository is currently running on the Instabox VPS, while this repository's archived workflows and prior documentation describe the deployment as retired. GitHub source alone cannot establish the live host state. An authorized read-only host/provider inspection must identify the deployed commit, processes, containers, database, jobs, routes and data before anyone claims it is inactive or shuts it down. This is repository nine and a temporary migration source, not an approved target production runtime.
+## Platform ownership
 
-## Current ownership
+- **Main runtime:** Trendyzima/blogger-and-GitHub- owns the product webapp, Cloudflare Worker/Pages, D1 state, identity, authorization, connected-blog ownership, publishing, feeds, verification, moderation and production deployment.
+- **Member publishing and media:** each member publishes through their own connected Blogger blog. Blogger remains the durable origin for member-owned media bytes.
+- **API contracts:** Trendyzima/testagram-api defines versioned APIs, schemas, SDKs and cross-organ contracts.
+- **Flutter:** Trendyzima/testagram-flutter-client- consumes reviewed Main APIs.
+- **Actions Rank, Federation, CDN, Algorithm, Community Notes and Data Centre:** retain their separate contract, protocol, compatibility, evaluation and conformance responsibilities.
+- **This repository:** supplies only the bounded optional video-staging worker described below.
 
-- **Main application and production API:** [Trendyzima/blogger-and-GitHub-](https://github.com/Trendyzima/blogger-and-GitHub-) owns the webapp, Worker/Pages/D1, member identity, sessions, authorization, Blogger integration, social features, notifications, commerce and production deployment.
-- **Feature-parity status:** do not infer that every legacy Go endpoint has migrated. Main has Blogger-owned publishing, social/feed/notification features, and marketplace M-Pesa checkout plus creator-support settlement handlers (currently registered-only in the API route inventory, not yet public OpenAPI/SDK operations). Generic wallet balances/transfers/top-ups, Audio Spaces/call signaling and the legacy TV health monitor are not migrated; new-message sending remains disabled until verified device keys and client-side E2EE are implemented. See the Flutter client's [migration progress](https://github.com/Trendyzima/testagram-flutter-client-/blob/main/docs/migration-progress.md) for the verified feature matrix.
-- **API contracts:** [Trendyzima/testagram-api](https://github.com/Trendyzima/testagram-api) owns OpenAPI, schemas, SDKs and compatibility gates. It is not a gateway.
-- **Android client:** [Trendyzima/testagram-flutter-client-](https://github.com/Trendyzima/testagram-flutter-client-) consumes Main's documented APIs.
-- **Automation and ranking evaluation:** [Trendyzima/actions-rank](https://github.com/Trendyzima/actions-rank) uses GitHub Actions; it does not host a product runtime.
-- **Federation:** [Trendyzima/federation](https://github.com/Trendyzima/federation) supplies protocol primitives; Main owns routes, identity and persistence.
-- **Media compatibility:** [Trendyzima/cdn-](https://github.com/Trendyzima/cdn-) supplies Blogger-origin compatibility tests; member-owned Blogger remains the public media host.
+The platform is being built as a new system. Historical Go/PostgreSQL services, old schemas and archived deployment experiments in this repository are not product dependencies or data sources for the new platform. Do not import their data, transplant their services, or start their old stacks.
 
-## Explicitly retired as product dependencies
+## Approved worker boundary
 
-- Go API server and PostgreSQL as a second production identity/data authority.
-- Historical full-stack InstaBox/self-hosted Compose, Caddy and node-agent deployments. The root `docker-compose.yml` is now restricted to the minimal video-feed metadata worker; the old PostgreSQL/API compose file is preserved under `archive/retired-vps/` and must not be started on the VPS.
-- Independent public API routes, media APIs, HLS processing and object-storage origins.
-- Separate notification, federation, ranking or AI production services.
-- Published legacy backend container images as a production deployment artifact.
+The worker reads public Blogger Atom feed metadata for a specific member-connected blog and returns candidate post IDs and metadata to Main for independent verification.
 
-The archived legacy deployment workflows are validation-only/disabled in source. Their state does not prove the provider host is stopped. The root Compose file starts only the metadata-only worker, binds it to host loopback, mounts a protected HMAC secret file, and applies container resource limits. It does not remove old containers or volumes; a read-only host inventory and separately reviewed migration are required before retiring any legacy process. The CI runners are ephemeral GitHub-hosted runners; they are not product servers.
+It must never:
+- download, store, transcode, proxy, re-host or serve video bytes;
+- accept arbitrary feed URLs or enumerate unrelated Blogger blogs;
+- hold member Google/Blogger OAuth credentials or cookies;
+- connect to PostgreSQL or become a product database;
+- own identity, authorization, public feeds, federation, notifications or API routes;
+- become necessary for login, publishing, ordinary feeds, federation or playback.
 
-## Approved narrow VPS worker boundary
+Main owns durable queue state in Cloudflare D1 and independently verifies each candidate against the member's connected blog and exact Blogger post. If this worker sleeps, fails or reaches quota, Main continues serving already verified content and defers only new discovery.
 
-The only permitted VPS workload is a small, stateless video-feed metadata ingestion/injection worker. Cloudflare Main/D1 remains the durable queue, ownership authority and feed database. The worker may process metadata for an explicitly connected member-owned Blogger blog and return candidates to Main for independent verification. It must not store video binaries, proxy playback, transcode, run HLS/DASH, host federation, hold OAuth tokens, become an API gateway, or use a local PostgreSQL database as a product authority. Temporary manifest/job scratch has a four-hour maximum TTL, is deleted immediately after Main acknowledgment, and is protected by hard byte/inode quotas, bounded concurrency, cleanup on startup/admission/completion, and backpressure. If the VPS sleeps or fails, Main serves already verified D1 feed data and defers discovery. See Main\'s [bounded VPS video-ingestion contract](https://github.com/Trendyzima/blogger-and-GitHub-/blob/main/docs/BLOGGER_CLOUDFLARE_VPS_VIDEO_INGESTION.md).
+## Implementation
 
-## Safe reuse rules
+The worker lives in cmd/video-feed-ingest/:
+- main.go implements a fixed-origin HTTPS Blogger feed reader, bounded candidate parser, HMAC-authenticated job API and metadata-only spool.
+- main_test.go covers spool expiry and quotas, HMAC tampering/replay/timestamp checks, ID validation, feed parsing, metadata-only manifests and idempotent deletion.
+- Dockerfile builds a minimal non-root container.
+- The repository-root docker-compose.yml contains only this worker.
 
-A component may be extracted only when its purpose, owner, data model, API contract, security boundary, managed-service dependency, migration plan and rollback path have been reviewed. The destination must be Main or another explicitly approved managed service/repository in the nine-repository integration plan; never a second production runtime. Production identity, Blogger ownership, D1 data, secrets and user content must not be copied or cut over as part of source reuse.
+Main's integration lives in worker/video-ingest-vps.ts and worker/index.ts. Main signs job requests, validates bounded manifests, checks member/blog ownership before queueing, independently re-fetches the exact Blogger post with that member's OAuth grant, and acknowledges the worker manifest only after durable metadata admission.
 
-Do not start, stop, restart, deploy or prune the legacy stack to test ordinary product changes. Use Main's local Worker/test fixtures and the cross-repository CI gates. Do not delete this repository or its historical migrations as part of retirement.
+## Resource and retention limits
 
-## Historical architecture records
+- Maximum manifest size: 256 KiB.
+- Maximum candidates per job: 20.
+- Maximum scratch TTL: four hours; delete immediately after Main acknowledges durable D1 acceptance.
+- Default spool ceiling: 10 MiB and 100 files, configurable downward.
+- One concurrent worker job; bounded request/feed sizes and timeouts.
+- Main's durable candidate queue is capped at 500 pending rows with four-hour expiry.
+- Main applies its own global dispatch budget, per-blog cooldown, leases, retry/backoff and independent verification batch limits.
+- The worker is optional. No keep-alive traffic or behavior that defeats provider idle/free-tier rules is permitted. A free tier is never guaranteed to remain free.
 
-Older documents and source files may describe a Go/PostgreSQL production backend, InstaBox deployments, storage nodes, independent media services or external providers. Those descriptions are retained for audit and migration archaeology only; they are not current deployment instructions.
+## Security
+
+- Fixed HTTPS Blogger feed origin; caller-supplied URLs are rejected.
+- HMAC-SHA256 binds method, path, timestamp, nonce and body digest.
+- Stale timestamps, replayed nonces, invalid signatures, unknown fields, oversized requests and malformed identifiers fail closed.
+- Private origin access is protected by Cloudflare Access in addition to HMAC.
+- Spool directories/files use restrictive permissions, atomic writes and hard byte/file quotas.
+- No secrets or raw request bodies are written to logs or manifests.
+
+## Build and test
+
+    go test ./...
+    go test -race ./cmd/video-feed-ingest/...
+
+A passing repository CI run proves source-level tests and build checks only. It does not prove that a VPS instance, private hostname, Cloudflare Access policy, HMAC secret or production ingestion schedule is deployed and healthy. Production enablement requires those items to be configured and independently checked; no production resources are changed by ordinary code work.
