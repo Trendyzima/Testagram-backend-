@@ -188,6 +188,30 @@ func (s *Spool) Cleanup(now time.Time) error {
 	return nil
 }
 
+// Usage returns a bounded snapshot of the metadata-only spool. It deliberately
+// exposes no filenames, job IDs, blog IDs, manifest contents or filesystem paths.
+func (s *Spool) Usage() (bytes int64, files int, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, entry := range entries {
+		info, statErr := entry.Info()
+		if statErr != nil {
+			return 0, 0, statErr
+		}
+		if !info.Mode().IsRegular() || !strings.HasSuffix(entry.Name(), ".json") ||
+			!safeJobID(strings.TrimSuffix(entry.Name(), ".json")) || info.Size() > maxManifest {
+			return 0, 0, errors.New("spool contains an invalid entry")
+		}
+		bytes += info.Size()
+		files++
+	}
+	return bytes, files, nil
+}
+
 func (s *Spool) Get(id string, now time.Time) (*Manifest, error) {
 	if !safeJobID(id) {
 		return nil, errors.New("invalid job id")
@@ -632,7 +656,23 @@ func (s *Server) Handler() http.Handler {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "role": "metadata-ingest"})
+	})
+	mux.HandleFunc("/readyz", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		usedBytes, usedFiles, err := s.spool.Usage()
+		if err != nil || usedBytes >= s.cfg.SpoolMaxBytes || usedFiles >= s.cfg.SpoolMaxFiles {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ready": false, "role": "metadata-ingest"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ready": true, "role": "metadata-ingest",
+			"spool_bytes": usedBytes, "spool_files": usedFiles,
+			"spool_max_bytes": s.cfg.SpoolMaxBytes, "spool_max_files": s.cfg.SpoolMaxFiles,
+		})
 	})
 	mux.HandleFunc("/v1/jobs", s.handleJob)
 	mux.HandleFunc("/v1/jobs/", s.handleJobDelete)
