@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"math"
+	"strings"
 	"time"
 )
 
@@ -45,6 +46,34 @@ type QuotaEvidence struct {
 
 // QuotaPolicy is configured per resource/window from verified account entitlements.
 // No free-tier allowance is hard-coded into this policy package.
+
+type QuotaSignal struct {
+	Resource                  string      `json:"resource"`
+	Window                    QuotaWindow `json:"window"`
+	HardLimit                 bool        `json:"hardLimit"`
+	RequiresSpendLimitCheck   bool        `json:"requiresSpendLimitCheck"`
+	Reason                    string      `json:"reason"`
+}
+
+// ClassifyCloudflareQuotaFailure recognises only documented quota signals.
+// Unknown Worker errors (including ordinary exceptions and CPU/memory errors)
+// must not trigger quota takeover.
+func ClassifyCloudflareQuotaFailure(workerErrorCode int, d1ErrorMessage string) QuotaSignal {
+	switch workerErrorCode {
+	case 1027:
+		return QuotaSignal{Resource:"workers.requests",Window:QuotaWindowDaily,HardLimit:true,Reason:"Cloudflare Worker daily free-tier request limit (Error 1027)"}
+	case 1103:
+		return QuotaSignal{Resource:"workers.spending",Window:QuotaWindowMonthly,RequiresSpendLimitCheck:true,Reason:"Worker execution blocked; verify configured spending limit before treating as monthly quota exhaustion"}
+	}
+	switch strings.TrimSpace(d1ErrorMessage) {
+	case "Your account has exceeded D1's free tier daily row read limit. Upgrade to a paid plan or wait until tomorrow (midnight UTC) to continue.":
+		return QuotaSignal{Resource:"d1.rows_read",Window:QuotaWindowDaily,HardLimit:true,Reason:"Cloudflare D1 daily row-read limit"}
+	case "Your account has exceeded D1's free tier daily row write limit. Upgrade to a paid plan or wait until tomorrow (midnight UTC) to continue.":
+		return QuotaSignal{Resource:"d1.rows_written",Window:QuotaWindowDaily,HardLimit:true,Reason:"Cloudflare D1 daily row-write limit"}
+	}
+	return QuotaSignal{Reason:"no documented quota exhaustion signal matched"}
+}
+
 type QuotaPolicy struct {
 	WarningFraction  float64
 	CriticalFraction float64
