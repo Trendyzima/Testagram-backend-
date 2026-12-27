@@ -1,8 +1,8 @@
 package main
 
 import (
-	"context"
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -26,66 +26,66 @@ import (
 )
 
 const (
-	maxBodyBytes = 8 * 1024
-	maxStateBytes = 1 << 20
-	maxCommands = 1000
-	maxNonces = 2000
-	leaseDuration = 2 * time.Minute
-	commandRetention = 7 * 24 * time.Hour
-	nonceRetention = 10 * time.Minute
+	maxBodyBytes		= 8 * 1024
+	maxStateBytes		= 1 << 20
+	maxCommands		= 1000
+	maxNonces		= 2000
+	leaseDuration		= 2 * time.Minute
+	commandRetention	= 7 * 24 * time.Hour
+	nonceRetention		= 10 * time.Minute
 )
 
 var (
-	idPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{16,96}$`)
-	actorPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
-	noncePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
+	idPattern	= regexp.MustCompile(`^[A-Za-z0-9_-]{16,96}$`)
+	actorPattern	= regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
+	noncePattern	= regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
 )
 
 type commandInput struct {
-	CommandID string `json:"command_id"`
-	Operation string `json:"operation"`
-	ActorID string `json:"actor_id"`
-	PostKey string `json:"post_key"`
-	Liked bool `json:"liked"`
-	CreatedAt int64 `json:"created_at"`
-	ExpiresAt int64 `json:"expires_at"`
+	CommandID	string `json:"command_id"`
+	Operation	string `json:"operation"`
+	ActorID	string `json:"actor_id"`
+	PostKey	string `json:"post_key"`
+	Liked		bool `json:"liked"`
+	CreatedAt	int64 `json:"created_at"`
+	ExpiresAt	int64 `json:"expires_at"`
 }
 
 type commandRecord struct {
 	commandInput
-	PayloadSHA256 string `json:"payload_sha256"`
-	Sequence uint64 `json:"sequence"`
-	Status string `json:"status"`
-	LeaseID string `json:"lease_id,omitempty"`
-	LeaseUntil int64 `json:"lease_until,omitempty"`
-	Attempts int `json:"attempts"`
-	Reason string `json:"reason,omitempty"`
-	UpdatedAt int64 `json:"updated_at"`
+	PayloadSHA256	string `json:"payload_sha256"`
+	Sequence	uint64 `json:"sequence"`
+	Status		string `json:"status"`
+	LeaseID	string `json:"lease_id,omitempty"`
+	LeaseUntil	int64 `json:"lease_until,omitempty"`
+	Attempts	int `json:"attempts"`
+	Reason		string `json:"reason,omitempty"`
+	UpdatedAt	int64 `json:"updated_at"`
 }
 
 type nonceRecord struct {
-	Value string `json:"value"`
-	ExpiresAt int64 `json:"expires_at"`
+	Value		string `json:"value"`
+	ExpiresAt	int64 `json:"expires_at"`
 }
 
 type journalState struct {
-	Version int `json:"version"`
-	NextSequence uint64 `json:"next_sequence"`
-	Commands []commandRecord `json:"commands"`
-	Nonces []nonceRecord `json:"nonces"`
+	Version	int `json:"version"`
+	NextSequence	uint64 `json:"next_sequence"`
+	Commands	[]commandRecord `json:"commands"`
+	Nonces		[]nonceRecord `json:"nonces"`
 }
 
 type journalStore struct {
-	mu sync.Mutex
-	path string
-	state journalState
-	lock *os.File
+	mu	sync.Mutex
+	path	string
+	state	journalState
+	lock	*os.File
 }
 
 var (
-	errJournalFull = errors.New("journal capacity reached")
-	errConflict = errors.New("journal conflict")
-	errLeaseBusy = errors.New("journal lease busy")
+	errJournalFull	= errors.New("journal capacity reached")
+	errConflict	= errors.New("journal conflict")
+	errLeaseBusy	= errors.New("journal lease busy")
 )
 
 func openJournal(path string) (*journalStore, error) {
