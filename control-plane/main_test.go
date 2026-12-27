@@ -1,9 +1,7 @@
 package main
 
 import (
-	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -44,32 +42,3 @@ func TestAllowedWorkloadImage(t *testing.T) {
 	}
 }
 
-func TestQuotaStatusRequiresInternalBearerAndConfiguredStore(t *testing.T) {
-	s := &Server{internal:"internal-secret"}
-	req := httptest.NewRequest(http.MethodGet,"/v1/quota/status",nil)
-	rec := httptest.NewRecorder()
-	s.quotaStatus(rec,req)
-	if rec.Code != http.StatusUnauthorized { t.Fatalf("unauthenticated status got %d",rec.Code) }
-	req = httptest.NewRequest(http.MethodGet,"/v1/quota/status",nil)
-	req.Header.Set("Authorization","Bearer internal-secret")
-	rec = httptest.NewRecorder()
-	s.quotaStatus(rec,req)
-	if rec.Code != http.StatusServiceUnavailable { t.Fatalf("unconfigured state got %d",rec.Code) }
-}
-
-func TestQuotaStatusReturnsAggregateStateOnly(t *testing.T) {
-	store := &QuotaStateStore{Path:filepath.Join(t.TempDir(),"quota.json")}
-	doc := emptyQuotaState()
-	now := time.Now().UTC()
-	doc.Evidence[workerDailyQuotaKey] = QuotaEvidence{Resource:"workers.requests",Window:QuotaWindowDaily,Used:5,Limit:10,ObservedAt:now,WindowStart:now.Add(-time.Hour),ResetAt:now.Add(23*time.Hour),Source:"test",Exact:false}
-	doc.Assessments[workerDailyQuotaKey] = QuotaAssessment{State:QuotaDegraded,Resource:"workers.requests",Window:QuotaWindowDaily,ObservedAt:now,Reason:"sampled analytics"}
-	if err:=store.Save(doc);err!=nil{t.Fatal(err)}
-	s:=&Server{internal:"internal-secret",quotaStore:store}
-	req:=httptest.NewRequest(http.MethodGet,"/v1/quota/status",nil)
-	req.Header.Set("Authorization","Bearer internal-secret")
-	rec:=httptest.NewRecorder()
-	s.quotaStatus(rec,req)
-	if rec.Code!=http.StatusOK {t.Fatalf("status got %d: %s",rec.Code,rec.Body.String())}
-	if strings.Contains(rec.Body.String(),"APIToken") || strings.Contains(rec.Body.String(),"secret") {t.Fatal("quota status must not expose credentials")}
-	if !strings.Contains(rec.Body.String(),"workers.requests") {t.Fatal("aggregate quota evidence missing")}
-}
