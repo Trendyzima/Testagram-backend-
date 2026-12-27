@@ -44,9 +44,6 @@ func loopbackAddress(value string) bool {
 	if err != nil {
 		return false
 	}
-	if strings.EqualFold(host, "localhost") {
-		return true
-	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
 }
@@ -66,7 +63,7 @@ func handlers(store *quota.QuotaStateStore, statusToken string) http.Handler {
 			return
 		}
 		doc, err := store.Load()
-		if err != nil || doc.UpdatedAt.IsZero() || time.Since(doc.UpdatedAt) > 15*time.Minute {
+		if err != nil || doc.UpdatedAt.IsZero() || doc.UpdatedAt.After(time.Now().Add(time.Minute)) || time.Since(doc.UpdatedAt) > 15*time.Minute {
 			reply(w, http.StatusServiceUnavailable, map[string]string{"status": "not_ready"})
 			return
 		}
