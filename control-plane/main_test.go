@@ -41,4 +41,3 @@ func TestAllowedWorkloadImage(t *testing.T) {
 		})
 	}
 }
-
