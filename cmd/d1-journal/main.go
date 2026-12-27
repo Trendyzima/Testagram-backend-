@@ -111,9 +111,9 @@ func openJournal(path string) (*journalStore, error) {
 		data, err := os.ReadFile(path)
 		if err != nil { s.Close(); return nil, err }
 		if err := decodeStrict(data, &s.state); err != nil { s.Close(); return nil, err }
-		if s.state.Version != 1 || s.state.Commands == nil || s.state.Nonces == nil {
+		if err := validateState(s.state); err != nil {
 			s.Close()
-			return nil, errors.New("unsupported or incomplete journal state")
+			return nil, fmt.Errorf("unsafe journal state: %w", err)
 		}
 	} else if !os.IsNotExist(err) {
 		s.Close()
@@ -131,6 +131,54 @@ func (s *journalStore) Close() {
 		_ = s.lock.Close()
 		s.lock = nil
 	}
+}
+
+func validateState(st journalState) error {
+	if st.Version != 1 || st.Commands == nil || st.Nonces == nil {
+		return errors.New("unsupported or incomplete journal state")
+	}
+	if len(st.Commands) > maxCommands || len(st.Nonces) > maxNonces {
+		return errors.New("journal state exceeds record limits")
+	}
+	commandIDs := make(map[string]struct{}, len(st.Commands))
+	sequences := make(map[uint64]struct{}, len(st.Commands))
+	var maxSequence uint64
+	for _, command := range st.Commands {
+		if !idPattern.MatchString(command.CommandID) || command.Operation != "reaction.set.v1" ||
+			!actorPattern.MatchString(command.ActorID) || command.PostKey == "" ||
+			len(command.PostKey) > 2048 || strings.ContainsAny(command.PostKey, "\r\n\x00") ||
+			command.ExpiresAt <= command.CreatedAt ||
+			command.ExpiresAt-command.CreatedAt > int64(24*time.Hour/time.Second) ||
+			command.Sequence == 0 || command.UpdatedAt <= 0 {
+			return errors.New("invalid retained command")
+		}
+		if _, err := hex.DecodeString(command.PayloadSHA256); err != nil || len(command.PayloadSHA256) != 64 {
+			return errors.New("invalid retained command digest")
+		}
+		if _, exists := commandIDs[command.CommandID]; exists { return errors.New("duplicate retained command ID") }
+		if _, exists := sequences[command.Sequence]; exists { return errors.New("duplicate retained sequence") }
+		commandIDs[command.CommandID] = struct{}{}
+		sequences[command.Sequence] = struct{}{}
+		if command.Sequence > maxSequence { maxSequence = command.Sequence }
+		switch command.Status {
+		case "pending":
+			if command.LeaseID != "" || command.LeaseUntil != 0 { return errors.New("pending command has lease metadata") }
+		case "leased":
+			if !idPattern.MatchString(command.LeaseID) || command.LeaseUntil <= 0 { return errors.New("leased command lacks lease metadata") }
+		case "applied", "rejected":
+			if command.LeaseID != "" || command.LeaseUntil != 0 { return errors.New("terminal command retains lease metadata") }
+		default:
+			return errors.New("invalid retained command status")
+		}
+	}
+	if st.NextSequence < maxSequence { return errors.New("journal sequence counter regressed") }
+	nonces := make(map[string]struct{}, len(st.Nonces))
+	for _, nonce := range st.Nonces {
+		if !noncePattern.MatchString(nonce.Value) || nonce.ExpiresAt <= 0 { return errors.New("invalid retained nonce") }
+		if _, exists := nonces[nonce.Value]; exists { return errors.New("duplicate retained nonce") }
+		nonces[nonce.Value] = struct{}{}
+	}
+	return nil
 }
 
 func cloneState(in journalState) (journalState, error) {
