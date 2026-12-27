@@ -317,13 +317,13 @@ func TestHealthAndReadinessSeparateLivenessFromSpoolCapacity(t *testing.T) {
 
 	live := httptest.NewRecorder()
 	handler.ServeHTTP(live, httptest.NewRequest(http.MethodGet, "/healthz", nil))
-	if live.Code != http.StatusOK || !strings.Contains(live.Body.String(), "\""role\":\""metadata-ingest\"") {
+	if live.Code != http.StatusOK || !strings.Contains(live.Body.String(), `"role":"metadata-ingest"`) {
 		t.Fatalf("liveness should stay healthy while process is running: %d %s", live.Code, live.Body.String())
 	}
 
 	ready := httptest.NewRecorder()
 	handler.ServeHTTP(ready, httptest.NewRequest(http.MethodGet, "/readyz", nil))
-	if ready.Code != http.StatusOK || !strings.Contains(ready.Body.String(), "\""ready\":true") {
+	if ready.Code != http.StatusOK || !strings.Contains(ready.Body.String(), `"ready":true`) {
 		t.Fatalf("empty bounded spool should be ready: %d %s", ready.Code, ready.Body.String())
 	}
 
@@ -335,7 +335,7 @@ func TestHealthAndReadinessSeparateLivenessFromSpoolCapacity(t *testing.T) {
 	}
 	degraded := httptest.NewRecorder()
 	handler.ServeHTTP(degraded, httptest.NewRequest(http.MethodGet, "/readyz", nil))
-	if degraded.Code != http.StatusServiceUnavailable || !strings.Contains(degraded.Body.String(), "\""ready\":false") {
+	if degraded.Code != http.StatusServiceUnavailable || !strings.Contains(degraded.Body.String(), `"ready":false`) {
 		t.Fatalf("full spool must withdraw readiness: %d %s", degraded.Code, degraded.Body.String())
 	}
 	if strings.Contains(degraded.Body.String(), "health_job_") || strings.Contains(degraded.Body.String(), s.cfg.SpoolDir) {
