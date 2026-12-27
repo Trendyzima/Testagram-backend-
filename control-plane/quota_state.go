@@ -12,6 +12,7 @@ import (
 
 const quotaStateVersion = 1
 const quotaStateMaxBytes = 1 << 20
+const quotaStateMaxTransitions = 1000
 
 type QuotaTransition struct {
 	ID         string    `json:"id"`
@@ -75,8 +76,8 @@ func (s *QuotaStateStore) Save(doc QuotaStateDocument) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.Path == "" { return errors.New("quota state path is required") }
-	if doc.Version != quotaStateVersion || doc.Evidence == nil || doc.Assessments == nil || doc.Transitions == nil {
-		return errors.New("quota state document is invalid")
+	if doc.Version != quotaStateVersion || doc.Evidence == nil || doc.Assessments == nil || doc.Transitions == nil || len(doc.Transitions) > quotaStateMaxTransitions {
+		return errors.New("quota state document is invalid or exceeds transition retention bound")
 	}
 	doc.UpdatedAt = time.Now().UTC()
 	raw, err := json.Marshal(doc)
