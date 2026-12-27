@@ -2,10 +2,6 @@
 
 This is the only workload this repository may provide to the Blueski/Testagram platform: a small, optional Go worker that reads public Blogger Atom feed metadata for one explicitly connected member-owned blog and returns candidate post IDs and metadata to Main.
 
-## Separate operations-only service
-
-The standalone quota observer in cmd/quota-observer is an operations-only telemetry sidecar, not a product API or media workload. It does not change this worker's metadata-only contract, and it is not included in the approved root docker-compose.yml. Keep its state volume, credentials, listener and deployment review separate from this worker. Never merge the quota observer into this process or repurpose this video-ingestion container as a general API origin.
-
 ## Ownership and data flow
 
 - Main (Trendyzima/blogger-and-GitHub-) owns identity, OAuth grants, blog ownership, authorization, durable D1 state, candidate verification, public video inventory, feeds and playback policy.
