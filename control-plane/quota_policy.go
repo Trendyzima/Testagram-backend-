@@ -81,12 +81,12 @@ func AssessQuota(e QuotaEvidence, now time.Time, p QuotaPolicy) QuotaAssessment 
 		out.Reason = "quota evidence identity incomplete"
 		return out
 	}
-	if e.HardLimitSignal {
-		out.State, out.Reason = QuotaTakeover, "provider or independent probe classified a hard limit for this resource"
-		return out
-	}
 	if e.ObservedAt.IsZero() || e.ObservedAt.After(now) || now.Sub(e.ObservedAt) > p.MaxSampleAge {
 		out.Reason = "quota sample is missing, future-dated or stale"
+		return out
+	}
+	if e.HardLimitSignal {
+		out.State, out.Reason = QuotaTakeover, "fresh provider or independent probe classified a hard limit for this resource"
 		return out
 	}
 	if math.IsNaN(e.Used) || math.IsInf(e.Used, 0) || math.IsNaN(e.Limit) || math.IsInf(e.Limit, 0) || e.Used < 0 || e.Limit <= 0 {
