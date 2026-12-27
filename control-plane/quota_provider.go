@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -42,8 +43,16 @@ func (c CloudflareQuotaClient) endpoint(path string) (string, error) {
 		base = "https://api.cloudflare.com/client/v4"
 	}
 	u, err := url.Parse(base + path)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+	if err != nil || u.Host == "" || u.User != nil {
 		return "", errors.New("invalid Cloudflare API base URL")
+	}
+	if u.Scheme != "https" {
+		host := u.Hostname()
+		ip := net.ParseIP(host)
+		loopback := strings.EqualFold(host, "localhost") || (ip != nil && ip.IsLoopback())
+		if u.Scheme != "http" || !loopback {
+			return "", errors.New("Cloudflare API base URL must use HTTPS; HTTP is permitted only for loopback tests")
+		}
 	}
 	return u.String(), nil
 }
