@@ -72,6 +72,16 @@ func TestJournalSubmitPersistsAndIsIdempotent(t *testing.T) {
 	if _,_,err:=reopened.submit(changed,now);err!=errConflict{t.Fatalf("changed command ID payload must conflict, got %v",err)}
 }
 
+func TestExpiredPendingCommandStillLeasesForD1RecoveryCheck(t *testing.T) {
+	store,err:=openJournal(filepath.Join(t.TempDir(),"state.json"));if err!=nil{t.Fatal(err)};defer store.Close()
+	now:=time.Now().UTC()
+	in:=testInput(now)
+	if _,_,err:=store.submit(in,now);err!=nil{t.Fatal(err)}
+	leased,err:=store.lease("lease_123456789012",10,now.Add(25*time.Hour))
+	if err!=nil{t.Fatal(err)}
+	if len(leased)!=1||leased[0].CommandID!=in.CommandID{t.Fatalf("expired command was not offered for D1 reconciliation: %#v",leased)}
+}
+
 func TestSignedCommandLeaseAndAck(t *testing.T) {
 	store,err:=openJournal(filepath.Join(t.TempDir(),"state.json"));if err!=nil{t.Fatal(err)};defer store.Close()
 	h:=handlers(store,testSecret);now:=time.Now().UTC();input:=testInput(now);body,_:=json.Marshal(input)
