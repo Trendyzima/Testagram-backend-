@@ -52,14 +52,20 @@ func (s *QuotaStateStore) Load() (QuotaStateDocument, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.Path == "" { return QuotaStateDocument{}, errors.New("quota state path is required") }
+	info, statErr := os.Lstat(s.Path)
+	if errors.Is(statErr, os.ErrNotExist) { return emptyQuotaState(), nil }
+	if statErr != nil { return QuotaStateDocument{}, statErr }
+	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() || info.Size() > quotaStateMaxBytes || info.Mode().Perm()&0077 != 0 {
+		return QuotaStateDocument{}, errors.New("quota state path must be a private regular file within the size bound")
+	}
 	f, err := os.Open(s.Path)
 	if errors.Is(err, os.ErrNotExist) { return emptyQuotaState(), nil }
 	if err != nil { return QuotaStateDocument{}, err }
 	defer f.Close()
-	info, err := f.Stat()
+	openedInfo, err := f.Stat()
 	if err != nil { return QuotaStateDocument{}, err }
-	if !info.Mode().IsRegular() || info.Size() > quotaStateMaxBytes {
-		return QuotaStateDocument{}, errors.New("quota state file is not regular or exceeds size bound")
+	if !os.SameFile(info, openedInfo) || !openedInfo.Mode().IsRegular() || openedInfo.Size() > quotaStateMaxBytes || openedInfo.Mode().Perm()&0077 != 0 {
+		return QuotaStateDocument{}, errors.New("quota state file changed during open or violates file bounds")
 	}
 	raw, err := io.ReadAll(io.LimitReader(f, quotaStateMaxBytes+1))
 	if err != nil { return QuotaStateDocument{}, err }
