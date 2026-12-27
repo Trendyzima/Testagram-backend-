@@ -309,3 +309,41 @@ func TestLoadHMACSecretRejectsShortMountedFile(t *testing.T) {
 		t.Fatal("short mounted HMAC key was accepted")
 	}
 }
+
+
+func TestHealthAndReadinessSeparateLivenessFromSpoolCapacity(t *testing.T) {
+	s := testServer(t)
+	handler := s.Handler()
+
+	live := httptest.NewRecorder()
+	handler.ServeHTTP(live, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if live.Code != http.StatusOK || !strings.Contains(live.Body.String(), "\""role\":\""metadata-ingest\"") {
+		t.Fatalf("liveness should stay healthy while process is running: %d %s", live.Code, live.Body.String())
+	}
+
+	ready := httptest.NewRecorder()
+	handler.ServeHTTP(ready, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	if ready.Code != http.StatusOK || !strings.Contains(ready.Body.String(), "\""ready\":true") {
+		t.Fatalf("empty bounded spool should be ready: %d %s", ready.Code, ready.Body.String())
+	}
+
+	for i := 0; i < s.cfg.SpoolMaxFiles; i++ {
+		id := "health_job_" + strconv.Itoa(100000000000+i)
+		if err := os.WriteFile(s.spool.path(id), []byte("{}"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	degraded := httptest.NewRecorder()
+	handler.ServeHTTP(degraded, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	if degraded.Code != http.StatusServiceUnavailable || !strings.Contains(degraded.Body.String(), "\""ready\":false") {
+		t.Fatalf("full spool must withdraw readiness: %d %s", degraded.Code, degraded.Body.String())
+	}
+	if strings.Contains(degraded.Body.String(), "health_job_") || strings.Contains(degraded.Body.String(), s.cfg.SpoolDir) {
+		t.Fatalf("readiness must not disclose spool identifiers or paths: %s", degraded.Body.String())
+	}
+	stillLive := httptest.NewRecorder()
+	handler.ServeHTTP(stillLive, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if stillLive.Code != http.StatusOK {
+		t.Fatalf("spool pressure must not cause liveness restart loops: %d", stillLive.Code)
+	}
+}
