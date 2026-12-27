@@ -44,6 +44,12 @@ func TestJournalSubmitPersistsAndIsIdempotent(t *testing.T) {
 	store.Close()
 	reopened,err:=openJournal(path);if err!=nil{t.Fatal(err)};defer reopened.Close()
 	second,duplicate,err:=reopened.submit(in,now);if err!=nil||!duplicate||second.CommandID!=in.CommandID{t.Fatalf("duplicate submit: %#v duplicate=%v err=%v",second,duplicate,err)}
+	// A fresh signed HTTP retry can arrive after the original command timestamp
+	// has left the new-command freshness window. Its stable ID and digest must
+	// still return the durable record rather than reject or enqueue a second one.
+	retryAt:=now.Add(3*time.Minute)
+	retried,duplicate,err:=reopened.submit(in,retryAt)
+	if err!=nil||!duplicate||retried.Sequence!=first.Sequence{t.Fatalf("late idempotent retry: %#v duplicate=%v err=%v",retried,duplicate,err)}
 	changed:=in;changed.Liked=false
 	if _,_,err:=reopened.submit(changed,now);err!=errConflict{t.Fatalf("changed command ID payload must conflict, got %v",err)}
 }
