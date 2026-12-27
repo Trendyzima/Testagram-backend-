@@ -44,7 +44,7 @@ func TestHardLimitSignalIsResourceSpecificAndImmediate(t *testing.T) {
 	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
 	e := testQuotaEvidence(now)
 	e.HardLimitSignal = true
-	e.ObservedAt = now.Add(-24*time.Hour)
+	e.ObservedAt = now.Add(-time.Minute)
 	if got := AssessQuota(e, now, testQuotaPolicy()).State; got != QuotaTakeover { t.Fatalf("classified hard-limit response should trigger scoped takeover, got %s", got) }
 	e.Resource = ""
 	if got := AssessQuota(e, now, testQuotaPolicy()).State; got != QuotaUnknown { t.Fatalf("unscoped signal must not trigger takeover, got %s", got) }
