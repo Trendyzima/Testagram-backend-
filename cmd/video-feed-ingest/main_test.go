@@ -310,7 +310,6 @@ func TestLoadHMACSecretRejectsShortMountedFile(t *testing.T) {
 	}
 }
 
-
 func TestHealthAndReadinessSeparateLivenessFromSpoolCapacity(t *testing.T) {
 	s := testServer(t)
 	handler := s.Handler()
