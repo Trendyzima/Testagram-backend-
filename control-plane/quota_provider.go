@@ -46,15 +46,18 @@ func (c CloudflareQuotaClient) endpoint(path string) (string, error) {
 	if err != nil || u.Host == "" || u.User != nil {
 		return "", errors.New("invalid Cloudflare API base URL")
 	}
-	if u.Scheme != "https" {
-		host := u.Hostname()
+	host := strings.ToLower(u.Hostname())
+	if u.Scheme == "https" {
+		if host != "api.cloudflare.com" {
+			return "", errors.New("Cloudflare API host must be api.cloudflare.com")
+		}
+	} else {
 		ip := net.ParseIP(host)
-		loopback := strings.EqualFold(host, "localhost") || (ip != nil && ip.IsLoopback())
+		loopback := host == "localhost" || (ip != nil && ip.IsLoopback())
 		if u.Scheme != "http" || !loopback {
 			return "", errors.New("Cloudflare API base URL must use HTTPS; HTTP is permitted only for loopback tests")
 		}
 	}
-	return u.String(), nil
 }
 
 func (c CloudflareQuotaClient) doJSON(ctx context.Context, method, target string, body any, dst any) error {
