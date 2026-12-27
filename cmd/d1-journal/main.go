@@ -313,10 +313,9 @@ func (s *journalStore) lease(leaseID string, limit int, now time.Time) ([]comman
 		for i := range st.Commands {
 			c := &st.Commands[i]
 			if c.Status != "pending" { continue }
-			if c.ExpiresAt <= now.Unix() {
-				c.Status, c.Reason, c.UpdatedAt = "rejected", "command_expired", now.Unix()
-				continue
-			}
+			// Expiry is evaluated by the Worker after it checks the D1 applied
+			// ledger. A command may have committed to D1 before a crash but
+			// missed its journal acknowledgement; never discard that recovery.
 			if len(leased) >= limit { break }
 			c.Status, c.LeaseID, c.LeaseUntil = "leased", leaseID, now.Add(leaseDuration).Unix()
 			c.Attempts++
