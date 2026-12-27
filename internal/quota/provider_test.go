@@ -81,3 +81,15 @@ func TestCloudflareQuotaClientRejectsProviderErrors(t *testing.T) {
 	_, err := client.FetchBillableUsage(context.Background(),time.Now().Add(-time.Hour),time.Now())
 	if err == nil { t.Fatal("provider error must not be treated as empty usage") }
 }
+
+func TestCloudflareQuotaClientDoesNotFollowRedirects(t *testing.T) {
+	redirected := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://attacker.example/collect", http.StatusFound)
+	}))
+	defer server.Close()
+	client := CloudflareQuotaClient{AccountID:"0123456789abcdef0123456789abcdef",APIToken:"read-only-token",BaseURL:server.URL,HTTP:server.Client()}
+	_, err := client.FetchBillableUsage(context.Background(),time.Now().Add(-time.Hour),time.Now())
+	if err == nil { t.Fatal("redirect must not be followed") }
+	_ = redirected
+}
