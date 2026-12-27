@@ -39,6 +39,7 @@ type QuotaEvidence struct {
 	ResetAt         time.Time   `json:"resetAt"`
 	Source          string      `json:"source"`
 	Exact           bool        `json:"exact"`
+	AuthoritativeForLimit bool   `json:"authoritativeForLimit"`
 	HardLimitSignal bool        `json:"hardLimitSignal"`
 }
 
@@ -71,6 +72,8 @@ func (p QuotaPolicy) Validate() error {
 // AssessQuota fails closed on absent, malformed, stale or estimated evidence.
 // A provider-classified hard-limit response is actionable even when a usage
 // counter is delayed, but only for the exact resource named by the classifier.
+// Numeric usage may trigger takeover only when both the counter and configured
+// limit are authoritative for the same quota definition.
 func AssessQuota(e QuotaEvidence, now time.Time, p QuotaPolicy) QuotaAssessment {
 	out := QuotaAssessment{State: QuotaUnknown, Reason: "quota evidence unavailable", Resource: e.Resource, Window: e.Window, ObservedAt: e.ObservedAt}
 	if p.Validate() != nil {
@@ -101,7 +104,7 @@ func AssessQuota(e QuotaEvidence, now time.Time, p QuotaPolicy) QuotaAssessment 
 	if out.Fraction > 1 {
 		out.Fraction = 1
 	}
-	if e.Exact && e.Used >= e.Limit {
+	if e.Exact && e.AuthoritativeForLimit && e.Used >= e.Limit {
 		out.State, out.Reason = QuotaTakeover, "exact usage reached the configured resource limit"
 		return out
 	}
