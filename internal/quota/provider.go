@@ -79,9 +79,12 @@ func (c CloudflareQuotaClient) doJSON(ctx context.Context, method, target string
 	req.Header.Set("Authorization", "Bearer "+c.APIToken)
 	req.Header.Set("Accept", "application/json")
 	if body != nil { req.Header.Set("Content-Type", "application/json") }
-	client := c.HTTP
-	if client == nil { client = &http.Client{Timeout: 8 * time.Second} }
-	resp, err := client.Do(req)
+	baseClient := c.HTTP
+	if baseClient == nil { baseClient = &http.Client{Timeout: 8 * time.Second} }
+	clientCopy := *baseClient
+	// Never forward a read-only API token through an HTTP redirect.
+	clientCopy.CheckRedirect = func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := clientCopy.Do(req)
 	if err != nil { return err }
 	defer resp.Body.Close()
 	payload, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
