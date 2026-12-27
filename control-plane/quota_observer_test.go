@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"math"
 	"path/filepath"
 	"testing"
 	"time"
@@ -67,4 +68,15 @@ func TestQuotaObserverRejectsBadTelemetryAndDoesNotOverwriteState(t *testing.T) 
 	if err:=observer.ObserveOnce(context.Background());err==nil{t.Fatal("negative usage must be rejected")}
 	doc,err:=store.Load();if err!=nil{t.Fatal(err)}
 	if len(doc.Evidence)!=0 {t.Fatal("invalid telemetry must not be persisted")}
+}
+
+func TestQuotaObserverRejectsNonFiniteSamplingMetadata(t *testing.T) {
+	now:=time.Date(2026,12,27,12,0,0,0,time.UTC)
+	for _, interval:=range []float64{0, -1, math.NaN(), math.Inf(1)} {
+		fetcher:=&fakeWorkerUsageFetcher{usage:CloudflareWorkerUsage{Requests:10,SampleInterval:interval,Exact:false,From:now.Add(-time.Hour),To:now,Source:"analytics"}}
+		store:=&QuotaStateStore{Path:filepath.Join(t.TempDir(),"quota.json")}
+		observer:=&QuotaObserver{Client:fetcher,Store:store,ScriptName:"blueski-api",DailyLimit:100,
+			Policy:QuotaPolicy{WarningFraction:0.7,CriticalFraction:0.9,MaxSampleAge:20*time.Minute},Now:func()time.Time{return now}}
+		if err:=observer.ObserveOnce(context.Background());err==nil {t.Fatalf("sample interval %v must be rejected",interval)}
+	}
 }
