@@ -212,12 +212,13 @@ func validateCommand(in commandInput, now time.Time) error {
 }
 
 func (s *journalStore) submit(in commandInput, now time.Time) (commandRecord, bool, error) {
-	if err := validateCommand(in, now); err != nil { return commandRecord{}, false, err }
 	digest, err := commandDigest(in)
 	if err != nil { return commandRecord{}, false, err }
 	var result commandRecord
 	duplicate := false
 	err = s.update(func(st *journalState) error {
+		// Check stable command identity before the freshness window. A client may
+		// retry after a lost response while the signed HTTP request itself is fresh.
 		for _, existing := range st.Commands {
 			if existing.CommandID == in.CommandID {
 				if existing.PayloadSHA256 != digest { return errConflict }
@@ -225,6 +226,7 @@ func (s *journalStore) submit(in commandInput, now time.Time) (commandRecord, bo
 				return nil
 			}
 		}
+		if err := validateCommand(in, now); err != nil { return err }
 		if len(st.Commands) >= maxCommands { return errJournalFull }
 		st.NextSequence++
 		result = commandRecord{commandInput:in, PayloadSHA256:digest, Sequence:st.NextSequence, Status:"pending", Attempts:0, UpdatedAt:now.Unix()}
