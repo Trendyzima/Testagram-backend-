@@ -96,3 +96,18 @@ func TestExactButNonAuthoritativeAnalyticsCannotTriggerHardTakeover(t *testing.T
 		t.Fatalf("non-authoritative exact analytics must only degrade, got %s", got)
 	}
 }
+
+func TestClassifyCloudflareQuotaFailuresPrecisely(t *testing.T) {
+	worker := ClassifyCloudflareQuotaFailure(1027,"")
+	if !worker.HardLimit || worker.Resource != "workers.requests" || worker.Window != QuotaWindowDaily { t.Fatalf("unexpected 1027 classification: %#v",worker) }
+	spend := ClassifyCloudflareQuotaFailure(1103,"")
+	if spend.HardLimit || !spend.RequiresSpendLimitCheck || spend.Window != QuotaWindowMonthly { t.Fatalf("1103 must require spending-limit confirmation: %#v",spend) }
+	d1Read := ClassifyCloudflareQuotaFailure(0,"Your account has exceeded D1's free tier daily row read limit. Upgrade to a paid plan or wait until tomorrow (midnight UTC) to continue.")
+	if !d1Read.HardLimit || d1Read.Resource != "d1.rows_read" { t.Fatalf("unexpected D1 read classification: %#v",d1Read) }
+	d1Write := ClassifyCloudflareQuotaFailure(0,"Your account has exceeded D1's free tier daily row write limit. Upgrade to a paid plan or wait until tomorrow (midnight UTC) to continue.")
+	if !d1Write.HardLimit || d1Write.Resource != "d1.rows_written" { t.Fatalf("unexpected D1 write classification: %#v",d1Write) }
+	for _, code := range []int{1101,1102,1105,0} {
+		got := ClassifyCloudflareQuotaFailure(code,"database is temporarily unavailable")
+		if got.HardLimit || got.RequiresSpendLimitCheck { t.Fatalf("non-quota error %d misclassified: %#v",code,got) }
+	}
+}
