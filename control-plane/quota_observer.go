@@ -60,6 +60,7 @@ func (o *QuotaObserver) ObserveOnce(ctx context.Context) error {
 		return err
 	}
 	previous, hadPrevious := doc.Assessments[workerDailyQuotaKey]
+	if !hadPrevious { previous.State = QuotaUnknown }
 	doc.Evidence[workerDailyQuotaKey] = evidence
 	doc.Assessments[workerDailyQuotaKey] = assessment
 	if !hadPrevious || previous.State != assessment.State {
