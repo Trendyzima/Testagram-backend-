@@ -64,6 +64,10 @@ func TestCloudflareQuotaClientRejectsUnsafeConfigurationAndWindows(t *testing.T)
 	if _, err := client.FetchBillableUsage(context.Background(),time.Now().Add(-24*time.Hour),time.Now()); err == nil { t.Fatal("non-TLS API endpoint accepted") }
 	client.BaseURL = "https://untrusted.example"
 	if _, err := client.FetchBillableUsage(context.Background(),time.Now().Add(-24*time.Hour),time.Now()); err == nil { t.Fatal("non-Cloudflare HTTPS host accepted") }
+	client.BaseURL = "https://api.cloudflare.com:444"
+	if _, err := client.FetchBillableUsage(context.Background(),time.Now().Add(-24*time.Hour),time.Now()); err == nil { t.Fatal("non-standard Cloudflare API port accepted") }
+	client.BaseURL = "https://api.cloudflare.com/client/v4?redirect=https://attacker.example"
+	if _, err := client.FetchBillableUsage(context.Background(),time.Now().Add(-24*time.Hour),time.Now()); err == nil { t.Fatal("query-bearing API base URL accepted") }
 }
 
 func TestCloudflareQuotaClientRejectsProviderErrors(t *testing.T) {
