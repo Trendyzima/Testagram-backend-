@@ -21,7 +21,6 @@ type Server struct {
 	db        *pgxpool.Pool
 	internal  string
 	bootstrap string
-	quotaStore *QuotaStateStore
 }
 
 type Registration struct {
@@ -303,41 +302,6 @@ func (s *Server) poll(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"id": workloadID, "workload": work})
 }
 
-func (s *Server) quotaStatus(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet { methodNotAllowed(w); return }
-	if !s.internalOnly(w, r) { return }
-	if s.quotaStore == nil {
-		reply(w, http.StatusServiceUnavailable, map[string]string{"error":"quota state is not configured"})
-		return
-	}
-	doc, err := s.quotaStore.Load()
-	if err != nil {
-		reply(w, http.StatusServiceUnavailable, map[string]string{"error":"quota state unavailable"})
-		return
-	}
-	policy := QuotaPolicy{WarningFraction:0.70, CriticalFraction:0.90, MaxSampleAge:20*time.Minute}
-	for key, evidence := range doc.Evidence {
-		doc.Assessments[key] = AssessQuota(evidence, time.Now().UTC(), policy)
-	}
-	reply(w, http.StatusOK, doc)
-}
-
-func configureQuotaObserver() (*QuotaStateStore, *QuotaObserver) {
-	path := strings.TrimSpace(os.Getenv("BLUESKI_QUOTA_STATE_PATH"))
-	if path == "" { return nil, nil }
-	store := &QuotaStateStore{Path:path}
-	if _, err := store.Load(); err != nil {
-		log.Printf("quota state unavailable; quota observer disabled")
-		return nil, nil
-	}
-	observer, err := newQuotaObserverFromEnv(store)
-	if err != nil {
-		log.Printf("quota observer configuration invalid; observer disabled")
-		return store, nil
-	}
-	return store, observer
-}
-
 func (s *Server) health(w http.ResponseWriter, r *http.Request) { reply(w, http.StatusOK, map[string]string{"status": "ok"}) }
 
 func (s *Server) ready(w http.ResponseWriter, r *http.Request) {
@@ -422,12 +386,10 @@ func main() {
 	}
 	defer db.Close()
 
-	quotaStore, quotaObserver := configureQuotaObserver()
-	s := &Server{db: db, internal: internal, bootstrap: bootstrap, quotaStore: quotaStore}
+	s := &Server{db: db, internal: internal, bootstrap: bootstrap}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", s.health)
 	mux.HandleFunc("/readyz", s.ready)
-	mux.HandleFunc("/v1/quota/status", s.quotaStatus)
 	mux.HandleFunc("/v1/nodes/register", s.register)
 	mux.HandleFunc("/v1/nodes/heartbeat", s.heartbeat)
 	mux.HandleFunc("/v1/nodes/poll", s.poll)
@@ -446,12 +408,6 @@ func main() {
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       60 * time.Second,
-	}
-	if quotaObserver != nil {
-		go quotaObserver.Run(context.Background())
-		log.Printf("Cloudflare quota observer started in advisory-only mode")
-	} else if quotaStore != nil {
-		log.Printf("quota status endpoint enabled; Cloudflare observer is not configured")
 	}
 	log.Printf("Testagram VPS control plane listening on %s", addr)
 	certFile := os.Getenv("VPS_CONTROL_PLANE_TLS_CERT_FILE")
