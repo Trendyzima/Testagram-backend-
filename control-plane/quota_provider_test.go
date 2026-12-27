@@ -62,6 +62,8 @@ func TestCloudflareQuotaClientRejectsUnsafeConfigurationAndWindows(t *testing.T)
 	if _, err := client.FetchBillableUsage(context.Background(),time.Now().Add(-32*24*time.Hour),time.Now()); err == nil { t.Fatal("range over 31 days accepted") }
 	client.BaseURL = "http://untrusted.example"
 	if _, err := client.FetchBillableUsage(context.Background(),time.Now().Add(-24*time.Hour),time.Now()); err == nil { t.Fatal("non-TLS API endpoint accepted") }
+	client.BaseURL = "https://untrusted.example"
+	if _, err := client.FetchBillableUsage(context.Background(),time.Now().Add(-24*time.Hour),time.Now()); err == nil { t.Fatal("non-Cloudflare HTTPS host accepted") }
 }
 
 func TestCloudflareQuotaClientRejectsProviderErrors(t *testing.T) {
