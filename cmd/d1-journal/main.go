@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -191,8 +192,13 @@ func (s *journalStore) persist(st journalState) error {
 }
 
 func commandDigest(in commandInput) (string, error) {
-	data, err := json.Marshal(in)
-	if err != nil { return "", err }
+	// Match JavaScript JSON.stringify byte-for-byte. Go's default Marshal
+	// escapes HTML-sensitive characters, while the Worker does not.
+	var buffer bytes.Buffer
+	encoder := json.NewEncoder(&buffer)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(in); err != nil { return "", err }
+	data := bytes.TrimSuffix(buffer.Bytes(), []byte("\n"))
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:]), nil
 }
