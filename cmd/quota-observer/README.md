@@ -16,14 +16,14 @@ This service is not a general Blueski API origin. It must not be combined with o
 ## Required environment
 
 - CLOUDFLARE_ACCOUNT_ID: Cloudflare account ID.
-- CLOUDFLARE_API_TOKEN: read-only token with Workers Analytics Read.
+- CLOUDFLARE_API_TOKEN: read-only token with Workers Analytics Read only. The standalone observer does not call the Billable Usage API.
 - BLUESKI_WORKER_SCRIPT_NAME: exact production Worker script name (currently blueski-api).
 - BLUESKI_QUOTA_STATE_PATH: persistent file path, normally /var/lib/blueski-quota/state.json.
 - BLUESKI_QUOTA_STATUS_TOKEN: random bearer token of at least 32 characters for the status endpoint.
 - BLUESKI_WORKER_DAILY_REQUEST_LIMIT: optional verified account allowance. If omitted, assessment remains UNKNOWN rather than guessing a limit.
 - BLUESKI_QUOTA_OBSERVER_ADDR: optional loopback address; defaults to 127.0.0.1:8790 and rejects non-loopback binds.
 
-The observer requires only read permissions. Do not place token material in files, logs, or status output.
+The running observer requires only Workers Analytics Read. The separate Billable Usage client adapter is available for a future reconciliation task but is not called by this service and does not justify granting Billing Read to the observer token. Do not place token material in files, logs, or status output.
 
 ## HTTP endpoints
 
