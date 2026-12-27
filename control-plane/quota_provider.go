@@ -58,6 +58,7 @@ func (c CloudflareQuotaClient) endpoint(path string) (string, error) {
 			return "", errors.New("Cloudflare API base URL must use HTTPS; HTTP is permitted only for loopback tests")
 		}
 	}
+	return u.String(), nil
 }
 
 func (c CloudflareQuotaClient) doJSON(ctx context.Context, method, target string, body any, dst any) error {
