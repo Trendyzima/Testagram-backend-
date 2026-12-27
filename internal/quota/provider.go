@@ -47,8 +47,11 @@ func (c CloudflareQuotaClient) endpoint(path string) (string, error) {
 		return "", errors.New("invalid Cloudflare API base URL")
 	}
 	host := strings.ToLower(u.Hostname())
+	if u.RawQuery != "" || u.Fragment != "" {
+		return "", errors.New("Cloudflare API base URL must not contain a query or fragment")
+	}
 	if u.Scheme == "https" {
-		if host != "api.cloudflare.com" {
+		if host != "api.cloudflare.com" || (u.Port() != "" && u.Port() != "443") {
 			return "", errors.New("Cloudflare API host must be api.cloudflare.com")
 		}
 	} else {
