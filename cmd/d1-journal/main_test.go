@@ -109,6 +109,15 @@ func TestJournalRejectsInvalidSignatureAndExpiredCommand(t *testing.T) {
 	if _,_,err:=store.submit(in,now);err==nil{t.Fatal("expired command accepted")}
 }
 
+func TestJournalRejectsInvalidRetainedState(t *testing.T) {
+	dir:=t.TempDir()
+	path:=filepath.Join(dir,"state.json")
+	state:=journalState{Version:1,NextSequence:1,Commands:[]commandRecord{{commandInput:commandInput{CommandID:"command_1234567890",Operation:"reaction.set.v1",ActorID:"user_1234567890",PostKey:"post",Liked:true,CreatedAt:1,ExpiresAt:3601},PayloadSHA256:strings.Repeat("a",64),Sequence:1,Status:"mystery",UpdatedAt:2}},Nonces:[]nonceRecord{}}
+	data,err:=json.Marshal(state);if err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(path,data,0600);err!=nil{t.Fatal(err)}
+	if _,err:=openJournal(path);err==nil{t.Fatal("invalid retained state status accepted")}
+}
+
 func TestJournalRejectsSymlinkState(t *testing.T) {
 	dir:=t.TempDir();target:=filepath.Join(dir,"target");if err:=os.WriteFile(target,[]byte("{}"),0600);err!=nil{t.Fatal(err)}
 	path:=filepath.Join(dir,"state.json");if err:=os.Symlink(target,path);err!=nil{t.Fatal(err)}
