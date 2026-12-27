@@ -48,3 +48,14 @@ func TestQuotaStateStoreBoundsTransitionHistory(t *testing.T) {
 	store := &QuotaStateStore{Path:filepath.Join(t.TempDir(),"quota.json")}
 	if err := store.Save(doc); err == nil { t.Fatal("oversized transition history accepted") }
 }
+
+func TestQuotaStateStoreRejectsSymlinksAndBroadPermissions(t *testing.T) {
+	dir:=t.TempDir()
+	target:=filepath.Join(dir,"target.json")
+	if err:=os.WriteFile(target,[]byte(`{"version":1,"evidence":{},"assessments":{},"transitions":[]}`),0600);err!=nil{t.Fatal(err)}
+	link:=filepath.Join(dir,"link.json")
+	if err:=os.Symlink(target,link);err!=nil{t.Fatal(err)}
+	if _,err:=(&QuotaStateStore{Path:link}).Load();err==nil{t.Fatal("symlinked quota state must be rejected")}
+	if err:=os.Chmod(target,0644);err!=nil{t.Fatal(err)}
+	if _,err:=(&QuotaStateStore{Path:target}).Load();err==nil{t.Fatal("world/group-readable quota state must be rejected")}
+}
