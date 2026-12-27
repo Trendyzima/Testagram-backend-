@@ -1,0 +1,422 @@
+package main
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+const (
+	maxBodyBytes = 8 * 1024
+	maxStateBytes = 1 << 20
+	maxCommands = 1000
+	maxNonces = 2000
+	leaseDuration = 2 * time.Minute
+	commandRetention = 7 * 24 * time.Hour
+	nonceRetention = 10 * time.Minute
+)
+
+var (
+	idPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{16,96}$`)
+	actorPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
+	noncePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
+)
+
+type commandInput struct {
+	CommandID string `json:"command_id"`
+	Operation string `json:"operation"`
+	ActorID string `json:"actor_id"`
+	PostKey string `json:"post_key"`
+	Liked bool `json:"liked"`
+	CreatedAt int64 `json:"created_at"`
+	ExpiresAt int64 `json:"expires_at"`
+}
+
+type commandRecord struct {
+	commandInput
+	PayloadSHA256 string `json:"payload_sha256"`
+	Sequence uint64 `json:"sequence"`
+	Status string `json:"status"`
+	LeaseID string `json:"lease_id,omitempty"`
+	LeaseUntil int64 `json:"lease_until,omitempty"`
+	Attempts int `json:"attempts"`
+	Reason string `json:"reason,omitempty"`
+	UpdatedAt int64 `json:"updated_at"`
+}
+
+type nonceRecord struct {
+	Value string `json:"value"`
+	ExpiresAt int64 `json:"expires_at"`
+}
+
+type journalState struct {
+	Version int `json:"version"`
+	NextSequence uint64 `json:"next_sequence"`
+	Commands []commandRecord `json:"commands"`
+	Nonces []nonceRecord `json:"nonces"`
+}
+
+type journalStore struct {
+	mu sync.Mutex
+	path string
+	state journalState
+	lock *os.File
+}
+
+var (
+	errJournalFull = errors.New("journal capacity reached")
+	errConflict = errors.New("journal conflict")
+	errLeaseBusy = errors.New("journal lease busy")
+)
+
+func openJournal(path string) (*journalStore, error) {
+	if !filepath.IsAbs(path) { return nil, errors.New("journal state path must be absolute") }
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil { return nil, err }
+	if err := os.Chmod(dir, 0700); err != nil { return nil, err }
+	lockPath := path + ".lock"
+	if info, err := os.Lstat(lockPath); err == nil && (!info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0) {
+		return nil, errors.New("journal lock path is not a regular file")
+	} else if err != nil && !os.IsNotExist(err) { return nil, err }
+	lock, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil { return nil, err }
+	if err := lock.Chmod(0600); err != nil { lock.Close(); return nil, err }
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil { lock.Close(); return nil, errors.New("another journal process owns the state directory") }
+
+	s := &journalStore{path:path, lock:lock, state:journalState{Version:1, Commands:[]commandRecord{}, Nonces:[]nonceRecord{}}}
+	if info, err := os.Lstat(path); err == nil {
+		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() > maxStateBytes || info.Mode().Perm()&0077 != 0 {
+			s.Close()
+			return nil, errors.New("journal state file is unsafe or exceeds its size bound")
+		}
+		data, err := os.ReadFile(path)
+		if err != nil { s.Close(); return nil, err }
+		dec := json.NewDecoder(strings.NewReader(string(data)))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&s.state); err != nil { s.Close(); return nil, err }
+		if s.state.Version != 1 || s.state.Commands == nil || s.state.Nonces == nil {
+			s.Close()
+			return nil, errors.New("unsupported or incomplete journal state")
+		}
+	} else if !os.IsNotExist(err) {
+		s.Close()
+		return nil, err
+	} else if err := s.persist(s.state); err != nil {
+		s.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *journalStore) Close() {
+	if s.lock != nil {
+		_ = syscall.Flock(int(s.lock.Fd()), syscall.LOCK_UN)
+		_ = s.lock.Close()
+		s.lock = nil
+	}
+}
+
+func cloneState(in journalState) (journalState, error) {
+	data, err := json.Marshal(in)
+	if err != nil { return journalState{}, err }
+	var out journalState
+	if err := json.Unmarshal(data, &out); err != nil { return journalState{}, err }
+	return out, nil
+}
+
+func (s *journalStore) update(fn func(*journalState) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next, err := cloneState(s.state)
+	if err != nil { return err }
+	pruneState(&next, time.Now().UTC())
+	if err := fn(&next); err != nil { return err }
+	if err := s.persist(next); err != nil { return err }
+	s.state = next
+	return nil
+}
+
+func pruneState(st *journalState, now time.Time) {
+	nonceCutoff := now.Unix()
+	nonces := st.Nonces[:0]
+	for _, n := range st.Nonces { if n.ExpiresAt > nonceCutoff { nonces = append(nonces, n) } }
+	st.Nonces = nonces
+	commandCutoff := now.Add(-commandRetention).Unix()
+	commands := st.Commands[:0]
+	for _, c := range st.Commands {
+		if (c.Status == "applied" || c.Status == "rejected") && c.UpdatedAt < commandCutoff { continue }
+		commands = append(commands, c)
+	}
+	st.Commands = commands
+}
+
+func (s *journalStore) persist(st journalState) error {
+	data, err := json.Marshal(st)
+	if err != nil { return err }
+	if len(data) > maxStateBytes { return errJournalFull }
+	if info, err := os.Lstat(s.path); err == nil {
+		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 { return errors.New("journal state path changed to unsafe file") }
+	} else if !os.IsNotExist(err) { return err }
+	tmp, err := os.CreateTemp(filepath.Dir(s.path), ".journal-state-*")
+	if err != nil { return err }
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if err := tmp.Chmod(0600); err != nil { tmp.Close(); return err }
+	if _, err := tmp.Write(data); err != nil { tmp.Close(); return err }
+	if err := tmp.Sync(); err != nil { tmp.Close(); return err }
+	if err := tmp.Close(); err != nil { return err }
+	if err := os.Rename(tmpName, s.path); err != nil { return err }
+	dir, err := os.Open(filepath.Dir(s.path))
+	if err != nil { return err }
+	defer dir.Close()
+	return dir.Sync()
+}
+
+func commandDigest(in commandInput) (string, error) {
+	data, err := json.Marshal(in)
+	if err != nil { return "", err }
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+func validateCommand(in commandInput, now time.Time) error {
+	if !idPattern.MatchString(in.CommandID) || in.Operation != "reaction.set.v1" ||
+		!actorPattern.MatchString(in.ActorID) || in.PostKey == "" || len(in.PostKey) > 2048 ||
+		strings.ContainsAny(in.PostKey, "\r\n\x00") {
+		return errors.New("invalid journal command")
+	}
+	if in.CreatedAt < now.Add(-2*time.Minute).Unix() || in.CreatedAt > now.Add(2*time.Minute).Unix() ||
+		in.ExpiresAt <= now.Unix() || in.ExpiresAt-in.CreatedAt > int64(24*time.Hour/time.Second) ||
+		in.ExpiresAt <= in.CreatedAt {
+		return errors.New("invalid journal command lifetime")
+	}
+	return nil
+}
+
+func (s *journalStore) submit(in commandInput, now time.Time) (commandRecord, bool, error) {
+	if err := validateCommand(in, now); err != nil { return commandRecord{}, false, err }
+	digest, err := commandDigest(in)
+	if err != nil { return commandRecord{}, false, err }
+	var result commandRecord
+	duplicate := false
+	err = s.update(func(st *journalState) error {
+		for _, existing := range st.Commands {
+			if existing.CommandID == in.CommandID {
+				if existing.PayloadSHA256 != digest { return errConflict }
+				result, duplicate = existing, true
+				return nil
+			}
+		}
+		if len(st.Commands) >= maxCommands { return errJournalFull }
+		st.NextSequence++
+		result = commandRecord{commandInput:in, PayloadSHA256:digest, Sequence:st.NextSequence, Status:"pending", Attempts:0, UpdatedAt:now.Unix()}
+		st.Commands = append(st.Commands, result)
+		return nil
+	})
+	return result, duplicate, err
+}
+
+func (s *journalStore) consumeNonce(value string, now time.Time) error {
+	if !noncePattern.MatchString(value) { return errors.New("invalid nonce") }
+	return s.update(func(st *journalState) error {
+		for _, n := range st.Nonces { if n.Value == value && n.ExpiresAt > now.Unix() { return errConflict } }
+		if len(st.Nonces) >= maxNonces { return errJournalFull }
+		st.Nonces = append(st.Nonces, nonceRecord{Value:value, ExpiresAt:now.Add(nonceRetention).Unix()})
+		return nil
+	})
+}
+
+func (s *journalStore) lease(leaseID string, limit int, now time.Time) ([]commandRecord, error) {
+	if !idPattern.MatchString(leaseID) || limit < 1 || limit > 20 { return nil, errors.New("invalid lease request") }
+	var leased []commandRecord
+	err := s.update(func(st *journalState) error {
+		for i := range st.Commands {
+			c := &st.Commands[i]
+			if c.Status == "leased" && c.LeaseUntil > now.Unix() { return errLeaseBusy }
+			if c.Status == "leased" && c.LeaseUntil <= now.Unix() {
+				c.Status, c.LeaseID, c.LeaseUntil = "pending", "", 0
+			}
+		}
+		sort.Slice(st.Commands, func(i,j int) bool { return st.Commands[i].Sequence < st.Commands[j].Sequence })
+		for i := range st.Commands {
+			c := &st.Commands[i]
+			if c.Status != "pending" { continue }
+			if c.ExpiresAt <= now.Unix() {
+				c.Status, c.Reason, c.UpdatedAt = "rejected", "command_expired", now.Unix()
+				continue
+			}
+			if len(leased) >= limit { break }
+			c.Status, c.LeaseID, c.LeaseUntil = "leased", leaseID, now.Add(leaseDuration).Unix()
+			c.Attempts++
+			c.UpdatedAt = now.Unix()
+			leased = append(leased, *c)
+		}
+		return nil
+	})
+	return leased, err
+}
+
+func (s *journalStore) acknowledge(commandID, leaseID, status, reason string, now time.Time) error {
+	if !idPattern.MatchString(commandID) || !idPattern.MatchString(leaseID) || (status != "applied" && status != "rejected") || len(reason) > 128 {
+		return errors.New("invalid acknowledgement")
+	}
+	return s.update(func(st *journalState) error {
+		for i := range st.Commands {
+			c := &st.Commands[i]
+			if c.CommandID != commandID { continue }
+			if c.Status == status { return nil }
+			if c.Status != "leased" || c.LeaseID != leaseID { return errConflict }
+			c.Status, c.Reason, c.LeaseID, c.LeaseUntil, c.UpdatedAt = status, reason, "", 0, now.Unix()
+			return nil
+		}
+		return errors.New("journal command not found")
+	})
+}
+
+func (s *journalStore) snapshot() journalState {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out, _ := cloneState(s.state)
+	return out
+}
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(value)
+}
+
+func readBody(r *http.Request) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes+1))
+	if err != nil { return nil, err }
+	if len(data) > maxBodyBytes { return nil, errors.New("request body too large") }
+	return data, nil
+}
+
+func authorizeRequest(r *http.Request, body []byte, secret string, store *journalStore, now time.Time) error {
+	if secret == "" || len(secret) < 32 { return errors.New("journal authentication is not configured") }
+	ts := r.Header.Get("X-Testagram-Timestamp")
+	nonce := r.Header.Get("X-Testagram-Nonce")
+	signature := strings.ToLower(r.Header.Get("X-Testagram-Signature"))
+	unix, err := strconv.ParseInt(ts, 10, 64)
+	if err != nil || now.Sub(time.Unix(unix,0)) > 5*time.Minute || time.Unix(unix,0).Sub(now) > 5*time.Minute { return errors.New("request timestamp outside allowed window") }
+	if !noncePattern.MatchString(nonce) { return errors.New("invalid request nonce") }
+	bodyHash := sha256.Sum256(body)
+	canonical := strings.Join([]string{r.Method, r.URL.EscapedPath(), ts, nonce, hex.EncodeToString(bodyHash[:])}, "\n")
+	mac := hmac.New(sha256.New, []byte(secret))
+	_, _ = mac.Write([]byte(canonical))
+	expected := hex.EncodeToString(mac.Sum(nil))
+	if !hmac.Equal([]byte(signature), []byte(expected)) { return errors.New("invalid request signature") }
+	return store.consumeNonce(nonce, now)
+}
+
+func handlers(store *journalStore, secret string) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet { writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error":"method_not_allowed"}); return }
+		writeJSON(w, http.StatusOK, map[string]string{"status":"ok"})
+	})
+	mux.HandleFunc("/readyz", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet { writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error":"method_not_allowed"}); return }
+		if store == nil { writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status":"not_ready"}); return }
+		writeJSON(w, http.StatusOK, map[string]string{"status":"ready"})
+	})
+	mux.HandleFunc("/v1/journal/commands", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost { writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error":"method_not_allowed"}); return }
+		body, err := readBody(r); if err != nil { writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error":"body_too_large"}); return }
+		now := time.Now().UTC()
+		if err := authorizeRequest(r, body, secret, store, now); err != nil { writeJSON(w, http.StatusUnauthorized, map[string]string{"error":"unauthorized"}); return }
+		var input commandInput
+		dec := json.NewDecoder(strings.NewReader(string(body))); dec.DisallowUnknownFields()
+		if err := dec.Decode(&input); err != nil { writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_command"}); return }
+		record, duplicate, err := store.submit(input, now)
+		if err != nil {
+			if errors.Is(err, errJournalFull) { writeJSON(w, http.StatusInsufficientStorage, map[string]string{"error":"journal_full"}); return }
+			if errors.Is(err, errConflict) { writeJSON(w, http.StatusConflict, map[string]string{"error":"command_conflict"}); return }
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_command"}); return
+		}
+		writeJSON(w, http.StatusAccepted, map[string]any{"command_id":record.CommandID,"status":record.Status,"duplicate":duplicate})
+	})
+	mux.HandleFunc("/v1/journal/lease", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost { writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error":"method_not_allowed"}); return }
+		body, err := readBody(r); if err != nil { writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error":"body_too_large"}); return }
+		now := time.Now().UTC()
+		if err := authorizeRequest(r, body, secret, store, now); err != nil { writeJSON(w, http.StatusUnauthorized, map[string]string{"error":"unauthorized"}); return }
+		var input struct { LeaseID string `json:"lease_id"`; Limit int `json:"limit"` }
+		dec := json.NewDecoder(strings.NewReader(string(body))); dec.DisallowUnknownFields()
+		if err := dec.Decode(&input); err != nil { writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_lease"}); return }
+		commands, err := store.lease(input.LeaseID, input.Limit, now)
+		if errors.Is(err, errLeaseBusy) { writeJSON(w, http.StatusConflict, map[string]string{"error":"lease_busy"}); return }
+		if err != nil { writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_lease"}); return }
+		writeJSON(w, http.StatusOK, map[string]any{"lease_id":input.LeaseID,"commands":commands})
+	})
+	mux.HandleFunc("/v1/journal/ack", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost { writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error":"method_not_allowed"}); return }
+		body, err := readBody(r); if err != nil { writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error":"body_too_large"}); return }
+		now := time.Now().UTC()
+		if err := authorizeRequest(r, body, secret, store, now); err != nil { writeJSON(w, http.StatusUnauthorized, map[string]string{"error":"unauthorized"}); return }
+		var input struct { CommandID string `json:"command_id"`; LeaseID string `json:"lease_id"`; Status string `json:"status"`; Reason string `json:"reason"` }
+		dec := json.NewDecoder(strings.NewReader(string(body))); dec.DisallowUnknownFields()
+		if err := dec.Decode(&input); err != nil { writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_ack"}); return }
+		if err := store.acknowledge(input.CommandID,input.LeaseID,input.Status,input.Reason,now); err != nil {
+			if errors.Is(err,errConflict) { writeJSON(w,http.StatusConflict,map[string]string{"error":"ack_conflict"}); return }
+			writeJSON(w,http.StatusBadRequest,map[string]string{"error":"invalid_ack"}); return
+		}
+		writeJSON(w,http.StatusOK,map[string]string{"status":"acknowledged"})
+	})
+	return mux
+}
+
+func loopbackAddress(value string) bool {
+	host, _, err := net.SplitHostPort(value)
+	if err != nil { return false }
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func run() error {
+	path := strings.TrimSpace(os.Getenv("D1_JOURNAL_STATE_PATH"))
+	secret := strings.TrimSpace(os.Getenv("D1_JOURNAL_HMAC_KEY"))
+	addr := strings.TrimSpace(os.Getenv("D1_JOURNAL_LISTEN_ADDR"))
+	if addr == "" { addr = "127.0.0.1:8791" }
+	if path == "" || len(secret) < 32 || !loopbackAddress(addr) { return errors.New("absolute state path, 32-byte HMAC key and loopback listener are required") }
+	store, err := openJournal(path)
+	if err != nil { return fmt.Errorf("open journal: %w",err) }
+	defer store.Close()
+	server := &http.Server{Addr:addr,Handler:handlers(store,secret),ReadHeaderTimeout:5*time.Second,ReadTimeout:10*time.Second,WriteTimeout:10*time.Second,IdleTimeout:30*time.Second}
+	ctx, stop := signal.NotifyContext(nil, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	errCh := make(chan error,1)
+	go func(){errCh<-server.ListenAndServe()}()
+	select {
+	case err := <-errCh:
+		if errors.Is(err,http.ErrServerClosed) { return nil }
+		return err
+	case <-ctx.Done():
+		shutdownCtx,cancel:=context.WithTimeout(context.Background(),8*time.Second)
+		defer cancel()
+		return server.Shutdown(shutdownCtx)
+	}
+}
+
+func main() {
+	if err := run(); err != nil { log.Fatal(err) }
+}
