@@ -66,7 +66,7 @@ func (s *QuotaStateStore) Load() (QuotaStateDocument, error) {
 	if len(raw) > quotaStateMaxBytes { return QuotaStateDocument{}, errors.New("quota state exceeds size bound") }
 	var doc QuotaStateDocument
 	if err := json.Unmarshal(raw, &doc); err != nil { return QuotaStateDocument{}, errors.New("quota state is corrupt") }
-	if doc.Version != quotaStateVersion || doc.Evidence == nil || doc.Assessments == nil || doc.Transitions == nil {
+	if doc.Version != quotaStateVersion || doc.Evidence == nil || doc.Assessments == nil || doc.Transitions == nil || len(doc.Transitions) > quotaStateMaxTransitions {
 		return QuotaStateDocument{}, errors.New("quota state version or required collections are invalid")
 	}
 	return doc, nil
