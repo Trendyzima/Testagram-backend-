@@ -41,3 +41,10 @@ func TestQuotaStateStoreEnforcesPathAndSizeBounds(t *testing.T) {
 	if err := os.WriteFile(path,make([]byte,quotaStateMaxBytes+1),0600); err != nil { t.Fatal(err) }
 	if _, err := (&QuotaStateStore{Path:path}).Load(); err == nil { t.Fatal("oversized state file accepted") }
 }
+
+func TestQuotaStateStoreBoundsTransitionHistory(t *testing.T) {
+	doc := emptyQuotaState()
+	doc.Transitions = make([]QuotaTransition, quotaStateMaxTransitions+1)
+	store := &QuotaStateStore{Path:filepath.Join(t.TempDir(),"quota.json")}
+	if err := store.Save(doc); err == nil { t.Fatal("oversized transition history accepted") }
+}
