@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -402,7 +403,7 @@ func run() error {
 	if err != nil { return fmt.Errorf("open journal: %w",err) }
 	defer store.Close()
 	server := &http.Server{Addr:addr,Handler:handlers(store,secret),ReadHeaderTimeout:5*time.Second,ReadTimeout:10*time.Second,WriteTimeout:10*time.Second,IdleTimeout:30*time.Second}
-	ctx, stop := signal.NotifyContext(nil, os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	errCh := make(chan error,1)
 	go func(){errCh<-server.ListenAndServe()}()
