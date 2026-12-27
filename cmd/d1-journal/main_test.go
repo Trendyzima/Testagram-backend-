@@ -36,6 +36,24 @@ func testInput(now time.Time) commandInput {
 	return commandInput{CommandID:"command_1234567890",Operation:"reaction.set.v1",ActorID:"user_1234567890",PostKey:"https://blog.example/2026/12/post.html",Liked:true,CreatedAt:now.Unix(),ExpiresAt:now.Add(time.Hour).Unix()}
 }
 
+func TestCommandDigestMatchesWorkerJSONStringForHTMLCharacters(t *testing.T) {
+	now:=time.Now().UTC()
+	in:=testInput(now)
+	in.PostKey="https://example.test/post?q=<x>&next=1"
+	got,err:=commandDigest(in)
+	if err!=nil{t.Fatal(err)}
+	canonical:=[]byte(`{"command_id":"command_1234567890","operation":"reaction.set.v1","actor_id":"user_1234567890","post_key":"https://example.test/post?q=<x>&next=1","liked":true,"created_at":`+strconv.FormatInt(in.CreatedAt,10)+`,"expires_at":`+strconv.FormatInt(in.ExpiresAt,10)+`}`)
+	sum:=sha256.Sum256(canonical)
+	if got!=hex.EncodeToString(sum[:]){t.Fatalf("digest mismatch: got %s want %s",got,hex.EncodeToString(sum[:]))}
+}
+
+func TestDecodeStrictRejectsTrailingJSON(t *testing.T) {
+	var input commandInput
+	if err:=decodeStrict([]byte(`{"command_id":"command_1234567890"} {}`),&input);err==nil{
+		t.Fatal("trailing JSON value accepted")
+	}
+}
+
 func TestJournalSubmitPersistsAndIsIdempotent(t *testing.T) {
 	path:=filepath.Join(t.TempDir(),"state.json")
 	store,err:=openJournal(path);if err!=nil{t.Fatal(err)};defer store.Close()
