@@ -83,13 +83,18 @@ func TestCloudflareQuotaClientRejectsProviderErrors(t *testing.T) {
 }
 
 func TestCloudflareQuotaClientDoesNotFollowRedirects(t *testing.T) {
-	redirected := false
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "https://attacker.example/collect", http.StatusFound)
+	redirectHit := false
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/collect" {
+			redirectHit = true
+			return
+		}
+		http.Redirect(w, r, server.URL+"/collect", http.StatusFound)
 	}))
 	defer server.Close()
 	client := CloudflareQuotaClient{AccountID:"0123456789abcdef0123456789abcdef",APIToken:"read-only-token",BaseURL:server.URL,HTTP:server.Client()}
 	_, err := client.FetchBillableUsage(context.Background(),time.Now().Add(-time.Hour),time.Now())
 	if err == nil { t.Fatal("redirect must not be followed") }
-	_ = redirected
+	if redirectHit { t.Fatal("Cloudflare API redirect target was requested") }
 }
