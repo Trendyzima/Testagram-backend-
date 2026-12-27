@@ -10,7 +10,7 @@ func testQuotaEvidence(now time.Time) QuotaEvidence {
 		Resource: "workers.requests", Window: QuotaWindowDaily,
 		Used: 70, Limit: 100, ObservedAt: now.Add(-time.Minute),
 		WindowStart: now.Truncate(24*time.Hour), ResetAt: now.Truncate(24*time.Hour).Add(24*time.Hour),
-		Source: "test-fixture", Exact: true,
+		Source: "test-fixture", Exact: true, AuthoritativeForLimit: true,
 	}
 }
 
@@ -85,4 +85,14 @@ func TestQuotaPolicyRejectsInvalidThresholds(t *testing.T) {
 	bad := testQuotaPolicy()
 	bad.CriticalFraction = .5
 	if bad.Validate() == nil { t.Fatal("invalid thresholds accepted") }
+}
+
+func TestExactButNonAuthoritativeAnalyticsCannotTriggerHardTakeover(t *testing.T) {
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	e := testQuotaEvidence(now)
+	e.Used = 100
+	e.AuthoritativeForLimit = false
+	if got := AssessQuota(e, now, testQuotaPolicy()).State; got != QuotaDegraded {
+		t.Fatalf("non-authoritative exact analytics must only degrade, got %s", got)
+	}
 }
