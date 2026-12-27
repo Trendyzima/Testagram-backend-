@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"log"
 	"os"
 	"strconv"
 	"strings"
@@ -41,7 +42,7 @@ func (o *QuotaObserver) ObserveOnce(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if usage.Requests < 0 || usage.SampleInterval <= 0 || usage.From.After(usage.To) || usage.To.After(now.Add(time.Minute)) {
+	if usage.Requests < 0 || usage.SampleInterval <= 0 || usage.From.IsZero() || usage.To.IsZero() || usage.From.Before(start) || usage.From.After(usage.To) || usage.To.Before(start) || usage.To.After(now.Add(time.Minute)) {
 		return errors.New("Cloudflare returned invalid Worker usage telemetry")
 	}
 	evidence := QuotaEvidence{
@@ -79,7 +80,7 @@ func (o *QuotaObserver) Run(ctx context.Context) {
 	if interval < time.Minute {
 		interval = 5 * time.Minute
 	}
-	_ = o.ObserveOnce(ctx)
+	if err := o.ObserveOnce(ctx); err != nil { log.Printf("quota observer initial poll failed; last-known evidence retained") }
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -87,7 +88,7 @@ func (o *QuotaObserver) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			_ = o.ObserveOnce(ctx)
+			if err := o.ObserveOnce(ctx); err != nil { log.Printf("quota observer poll failed; last-known evidence retained") }
 		}
 	}
 }
