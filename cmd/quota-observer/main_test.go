@@ -59,7 +59,7 @@ func TestReadyEndpointRequiresFreshObservation(t *testing.T) {
 func TestObserverListenAddressMustBeLoopback(t *testing.T) {
 	for _, addr := range []string{"0.0.0.0:8790", ":8790", "192.0.2.1:8790", "127.0.0.1:8790", "[::1]:8790", "localhost:8790"} {
 		got := loopbackAddress(addr)
-		want := strings.HasPrefix(addr, "127.0.0.1:") || strings.HasPrefix(addr, "[::1]:") || strings.HasPrefix(addr, "localhost:")
+		want := strings.HasPrefix(addr, "127.0.0.1:") || strings.HasPrefix(addr, "[::1]:")
 		if got != want { t.Fatalf("loopbackAddress(%q)=%v want %v", addr, got, want) }
 	}
 }
