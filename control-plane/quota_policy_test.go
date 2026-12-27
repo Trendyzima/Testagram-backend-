@@ -48,6 +48,9 @@ func TestHardLimitSignalIsResourceSpecificAndImmediate(t *testing.T) {
 	if got := AssessQuota(e, now, testQuotaPolicy()).State; got != QuotaTakeover { t.Fatalf("classified hard-limit response should trigger scoped takeover, got %s", got) }
 	e.Resource = ""
 	if got := AssessQuota(e, now, testQuotaPolicy()).State; got != QuotaUnknown { t.Fatalf("unscoped signal must not trigger takeover, got %s", got) }
+	e.Resource = "workers.requests"
+	e.ObservedAt = now.Add(-11 * time.Minute)
+	if got := AssessQuota(e, now, testQuotaPolicy()).State; got != QuotaUnknown { t.Fatalf("stale hard-limit signal must not trigger takeover, got %s", got) }
 }
 
 func TestDailyAndMonthlyWindowsAreExplicit(t *testing.T) {
