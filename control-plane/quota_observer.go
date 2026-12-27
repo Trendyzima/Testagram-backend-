@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -42,7 +43,7 @@ func (o *QuotaObserver) ObserveOnce(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if usage.Requests < 0 || usage.SampleInterval <= 0 || usage.From.IsZero() || usage.To.IsZero() || usage.From.Before(start) || usage.From.After(usage.To) || usage.To.Before(start) || usage.To.After(now.Add(time.Minute)) {
+	if usage.Requests < 0 || usage.SampleInterval <= 0 || math.IsNaN(usage.SampleInterval) || math.IsInf(usage.SampleInterval, 0) || usage.From.IsZero() || usage.To.IsZero() || usage.From.Before(start) || usage.From.After(usage.To) || usage.To.Before(start) || usage.To.After(now.Add(time.Minute)) {
 		return errors.New("Cloudflare returned invalid Worker usage telemetry")
 	}
 	evidence := QuotaEvidence{
@@ -106,7 +107,7 @@ func newQuotaObserverFromEnv(store *QuotaStateStore) (*QuotaObserver, error) {
 	var limit float64
 	if raw := strings.TrimSpace(os.Getenv("BLUESKI_WORKER_DAILY_REQUEST_LIMIT")); raw != "" {
 		parsed, err := strconv.ParseFloat(raw, 64)
-		if err != nil || parsed <= 0 {
+		if err != nil || parsed <= 0 || math.IsNaN(parsed) || math.IsInf(parsed, 0) {
 			return nil, errors.New("configured Worker daily request limit is invalid")
 		}
 		limit = parsed
