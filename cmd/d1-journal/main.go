@@ -110,9 +110,7 @@ func openJournal(path string) (*journalStore, error) {
 		}
 		data, err := os.ReadFile(path)
 		if err != nil { s.Close(); return nil, err }
-		dec := json.NewDecoder(strings.NewReader(string(data)))
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&s.state); err != nil { s.Close(); return nil, err }
+		if err := decodeStrict(data, &s.state); err != nil { s.Close(); return nil, err }
 		if s.state.Version != 1 || s.state.Commands == nil || s.state.Nonces == nil {
 			s.Close()
 			return nil, errors.New("unsupported or incomplete journal state")
@@ -306,6 +304,18 @@ func (s *journalStore) snapshot() journalState {
 	return out
 }
 
+func decodeStrict(data []byte, destination any) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(destination); err != nil { return err }
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		if err == nil { return errors.New("multiple JSON values are not allowed") }
+		return err
+	}
+	return nil
+}
+
 func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
@@ -354,8 +364,7 @@ func handlers(store *journalStore, secret string) http.Handler {
 		now := time.Now().UTC()
 		if err := authorizeRequest(r, body, secret, store, now); err != nil { writeJSON(w, http.StatusUnauthorized, map[string]string{"error":"unauthorized"}); return }
 		var input commandInput
-		dec := json.NewDecoder(strings.NewReader(string(body))); dec.DisallowUnknownFields()
-		if err := dec.Decode(&input); err != nil { writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_command"}); return }
+		if err := decodeStrict(body, &input); err != nil { writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_command"}); return }
 		record, duplicate, err := store.submit(input, now)
 		if err != nil {
 			if errors.Is(err, errJournalFull) { writeJSON(w, http.StatusInsufficientStorage, map[string]string{"error":"journal_full"}); return }
@@ -370,8 +379,7 @@ func handlers(store *journalStore, secret string) http.Handler {
 		now := time.Now().UTC()
 		if err := authorizeRequest(r, body, secret, store, now); err != nil { writeJSON(w, http.StatusUnauthorized, map[string]string{"error":"unauthorized"}); return }
 		var input struct { LeaseID string `json:"lease_id"`; Limit int `json:"limit"` }
-		dec := json.NewDecoder(strings.NewReader(string(body))); dec.DisallowUnknownFields()
-		if err := dec.Decode(&input); err != nil { writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_lease"}); return }
+		if err := decodeStrict(body, &input); err != nil { writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_lease"}); return }
 		commands, err := store.lease(input.LeaseID, input.Limit, now)
 		if errors.Is(err, errLeaseBusy) { writeJSON(w, http.StatusConflict, map[string]string{"error":"lease_busy"}); return }
 		if err != nil { writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_lease"}); return }
@@ -383,8 +391,7 @@ func handlers(store *journalStore, secret string) http.Handler {
 		now := time.Now().UTC()
 		if err := authorizeRequest(r, body, secret, store, now); err != nil { writeJSON(w, http.StatusUnauthorized, map[string]string{"error":"unauthorized"}); return }
 		var input struct { CommandID string `json:"command_id"`; LeaseID string `json:"lease_id"`; Status string `json:"status"`; Reason string `json:"reason"` }
-		dec := json.NewDecoder(strings.NewReader(string(body))); dec.DisallowUnknownFields()
-		if err := dec.Decode(&input); err != nil { writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_ack"}); return }
+		if err := decodeStrict(body, &input); err != nil { writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_ack"}); return }
 		if err := store.acknowledge(input.CommandID,input.LeaseID,input.Status,input.Reason,now); err != nil {
 			if errors.Is(err,errConflict) { writeJSON(w,http.StatusConflict,map[string]string{"error":"ack_conflict"}); return }
 			writeJSON(w,http.StatusBadRequest,map[string]string{"error":"invalid_ack"}); return
