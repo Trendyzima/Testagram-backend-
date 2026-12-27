@@ -315,6 +315,10 @@ func (s *Server) quotaStatus(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusServiceUnavailable, map[string]string{"error":"quota state unavailable"})
 		return
 	}
+	policy := QuotaPolicy{WarningFraction:0.70, CriticalFraction:0.90, MaxSampleAge:20*time.Minute}
+	for key, evidence := range doc.Evidence {
+		doc.Assessments[key] = AssessQuota(evidence, time.Now().UTC(), policy)
+	}
 	reply(w, http.StatusOK, doc)
 }
 
