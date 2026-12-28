@@ -65,9 +65,7 @@ jobs:
           }
           image="ghcr.io/trendyzima/testagram-video-feed-ingest:sha-$source_sha"
           echo "Worker source commit: $source_sha"
-          manifest="$RUNNER_TEMP/blueski-worker-manifest.json"
-          docker buildx imagetools inspect --raw "$image" > "$manifest"
-          digest="sha256:$(sha256sum "$manifest" | awk '{print $1}')"
+          digest="$(docker buildx imagetools inspect "$image" | awk '$1 == "Digest:" {print $2; exit}')"
           [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
           image_ref="ghcr.io/trendyzima/testagram-video-feed-ingest@$digest"
           echo "image_ref=$image_ref" >> "$GITHUB_OUTPUT"
