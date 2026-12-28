@@ -75,3 +75,22 @@ The tunnel token is mounted as a Docker secret, not passed in command-line argum
 Main's signed dispatch, manifest validation, candidate queue, exact Blogger ownership/post verification and authenticated acknowledgment are implemented in worker/video-ingest-vps.ts and worker/index.ts, with tests in tool/test_vps_video_ingestion.mjs. The Go worker's protocol and cleanup are tested in main_test.go.
 
 These source tests do not prove that a VPS process, private DNS name, Cloudflare Access policy or production secrets are configured. Enablement remains optional and must be checked against actual provider quotas and current service health. Do not assume a free-tier provider will remain free or available indefinitely.
+
+
+## Optional outbound ActivityPub relay (disabled by default)
+
+The existing video-feed-ingest process can host a separate, bounded federation-relay code path on the same private ingest.blueski.top origin. This does not add a second general-purpose backend, public listener, database or permanent media store. The relay is disabled unless FEDERATION_RELAY_ENABLED=true.
+
+The relay uses its own spool directory, /data/blueski-federation-relay/spool, separate from the Blogger video metadata spool. It accepts only the strict metadata-only relay job contract and enforces a maximum 15-minute TTL, 256 records and 64 MiB. Oldest records are evicted first under pressure. No ActivityPub body, remote inbox URL, actor key, member data, credentials or media bytes are written to this spool.
+
+For each accepted job the relay retrieves a one-use execution envelope from Main, validates the exact job ID, delivery ID, attempt and 256-bit D1 fencing token, validates the HTTPS inbox destination against private/reserved addresses at connection time, and posts the Main-signed ActivityPub request without following redirects. The envelope and request body remain memory-only. A minimal result is written to the bounded spool before the acknowledgment is sent back to Main. The spool item is deleted only after Main confirms durable D1 acknowledgment; if that acknowledgment fails, the relay retries the acknowledgment without repeating the remote POST.
+
+Configuration when the Main routes and D1 migration are ready:
+
+- FEDERATION_RELAY_ENABLED=true
+- FEDERATION_RELAY_HMAC_KEY: dedicated secret, at least 32 bytes, different from TESTAGRAM_INGEST_HMAC_KEY
+- FEDERATION_RELAY_ACCESS_CLIENT_ID and FEDERATION_RELAY_ACCESS_CLIENT_SECRET: dedicated Cloudflare Access service-token credentials authorized for the existing private ingress and Main API hosts
+- FEDERATION_RELAY_MAIN_URL=https://api.blueski.top
+- FEDERATION_RELAY_SPOOL_HOST_DIR=/data/blueski-federation-relay/spool
+
+Keep the relay disabled until the Main execution/ack routes and isolated D1 lease migration are applied and verified. When the VPS is suspended, unavailable, rejects an offer or loses its relay lease, Main remains responsible for direct ActivityPub delivery. The relay never becomes a Mastodon node or the source of truth.
