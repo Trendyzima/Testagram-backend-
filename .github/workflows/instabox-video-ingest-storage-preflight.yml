@@ -66,13 +66,21 @@ jobs:
           done
           if [[ -e "$WORKER_ROOT" ]]; then
             [[ -d "$WORKER_ROOT" ]] || { echo 'FAIL: worker root is not a directory.'; exit 35; }
-            [[ "$(stat -c '%u:%g' "$WORKER_ROOT")" == '10001:10001' ]] || { echo 'FAIL: existing worker root ownership mismatch.'; exit 36; }
+            if [[ "$(stat -c '%u:%g' "$WORKER_ROOT")" != '10001:10001' ]]; then
+              [[ -z "$(find "$WORKER_ROOT" -mindepth 1 -maxdepth 1 -print -quit)" ]] || { echo 'FAIL: non-empty worker root ownership mismatch.'; exit 36; }
+              chown 10001:10001 "$WORKER_ROOT"
+            fi
+            chmod 0700 "$WORKER_ROOT"
           else
             install -d -o 10001 -g 10001 -m 0700 "$WORKER_ROOT"
           fi
           if [[ -e "$SPOOL_DIR" ]]; then
             [[ -d "$SPOOL_DIR" ]] || { echo 'FAIL: spool path is not a directory.'; exit 37; }
-            [[ "$(stat -c '%u:%g' "$SPOOL_DIR")" == '10001:10001' ]] || { echo 'FAIL: existing spool ownership mismatch.'; exit 38; }
+            if [[ "$(stat -c '%u:%g' "$SPOOL_DIR")" != '10001:10001' ]]; then
+              [[ -z "$(find "$SPOOL_DIR" -mindepth 1 -maxdepth 1 -print -quit)" ]] || { echo 'FAIL: non-empty spool ownership mismatch.'; exit 38; }
+              chown 10001:10001 "$SPOOL_DIR"
+            fi
+            chmod 0700 "$SPOOL_DIR"
           else
             install -d -o 10001 -g 10001 -m 0700 "$SPOOL_DIR"
           fi
@@ -91,4 +99,4 @@ jobs:
       - name: Record bounded scope
         if: always()
         run: |
-          echo "Prepared only /data/blueski-video-ingest and its spool directory. No image was pulled, no container started, no secrets were written, and no existing directories or services were modified." >> "$GITHUB_STEP_SUMMARY"
+          echo "Prepared only the dedicated /data/blueski-video-ingest path; ownership is corrected only for empty dedicated directories. No non-empty directory, image, container, secret or unrelated service is modified." >> "$GITHUB_STEP_SUMMARY"
