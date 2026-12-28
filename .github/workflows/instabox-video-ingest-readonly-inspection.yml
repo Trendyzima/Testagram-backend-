@@ -1,6 +1,14 @@
 name: InstaBox video-ingest read-only inspection
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/instabox-video-ingest-inspect.py'
+      - 'tests/test_instabox_video_ingest_inspect.py'
+      - '.github/workflows/instabox-video-ingest-readonly-inspection.yml'
+      - 'cmd/video-feed-ingest/main.go'
+      - 'docker-compose.yml'
   push:
     branches: [main]
     paths:
@@ -25,7 +33,7 @@ concurrency:
 
 jobs:
   inspect:
-    if: github.event_name == 'push' || inputs.confirm_read_only_inspection == true
+    if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || inputs.confirm_read_only_inspection == true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
