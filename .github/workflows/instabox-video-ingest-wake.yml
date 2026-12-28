@@ -72,28 +72,28 @@ jobs:
             echo "provision_needed=true" >> "$GITHUB_OUTPUT"
             echo "Worker or tunnel is absent/unhealthy; provisioning only the approved two-service Compose stack."
           fi
+      - name: Validate Cloudflare Access route verification credentials
+        env:
+          VIDEO_INGEST_ACCESS_CLIENT_ID: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_ID }}
+          VIDEO_INGEST_ACCESS_CLIENT_SECRET: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_SECRET }}
+        run: |
+          test -n "$VIDEO_INGEST_ACCESS_CLIENT_ID" || { echo "Missing VIDEO_INGEST_ACCESS_CLIENT_ID backend repository secret."; exit 1; }
+          test -n "$VIDEO_INGEST_ACCESS_CLIENT_SECRET" || { echo "Missing VIDEO_INGEST_ACCESS_CLIENT_SECRET backend repository secret."; exit 1; }
       - name: Validate private-ingest provisioning secrets
         if: steps.stack.outputs.provision_needed == 'true'
         env:
           VIDEO_INGEST_HMAC_KEY: ${{ secrets.VIDEO_INGEST_HMAC_KEY }}
           CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
-          VIDEO_INGEST_ACCESS_CLIENT_ID: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_ID }}
-          VIDEO_INGEST_ACCESS_CLIENT_SECRET: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_SECRET }}
         run: |
           python3 - <<'PY'
           import os
-          required = [
-              "VIDEO_INGEST_HMAC_KEY",
-              "CLOUDFLARE_TUNNEL_TOKEN",
-              "VIDEO_INGEST_ACCESS_CLIENT_ID",
-              "VIDEO_INGEST_ACCESS_CLIENT_SECRET",
-          ]
+          required = ["VIDEO_INGEST_HMAC_KEY", "CLOUDFLARE_TUNNEL_TOKEN"]
           missing = [name for name in required if not os.environ.get(name, "").strip()]
           if missing:
               raise SystemExit("Missing backend repository secrets: " + ", ".join(missing))
           if len(os.environ["VIDEO_INGEST_HMAC_KEY"].encode("utf-8")) < 32:
               raise SystemExit("VIDEO_INGEST_HMAC_KEY must contain at least 32 UTF-8 bytes.")
-          print("PASS: all four provisioning credentials are present; secret values were not printed.")
+          print("PASS: HMAC and Cloudflare Tunnel provisioning credentials are present; values were not printed.")
           PY
       - name: Transfer protected secrets and pinned Compose configuration
         if: steps.stack.outputs.provision_needed == 'true'
@@ -122,6 +122,7 @@ jobs:
           key_file="$RUNNER_TEMP/blueski-ingest-hmac-key"
           tunnel_file="$RUNNER_TEMP/blueski-cloudflare-tunnel-token"
           env_file="$RUNNER_TEMP/blueski-video-ingest.env"
+          trap 'rm -f "$key_file" "$tunnel_file" "$env_file"' EXIT
           python3 - <<'PY'
           import os
           from pathlib import Path
@@ -152,7 +153,6 @@ jobs:
             chmod 0600 /data/blueski-video-ingest/.env /data/blueski-video-ingest/docker-compose.yml
             docker compose --env-file /data/blueski-video-ingest/.env -f /data/blueski-video-ingest/docker-compose.yml config --quiet
           '
-          rm -f "$key_file" "$tunnel_file" "$env_file"
       - name: Deploy only the metadata worker and outbound Cloudflare Tunnel
         if: steps.stack.outputs.provision_needed == 'true'
         shell: bash
@@ -192,7 +192,8 @@ jobs:
             echo "## InstaBox video-ingest machine lifecycle"
             echo "- Uses InstaBox's documented auto-resume behavior: a harmless authenticated POST /v1/machines/{id}/exec command wakes an automatically paused machine."
             echo "- Requires the provider autoSuspendedAt marker and no active cooldown."
-            echo "- Uses an idempotency key and polls the operation and machine readiness."
+            echo "- Uses a harmless authenticated exec to auto-resume only a provider-confirmed idle pause; max-run cooldowns are respected."
+            echo "- If the isolated worker or tunnel is missing/unhealthy, it provisions only the two approved Compose services using immutable image digests and protected secret files."
+            echo "- Verifies the worker's local readiness and the external Cloudflare Access route at ingest.blueski.top."
             echo "- Does not stop, restart, replace, prune, or modify unrelated VPS workloads."
-            echo "- This workflow wakes and verifies the machine; it does not claim the video worker or private tunnel is deployed."
           } >> "$GITHUB_STEP_SUMMARY"
