@@ -34,7 +34,7 @@ jobs:
       - name: Select immutable release tag
         id: release
         env:
-          REQUESTED_TAG: ${{ steps.release.outputs.tag }}
+          REQUESTED_TAG: ${{ inputs.release_tag }}
         run: |
           RELEASE_TAG="$REQUESTED_TAG"
           if [[ -z "$RELEASE_TAG" ]]; then
