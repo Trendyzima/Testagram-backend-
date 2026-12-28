@@ -57,13 +57,15 @@ jobs:
           DATA_ROOT=/data
           WORKER_ROOT=/data/blueski-video-ingest
           SPOOL_DIR=/data/blueski-video-ingest/spool
+          RELAY_ROOT=/data/blueski-federation-relay
+          RELAY_SPOOL_DIR=/data/blueski-federation-relay/spool
           OWNER_UID="$(id -u)"
           OWNER_GID="$(id -g)"
           if ! mountpoint -q "$DATA_ROOT"; then echo 'FAIL: /data is not a mounted persistent filesystem.'; exit 31; fi
           free_kib=$(df -Pk "$DATA_ROOT" | awk 'NR==2 {print $4}')
           case "$free_kib" in ''|*[!0-9]*) echo 'FAIL: could not verify free space.'; exit 32;; esac
           if (( free_kib < 262144 )); then echo 'FAIL: less than 256 MiB free on /data.'; exit 33; fi
-          for path in "$WORKER_ROOT" "$SPOOL_DIR"; do
+          for path in "$WORKER_ROOT" "$SPOOL_DIR" "$RELAY_ROOT" "$RELAY_SPOOL_DIR"; do
             if [[ -L "$path" ]]; then echo "FAIL: refusing symlink: $path"; exit 34; fi
           done
           if [[ -e "$WORKER_ROOT" ]]; then
@@ -81,8 +83,24 @@ jobs:
             install -d -m 0700 "$SPOOL_DIR"
           fi
           [[ "$(stat -c '%a:%u:%g' "$SPOOL_DIR")" == "700:$OWNER_UID:$OWNER_GID" ]] || { echo 'FAIL: spool mode/ownership mismatch.'; exit 39; }
-          printf 'PASS: persistent mount verified; dedicated spool prepared; '
-          stat -c 'owner=%u:%g mode=%a path=%n' "$WORKER_ROOT" "$SPOOL_DIR"
+          if [[ -e "$RELAY_ROOT" ]]; then
+            [[ -d "$RELAY_ROOT" ]] || { echo 'FAIL: federation relay root is not a directory.'; exit 40; }
+            [[ "$(stat -c '%u:%g' "$RELAY_ROOT")" == "$OWNER_UID:$OWNER_GID" ]] || { echo 'FAIL: federation relay root owner differs; refusing chown.'; exit 41; }
+            chmod 0700 "$RELAY_ROOT"
+          else
+            install -d -m 0700 "$RELAY_ROOT"
+          fi
+          if [[ -e "$RELAY_SPOOL_DIR" ]]; then
+            [[ -d "$RELAY_SPOOL_DIR" ]] || { echo 'FAIL: federation relay spool is not a directory.'; exit 42; }
+            [[ "$(stat -c '%u:%g' "$RELAY_SPOOL_DIR")" == "$OWNER_UID:$OWNER_GID" ]] || { echo 'FAIL: federation relay spool owner differs; refusing chown.'; exit 43; }
+            chmod 0700 "$RELAY_SPOOL_DIR"
+          else
+            install -d -m 0700 "$RELAY_SPOOL_DIR"
+          fi
+          [[ "$(stat -c '%a:%u:%g' "$RELAY_ROOT")" == "700:$OWNER_UID:$OWNER_GID" ]] || { echo 'FAIL: federation relay root mode/ownership mismatch.'; exit 44; }
+          [[ "$(stat -c '%a:%u:%g' "$RELAY_SPOOL_DIR")" == "700:$OWNER_UID:$OWNER_GID" ]] || { echo 'FAIL: federation relay spool mode/ownership mismatch.'; exit 45; }
+          printf 'PASS: persistent mount verified; dedicated video and federation spools prepared; '
+          stat -c 'owner=%u:%g mode=%a path=%n' "$WORKER_ROOT" "$SPOOL_DIR" "$RELAY_ROOT" "$RELAY_SPOOL_DIR"
           printf 'container_user=%s:%s\n' "$OWNER_UID" "$OWNER_GID"
           df -h "$DATA_ROOT" | tail -n 1
           """
@@ -96,4 +114,4 @@ jobs:
       - name: Record bounded scope
         if: always()
         run: |
-          echo "Attempted preparation only for /data/blueski-video-ingest. Check the prepare step conclusion before treating the spool as ready. Existing VPS ownership and non-empty data are never changed; no image, container, secret or unrelated service is modified." >> "$GITHUB_STEP_SUMMARY"
+          echo "Attempted preparation only for /data/blueski-video-ingest and /data/blueski-federation-relay. Check the prepare step conclusion before treating the spool as ready. Existing VPS ownership and non-empty data are never changed; no image, container, secret or unrelated service is modified." >> "$GITHUB_STEP_SUMMARY"
