@@ -74,8 +74,9 @@ def request_json(path: str, *, key: str, auth: str, method: str = "GET", payload
                 fail("InstaBox API returned a non-object response.")
             return value
     except urllib.error.HTTPError as exc:
-        body = exc.read(8192).decode("utf-8", "replace")
-        fail(f"InstaBox API returned HTTP {exc.code}: {body}")
+        # Discard provider error bodies; they may contain request metadata.
+        exc.read(8192)
+        fail(f"InstaBox API returned HTTP {exc.code}.")
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         fail(f"InstaBox API transport failed: {exc}", 23)
     except json.JSONDecodeError as exc:
