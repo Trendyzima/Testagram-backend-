@@ -45,7 +45,7 @@ func TestServerHealthReportsOnlyAggregateCapacity(t *testing.T){
 	now:=time.Now().UTC();spool,err:=NewSpool(t.TempDir(),1<<20,8);if err!=nil{t.Fatal(err)}
 	auth:=&Authenticator{HMACKey:[]byte("0123456789abcdef0123456789abcdef"),AccessClientID:"id",AccessClientSecret:"secret"}
 	server,err:=NewServer(spool,auth);if err!=nil{t.Fatal(err)};server.now=func()time.Time{return now}
-	req:=httptest.NewRequest(http.MethodGet,"https://ingest.blueski.top/healthz",nil)
+	req:=httptest.NewRequest(http.MethodGet,"https://ingest.blueski.top/v1/relay/healthz",nil)
 	req.Header=auth.Sign(http.MethodGet,req.URL.EscapedPath(),nil,now,"health_nonce_0123456789")
 	rec:=httptest.NewRecorder();server.Handler().ServeHTTP(rec,req)
 	if rec.Code!=http.StatusOK{t.Fatalf("health status=%d",rec.Code)}
