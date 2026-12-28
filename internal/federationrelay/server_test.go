@@ -22,6 +22,11 @@ func TestServerAcceptsOnlyAuthenticatedMetadataOffers(t *testing.T){
 	req.Header=mergeHeaders(req.Header,auth.Sign(http.MethodPost,req.URL.EscapedPath(),body,now,"offer_nonce_0123456789"))
 	rec:=httptest.NewRecorder();server.Handler().ServeHTTP(rec,req)
 	if rec.Code!=http.StatusAccepted{t.Fatalf("offer status=%d body=%s",rec.Code,rec.Body.String())}
+	duplicate:=httptest.NewRequest(http.MethodPost,"https://ingest.blueski.top/v1/relay/jobs",bytesReader(body))
+	duplicate.Header.Set("Content-Type","application/json")
+	duplicate.Header=mergeHeaders(duplicate.Header,auth.Sign(http.MethodPost,duplicate.URL.EscapedPath(),body,now,"offer_duplicate_nonce_12345"))
+	duplicateRec:=httptest.NewRecorder();server.Handler().ServeHTTP(duplicateRec,duplicate)
+	if duplicateRec.Code!=http.StatusOK{t.Fatalf("idempotent duplicate offer status=%d body=%s",duplicateRec.Code,duplicateRec.Body.String())}
 	entries,err:=spool.List(now);if err!=nil||len(entries)!=1||entries[0].Job.ID!=job.ID{t.Fatalf("offer not durably spooled: %+v %v",entries,err)}
 }
 
