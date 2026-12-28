@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""Read-only InstaBox API inspection for the bounded Blogger video-ingest worker.
+
+The only remote execution payload is a fixed, non-mutating diagnostic command.
+This script never wakes, starts, stops, deploys, pulls, prunes or changes a machine.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.request
+
+API = "https://api.instabox.sh"
+MACHINE_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+REMOTE_INSPECTION = r"""set +e
+printf '%s\\n' '=== HOST ==='
+hostname
+date -u +'%Y-%m-%dT%H:%M:%SZ'
+uname -srmo
+uptime
+printf '%s\\n' '=== CAPACITY ==='
+df -h / /var/lib/testagram-video-ingest/spool 2>&1
+free -h 2>&1
+printf '%s\\n' '=== DOCKER ==='
+docker version --format 'server={{.Server.Version}}' 2>&1
+docker ps -a --no-trunc --format 'container={{.Names}} image={{.Image}} status={{.Status}} ports={{.Ports}}' 2>&1
+if docker inspect testagram-video-feed-ingest >/dev/null 2>&1; then
+  printf '%s\\n' '=== VIDEO WORKER CONTAINER ==='
+  docker inspect --format 'state={{.State.Status}} image={{.Config.Image}} image_id={{.Image}} readonly_root={{.HostConfig.ReadonlyRootfs}} memory_bytes={{.HostConfig.Memory}} nano_cpus={{.HostConfig.NanoCpus}} pids_limit={{.HostConfig.PidsLimit}} restart_count={{.RestartCount}}' testagram-video-feed-ingest 2>&1
+  printf '%s\\n' '=== WORKER LOCAL HEALTH ==='
+  curl --silent --show-error --max-time 4 --output /tmp/blueski-health.json --write-out 'healthz_http=%{http_code}\\n' http://127.0.0.1:8788/healthz 2>&1
+  cat /tmp/blueski-health.json 2>/dev/null
+  curl --silent --show-error --max-time 4 --output /tmp/blueski-ready.json --write-out 'readyz_http=%{http_code}\\n' http://127.0.0.1:8788/readyz 2>&1
+  cat /tmp/blueski-ready.json 2>/dev/null
+  rm -f /tmp/blueski-health.json /tmp/blueski-ready.json
+else
+  printf '%s\\n' 'video_worker_container=absent'
+fi
+printf '%s\\n' '=== SPOOL ==='
+if test -d /var/lib/testagram-video-ingest/spool; then
+  du -sh /var/lib/testagram-video-ingest/spool 2>&1
+  find /var/lib/testagram-video-ingest/spool -maxdepth 1 -type f -name '*.json' | wc -l | awk '{print "manifest_files=" $1}'
+else
+  printf '%s\\n' 'spool_directory=absent'
+fi
+printf '%s\\n' '=== END READ-ONLY INSPECTION ==='
+"""
+
+def fail(message: str, code: int = 2) -> "NoReturn":
+    print(message, file=sys.stderr)
+    raise SystemExit(code)
+
+
+def request_json(path: str, *, key: str, auth: str, method: str = "GET", payload: dict | None = None) -> dict:
+    data = json.dumps(payload, separators=(",", ":")).encode() if payload is not None else None
+    headers = {"Accept": "application/json"}
+    if key:
+        headers["X-API-Key"] = key
+    if auth:
+        headers["Authorization"] = f"Bearer {auth}"
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(API + path, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=110) as response:
+            raw = response.read(2 * 1024 * 1024 + 1)
+            if len(raw) > 2 * 1024 * 1024:
+                fail("InstaBox API response exceeded the 2 MiB safety limit.")
+            value = json.loads(raw)
+            if not isinstance(value, dict):
+                fail("InstaBox API returned a non-object response.")
+            return value
+    except urllib.error.HTTPError as exc:
+        body = exc.read(8192).decode("utf-8", "replace")
+        fail(f"InstaBox API returned HTTP {exc.code}: {body}")
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        fail(f"InstaBox API transport failed: {exc}", 23)
+    except json.JSONDecodeError as exc:
+        fail(f"InstaBox API returned invalid JSON: {exc}")
+
+
+def main() -> int:
+    readonly_key = os.environ.get("INSTABOX_READONLY_API_KEY", "").strip()
+    exec_key = os.environ.get("INSTABOX_API_KEY", "").strip()
+    machine_name = os.environ.get("INSTABOX_MACHINE_NAME", "testagramdb").strip()
+    if not readonly_key:
+        fail("Missing INSTABOX_READONLY_API_KEY; this inspection requires a dedicated read-only inventory key.")
+    if not exec_key:
+        fail("Missing INSTABOX_API_KEY; this inspection requires the existing machine-exec key.")
+    if not machine_name or len(machine_name) > 128:
+        fail("Invalid INSTABOX_MACHINE_NAME.")
+
+    inventory = request_json("/v1/machines?limit=100", key=readonly_key, auth="")
+    machines = inventory.get("machines")
+    if not isinstance(machines, list):
+        fail("InstaBox machine inventory response has no machines array.")
+    matches = [m for m in machines if isinstance(m, dict) and m.get("name") == machine_name]
+    if len(matches) != 1:
+        fail(f"Expected exactly one InstaBox machine named {machine_name!r}; found {len(matches)}.")
+    machine_id = matches[0].get("id")
+    if not isinstance(machine_id, str) or not MACHINE_ID.fullmatch(machine_id):
+        fail("InstaBox inventory returned an invalid machine ID.")
+
+    machine = request_json(f"/v1/machines/{machine_id}", key=readonly_key, auth="")
+    state = machine.get("state")
+    desired = machine.get("desiredState")
+    if state != "running":
+        fail(f"Machine state is {state!r}; inspection will not wake, start, resume or change it.")
+    print(json.dumps({
+        "machine_name": machine_name,
+        "machine_id_resolved": True,
+        "state": state,
+        "desired_state": desired,
+        "runtime_ready": (machine.get("runtime") or {}).get("ready") if isinstance(machine.get("runtime"), dict) else None,
+        "inspection_mode": "read-only remote diagnostics"
+    }, sort_keys=True))
+
+    result = request_json(
+        f"/v1/machines/{machine_id}/exec",
+        key="",
+        auth=exec_key,
+        method="POST",
+        payload={"argv": ["bash", "-lc", REMOTE_INSPECTION], "timeoutSeconds": 90},
+    )
+    stdout = result.get("stdout", "")
+    stderr = result.get("stderr", "")
+    exit_code = result.get("exitCode")
+    timed_out = result.get("timedOut", False)
+    truncated = result.get("truncated", False)
+    if isinstance(stdout, str):
+        print(stdout[:24000])
+    if isinstance(stderr, str) and stderr:
+        print("REMOTE_STDERR: " + stderr[:4000], file=sys.stderr)
+    print(json.dumps({
+        "exec_exit_code": exit_code,
+        "timed_out": timed_out,
+        "output_truncated": truncated,
+        "inspection_completed": exit_code == 0 and timed_out is False,
+    }, sort_keys=True))
+    if exit_code != 0 or timed_out is True:
+        fail("Remote read-only inspection did not complete successfully.", 1)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
