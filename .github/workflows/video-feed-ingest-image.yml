@@ -1,6 +1,14 @@
 name: Publish isolated video-feed ingestion image
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'cmd/video-feed-ingest/**'
+      - 'go.mod'
+      - 'go.sum'
+      - 'cmd/video-feed-ingest/Dockerfile'
+      - '.github/workflows/video-feed-ingest-image.yml'
   workflow_dispatch:
     inputs:
       release_tag:
@@ -23,14 +31,20 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - name: Validate release tag
+      - name: Select immutable release tag
+        id: release
         env:
-          RELEASE_TAG: ${{ inputs.release_tag }}
+          REQUESTED_TAG: ${{ steps.release.outputs.tag }}
         run: |
+          RELEASE_TAG="$REQUESTED_TAG"
+          if [[ -z "$RELEASE_TAG" ]]; then
+            RELEASE_TAG="$(date -u +%Y.%m.%d)-${GITHUB_RUN_NUMBER}"
+          fi
           if ! [[ "$RELEASE_TAG" =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}(-[A-Za-z0-9.-]+)?$ ]]; then
             echo "Release tag must look like 2026.12.21-1."
             exit 1
           fi
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v4
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v4
@@ -47,7 +61,7 @@ jobs:
           push: true
           platforms: linux/amd64
           tags: |
-            ghcr.io/trendyzima/testagram-video-feed-ingest:${{ inputs.release_tag }}
+            ghcr.io/trendyzima/testagram-video-feed-ingest:${{ steps.release.outputs.tag }}
             ghcr.io/trendyzima/testagram-video-feed-ingest:sha-${{ github.sha }}
           provenance: true
           sbom: true
