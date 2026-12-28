@@ -319,6 +319,35 @@ func TestJobRejectsCRLFConditionalValidators(t *testing.T) {
 	}
 }
 
+func TestLoadOptionalRelayAccessCredentialsFromMountedFiles(t *testing.T) {
+	dir := t.TempDir()
+	idPath := filepath.Join(dir, "access-client-id")
+	secretPath := filepath.Join(dir, "access-client-secret")
+	if err := os.WriteFile(idPath, []byte("relay-client-id\\n"), 0400); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(secretPath, []byte("relay-client-secret\\n"), 0400); err != nil { t.Fatal(err) }
+	t.Setenv("FEDERATION_RELAY_ACCESS_CLIENT_ID", "")
+	t.Setenv("FEDERATION_RELAY_ACCESS_CLIENT_SECRET", "")
+	t.Setenv("FEDERATION_RELAY_ACCESS_CLIENT_ID_FILE", idPath)
+	t.Setenv("FEDERATION_RELAY_ACCESS_CLIENT_SECRET_FILE", secretPath)
+	id, err := loadOptionalSecretText("FEDERATION_RELAY_ACCESS_CLIENT_ID", "FEDERATION_RELAY_ACCESS_CLIENT_ID_FILE")
+	if err != nil || id != "relay-client-id" { t.Fatalf("client ID file load mismatch: %q %v", id, err) }
+	secret, err := loadOptionalSecretText("FEDERATION_RELAY_ACCESS_CLIENT_SECRET", "FEDERATION_RELAY_ACCESS_CLIENT_SECRET_FILE")
+	if err != nil || secret != "relay-client-secret" { t.Fatalf("client secret file load mismatch: %q %v", secret, err) }
+}
+
+func TestLoadOptionalSecretTextRejectsSymlinksAndOversizedValues(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "target")
+	link := filepath.Join(dir, "secret-link")
+	if err := os.WriteFile(target, []byte("secret"), 0600); err != nil { t.Fatal(err) }
+	if err := os.Symlink(target, link); err != nil { t.Fatal(err) }
+	t.Setenv("TEST_SECRET_FILE", link)
+	if _, err := loadOptionalSecretText("TEST_SECRET", "TEST_SECRET_FILE"); err == nil { t.Fatal("symlinked secret file was accepted") }
+	t.Setenv("TEST_SECRET_FILE", "")
+	t.Setenv("TEST_SECRET", strings.Repeat("x", 4097))
+	if _, err := loadOptionalSecretText("TEST_SECRET", "TEST_SECRET_FILE"); err == nil { t.Fatal("oversized secret environment value was accepted") }
+}
+
 func TestLoadHMACSecretFromMountedFile(t *testing.T) {
 	secret := bytes.Repeat([]byte{0x5a}, 32)
 	path := filepath.Join(t.TempDir(), "hmac.key")
