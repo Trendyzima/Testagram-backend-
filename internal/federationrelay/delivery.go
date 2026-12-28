@@ -79,30 +79,58 @@ func isPublicIP(ip net.IP)bool{
 	return true
 }
 
-func (d *HTTPDeliverer) Deliver(ctx context.Context,envelope ExecutionEnvelope)(int,error){
-	if d==nil||d.client==nil{return 0,errors.New("federation relay HTTP deliverer is not configured")}
-	u,err:=validateInboxURL(envelope.InboxURL);if err!=nil{return 0,err}
-	if envelope.Method!="POST"||len(envelope.Body)<2||len(envelope.Body)>256*1024{return 0,errors.New("invalid ActivityPub relay request")}
-	req,err:=http.NewRequestWithContext(ctx,http.MethodPost,u.String(),bytes.NewBufferString(envelope.Body));if err!=nil{return 0,err}
-	for key,value:=range envelope.Headers{
-		switch key{
-		case "content-type":req.Header.Set("Content-Type",value)
-		case "date":req.Header.Set("Date",value)
-		case "digest":req.Header.Set("Digest",value)
-		case "content-digest":req.Header.Set("Content-Digest",value)
-		case "signature-input":req.Header.Set("Signature-Input",value)
-		case "signature":req.Header.Set("Signature",value)
-		default:return 0,errors.New("unexpected ActivityPub request header")
+func (d *HTTPDeliverer) Deliver(ctx context.Context, envelope ExecutionEnvelope) (int, error) {
+	if d == nil || d.client == nil {
+		return 0, errors.New("federation relay HTTP deliverer is not configured")
+	}
+	u, err := validateInboxURL(envelope.InboxURL)
+	if err != nil {
+		return 0, err
+	}
+	if envelope.Method != "POST" || len(envelope.Body) < 2 || len(envelope.Body) > 256*1024 {
+		return 0, errors.New("invalid ActivityPub relay request")
+	}
+	status, err := d.post(ctx, u, envelope.Body, envelope.Headers)
+	if err != nil {
+		return 0, err
+	}
+	if (status == http.StatusBadRequest || status == http.StatusUnauthorized) && len(envelope.FallbackHeaders) > 0 {
+		return d.post(ctx, u, envelope.Body, envelope.FallbackHeaders)
+	}
+	return status, nil
+}
+
+func (d *HTTPDeliverer) post(ctx context.Context, inbox *url.URL, body string, headers map[string]string) (int, error) {
+	if !validActivityPubHeaders(headers) {
+		return 0, errors.New("invalid ActivityPub signature headers")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, inbox.String(), bytes.NewBufferString(body))
+	if err != nil {
+		return 0, err
+	}
+	for key, value := range headers {
+		switch key {
+		case "content-type":
+			req.Header.Set("Content-Type", value)
+		case "date":
+			req.Header.Set("Date", value)
+		case "digest":
+			req.Header.Set("Digest", value)
+		case "content-digest":
+			req.Header.Set("Content-Digest", value)
+		case "signature-input":
+			req.Header.Set("Signature-Input", value)
+		case "signature":
+			req.Header.Set("Signature", value)
+		default:
+			return 0, errors.New("unexpected ActivityPub request header")
 		}
 	}
-	resp,err:=d.client.Do(req);if err!=nil{return 0,err}
-	_,_=io.Copy(io.Discard,io.LimitReader(resp.Body,4096))
+	resp, err := d.client.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 	_ = resp.Body.Close()
-	return resp.StatusCode,nil
+	return resp.StatusCode, nil
 }
-
-func (e ExecutionEnvelope) ValidateInbox()error{
-	_,err:=validateInboxURL(e.InboxURL)
-	return err
-}
-
