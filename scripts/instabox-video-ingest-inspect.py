@@ -146,20 +146,24 @@ def main() -> int:
 
     state = machine.get("state")
     desired = machine.get("desiredState")
-    if state != "running":
-        fail(f"Machine state is {state!r}; inspection will not wake, start, resume or change it.")
-    print(json.dumps({
+    snapshot = {
         "machine_name": machine_name,
         "machine_id": machine_id,
         "state": state,
         "desired_state": desired,
-        "spec": machine.get("spec"),
-        "storage": machine.get("storage"),
+        "operation_id_present": bool(machine.get("operationId")),
+        "auto_suspended_at": machine.get("autoSuspendedAt"),
+        "cooldown_until": machine.get("cooldownUntil"),
         "auto_suspend_after_seconds": machine.get("autoSuspendAfterSeconds"),
         "max_run_minutes": machine.get("maxRunMinutes"),
+        "spec": machine.get("spec"),
+        "storage": machine.get("storage"),
         "runtime_ready": (machine.get("runtime") or {}).get("ready") if isinstance(machine.get("runtime"), dict) else None,
         "inspection_mode": "read-only remote diagnostics"
-    }, sort_keys=True))
+    }
+    print(json.dumps(snapshot, sort_keys=True))
+    if state != "running":
+        fail(f"Machine state is {state!r}; read-only inspection will not wake, start, resume or change it.")
 
     result = request_json(
         f"/v1/machines/{machine_id}/exec",
