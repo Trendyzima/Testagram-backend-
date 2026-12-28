@@ -62,16 +62,14 @@ class InstaBoxVideoIngestWakeTests(unittest.TestCase):
                 if len(self.calls) == 1:
                     return self.machine
                 return {**self.machine, "state": "running", "runtime": {"ready": True}}
-            if method == "POST" and path == "/v1/machines/m_abcdefghijklmnopqrstuvwxyz/wake":
-                self.assertEqual(json.loads(req.data), {})
-                self.assertEqual(req.get_header("Idempotency-key"), "blueski-video-ingest-wake-12345-1")
-                return {"operation": {"id": "op_123"}}
-            if method == "GET" and path == "/v1/operations/op_123":
-                return {"id": "op_123", "state": "succeeded", "machineId": "m_abcdefghijklmnopqrstuvwxyz"}
+            if method == "POST" and path == "/v1/machines/m_abcdefghijklmnopqrstuvwxyz/exec":
+                self.assertEqual(json.loads(req.data), {"argv": ["true"], "timeoutSeconds": 30})
+                self.assertIsNone(req.get_header("Idempotency-key"))
+                return {"stdout": "", "stderr": "", "exitCode": 0, "timedOut": False}
             self.fail(f"unexpected provider request: {method} {path}")
 
         self.assertEqual(self.run_script(responses), 0)
-        self.assertEqual([call[0].get_method() for call in self.calls], ["GET", "POST", "GET", "GET"])
+        self.assertEqual([call[0].get_method() for call in self.calls], ["GET", "POST", "GET"])
 
     def test_refuses_manual_pause_without_provider_marker(self):
         self.machine["autoSuspendedAt"] = None
