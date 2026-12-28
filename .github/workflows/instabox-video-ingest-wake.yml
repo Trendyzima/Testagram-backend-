@@ -44,6 +44,7 @@ jobs:
           if age > 900:
               raise SystemExit("wake request timestamp is outside the 15-minute acceptance window")
           PY
+      - uses: docker/setup-buildx-action@v4
       - name: Authenticate to GHCR for immutable image resolution
         uses: docker/login-action@v4
         with:
@@ -144,8 +145,20 @@ jobs:
           remote_ids="$(instabox exec "$INSTABOX_MACHINE_NAME" -- bash -lc '
             set -euo pipefail
             mountpoint -q /data
-            test ! -L /data/blueski-video-ingest
-            install -d -m 0700 /data/blueski-video-ingest
+            root=/data/blueski-video-ingest
+            if [[ -L "$root" ]]; then
+              echo "Refusing symlinked worker storage root."
+              exit 1
+            fi
+            if [[ -e "$root" ]]; then
+              [[ -d "$root" ]] || { echo "Worker storage root is not a directory."; exit 1; }
+              [[ "$(stat -c '%u:%g' "$root")" == "$(id -u):$(id -g)" ]] || {
+                echo "Existing worker storage root has unexpected ownership; refusing to modify it."
+                exit 1
+              }
+            else
+              install -d -m 0700 "$root"
+            fi
             printf "%s:%s\n" "$(id -u)" "$(id -g)"
           ')"
           ids="$(printf '%s\n' "$remote_ids" | grep -Eo '[0-9]+:[0-9]+' | tail -n 1)"
