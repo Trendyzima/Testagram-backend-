@@ -31,7 +31,7 @@ jobs:
     env:
       INSTABOX_READONLY_API_KEY: ${{ secrets.INSTABOX_READONLY_API_KEY }}
       INSTABOX_API_KEY: ${{ secrets.INSTABOX_API_KEY }}
-      INSTABOX_MACHINE_NAME: ${{ vars.INSTABOX_MACHINE_NAME || 'testagramdb' }}
+      INSTABOX_MACHINE_NAME: ${{ vars.INSTABOX_MACHINE_NAME || 'lucky-tiger-0935' }}
     steps:
       - name: Check out bounded video worker
         uses: actions/checkout@v7
