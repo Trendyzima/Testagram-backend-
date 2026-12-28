@@ -323,7 +323,7 @@ func TestLoadOptionalRelayAccessCredentialsFromMountedFiles(t *testing.T) {
 	dir := t.TempDir()
 	idPath := filepath.Join(dir, "access-client-id")
 	secretPath := filepath.Join(dir, "access-client-secret")
-	if err := os.WriteFile(idPath, []byte("relay-client-id\\n"), 0400); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(idPath, []byte("relay-client-id\n"), 0400); err != nil { t.Fatal(err) }
 	if err := os.WriteFile(secretPath, []byte("relay-client-secret\\n"), 0400); err != nil { t.Fatal(err) }
 	t.Setenv("FEDERATION_RELAY_ACCESS_CLIENT_ID", "")
 	t.Setenv("FEDERATION_RELAY_ACCESS_CLIENT_SECRET", "")
