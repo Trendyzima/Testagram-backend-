@@ -10,7 +10,7 @@ services:
     init: true
     environment:
       INGEST_LISTEN_ADDR: "0.0.0.0:8788"
-      INGEST_SPOOL_DIR: "/var/lib/testagram-video-ingest/spool"
+      INGEST_SPOOL_DIR: "/data/blueski-video-ingest/spool"
       INGEST_SPOOL_MAX_BYTES: "${INGEST_SPOOL_MAX_BYTES:-10485760}"
       INGEST_SPOOL_MAX_FILES: "${INGEST_SPOOL_MAX_FILES:-100}"
       TESTAGRAM_INGEST_HMAC_KEY_FILE: "/run/secrets/ingest_hmac_key"
@@ -18,8 +18,8 @@ services:
       - ingest_hmac_key
     volumes:
       - type: bind
-        source: ${INGEST_SPOOL_HOST_DIR:-/var/lib/testagram-video-ingest/spool}
-        target: /var/lib/testagram-video-ingest/spool
+        source: ${INGEST_SPOOL_HOST_DIR:-/data/blueski-video-ingest/spool}
+        target: /data/blueski-video-ingest/spool
     ports:
       - "127.0.0.1:8788:8788"
     read_only: true
