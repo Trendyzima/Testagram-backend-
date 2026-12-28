@@ -13,6 +13,7 @@ This is the only workload this repository may provide to the Blueski/Testagram p
 ## Worker API
 
 - GET /healthz: minimal liveness response.
+- GET /readyz: verifies that the dedicated spool can be inspected safely and reports bounded usage only.
 - POST /v1/jobs: HMAC-authenticated JSON with a stable job ID, numeric Blogger blog ID and optional ETag/Last-Modified validators.
 - DELETE /v1/jobs/{job_id}: same HMAC authentication; deletes the manifest after Main has durably accepted candidate metadata.
 - HMAC-SHA256 covers method, escaped path, timestamp, nonce and SHA-256 body digest in X-Testagram-* headers.
@@ -43,7 +44,9 @@ The private origin must use HTTPS and Cloudflare Access; Main also signs every r
 
 ## Persistent VPS spool preflight
 
-The Compose bind mount defaults to `/data/blueski-video-ingest/spool` on the persistent `/data` volume. This is only a temporary, bounded metadata staging buffer: Blogger remains the permanent store for posts and video bytes, and Main's D1 remains the durable index. The VPS must never become the canonical media archive or a mirror of Blogger. On pressure, oldest metadata is evicted first (FIFO); expired metadata is purged, and successful Main acknowledgments delete staged manifests immediately. No Blogger content is deleted by this cleanup. Before deployment, run `sudo bash scripts/prepare-instabox-video-ingest-storage.sh`. The preflight refuses an unmounted `/data`, symlinked paths, low free space, or unexpected existing ownership; it creates only the new worker-owned directory with UID/GID 10001 and mode 0700. It does not deploy, pull images, create secrets, or modify existing user directories.
+The Compose bind mount defaults to `/data/blueski-video-ingest/spool` on the persistent `/data` volume. This is only a temporary, bounded metadata staging buffer: Blogger remains the permanent store for posts and video bytes, and Main's D1 remains the durable index. The VPS must never become the canonical media archive or a mirror of Blogger. On pressure, oldest metadata is evicted first (FIFO); expired metadata is purged, and successful Main acknowledgments delete staged manifests immediately. No Blogger content is deleted by this cleanup.
+
+InstaBox's machine-exec API runs as an unprivileged account. The preflight therefore does not require root, does not call `chown`, and never changes ownership of an existing VPS path. It verifies that `/data` is mounted, checks free space and symlinks, and prepares only the dedicated spool under the existing execution user's ownership with mode 0700. Compose passes that same verified UID/GID to the isolated container, which remains non-root with all Linux capabilities dropped. If the existing worker directory is not owned by the execution user, the preflight fails closed instead of changing existing data.
 
 ## Container
 
@@ -52,7 +55,7 @@ The repository-root docker-compose.yml contains only this worker. Build locally 
     go test ./...
     docker build -f cmd/video-feed-ingest/Dockerfile -t blueski-video-feed-ingest:local .
 
-The image runs as UID/GID 10001, has no shell or database client, and contains only the statically linked worker. Production builds should use GitHub-hosted runners. The service binds to host loopback only and requires a private HTTPS access path. Apply provider-level CPU, RAM, byte, inode and egress limits in addition to the application quotas.
+The image defaults to UID/GID 10001, has no shell or database client, and contains only the statically linked worker. On InstaBox, Compose overrides the image's default UID/GID with the verified owner of the dedicated 0700 spool; this is still an unprivileged identity and avoids changing persistent host ownership. Production builds should use GitHub-hosted runners. The service binds to host loopback only and requires a private HTTPS access path. Apply provider-level CPU, RAM, byte, inode and egress limits in addition to the application quotas.
 
 ## Enablement evidence
 
