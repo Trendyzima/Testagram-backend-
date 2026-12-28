@@ -10,7 +10,10 @@ import (
 	"time"
 )
 
-var ErrStaleLease = errors.New("Main federation relay lease is stale")
+var (
+	ErrStaleLease = errors.New("Main federation relay lease is stale")
+	ErrLeaseExpiring = errors.New("Main federation relay lease has insufficient time remaining")
+)
 
 type ExecutionEnvelope struct {
 	Version int `json:"version"`
@@ -18,6 +21,7 @@ type ExecutionEnvelope struct {
 	DeliveryID string `json:"delivery_id"`
 	LeaseToken string `json:"lease_token"`
 	Attempt int `json:"attempt"`
+	LeaseExpiresAt time.Time `json:"lease_expires_at"`
 	InboxURL string `json:"inbox_url"`
 	Method string `json:"method"`
 	Headers map[string]string `json:"headers"`
@@ -142,7 +146,9 @@ func (w *Worker) processEntry(ctx context.Context, entry Entry) (bool, error) {
 		return false, err
 	}
 	if err := envelope.Validate(entry.Job); err != nil {
-		result := Result{Outcome: "dead", AcknowledgedAt: time.Now().UTC()}
+		outcome := "dead"
+		if errors.Is(err, ErrLeaseExpiring) { outcome = "expired" }
+		result := Result{Outcome: outcome, AcknowledgedAt: time.Now().UTC()}
 		if setErr := w.spool.SetResult(entry.Job.ID, result, time.Now().UTC()); setErr != nil {
 			_ = w.spool.ScheduleRetry(entry.Job.ID, time.Now().UTC())
 			return false, setErr
@@ -197,6 +203,13 @@ func (e ExecutionEnvelope) Validate(job Job) error {
 	if e.Version != 1 || e.JobID != job.ID || e.DeliveryID != job.DeliveryID || e.LeaseToken != job.LeaseToken ||
 		e.Attempt != job.Attempt || e.Method != "POST" || len(e.Body) < 2 || len(e.Body) > 256*1024 || !json.Valid([]byte(e.Body)) {
 		return errors.New("invalid or stale federation execution envelope")
+	}
+	now := time.Now().UTC()
+	if e.LeaseExpiresAt.IsZero() || e.LeaseExpiresAt.After(job.CreatedAt.Add(95*time.Second)) {
+		return errors.New("invalid federation execution lease deadline")
+	}
+	if !e.LeaseExpiresAt.After(now.Add(20*time.Second)) {
+		return ErrLeaseExpiring
 	}
 	var activity map[string]any
 	if err := json.Unmarshal([]byte(e.Body), &activity); err != nil || activity["id"] != job.ActivityID {
