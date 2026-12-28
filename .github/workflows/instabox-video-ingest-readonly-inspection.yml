@@ -28,8 +28,10 @@ jobs:
     steps:
       - name: Check out bounded video worker
         uses: actions/checkout@v7
-      - name: Validate helper syntax
-        run: python3 -m py_compile scripts/instabox-video-ingest-inspect.py
+      - name: Validate helper syntax and mocked API transport
+        run: |
+          python3 -m py_compile scripts/instabox-video-ingest-inspect.py
+          python3 -m unittest tests.test_instabox_video_ingest_inspect -v
       - name: Inspect existing machine through InstaBox API
         run: python3 scripts/instabox-video-ingest-inspect.py
       - name: Record scope and safety boundary
