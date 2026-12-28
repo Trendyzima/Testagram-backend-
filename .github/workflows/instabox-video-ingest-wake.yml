@@ -55,11 +55,14 @@ jobs:
           instabox --version
       - name: Check whether the worker and tunnel are already healthy
         id: stack
+        env:
+          RELEASE_SHA: ${{ steps.release.outputs.release_sha }}
         shell: bash
         run: |
           set +e
           instabox exec "$INSTABOX_MACHINE_NAME" -- bash -lc '
             set -euo pipefail
+            test "$(cat /data/blueski-video-ingest/.release 2>/dev/null)" = "$RELEASE_SHA"
             test "$(docker inspect --format "{{.State.Running}}" testagram-video-feed-ingest 2>/dev/null)" = true
             test "$(docker inspect --format "{{.State.Running}}" blueski-video-ingest-tunnel 2>/dev/null)" = true
             curl --fail --silent --show-error --max-time 8 http://127.0.0.1:8788/readyz |
@@ -74,29 +77,39 @@ jobs:
             echo "provision_needed=true" >> "$GITHUB_OUTPUT"
             echo "Worker or tunnel is absent/unhealthy; provisioning only the approved two-service Compose stack."
           fi
-      - name: Validate Cloudflare Access route verification credentials
-        env:
-          VIDEO_INGEST_ACCESS_CLIENT_ID: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_ID }}
-          VIDEO_INGEST_ACCESS_CLIENT_SECRET: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_SECRET }}
-        run: |
-          test -n "$VIDEO_INGEST_ACCESS_CLIENT_ID" || { echo "Missing VIDEO_INGEST_ACCESS_CLIENT_ID backend repository secret."; exit 1; }
-          test -n "$VIDEO_INGEST_ACCESS_CLIENT_SECRET" || { echo "Missing VIDEO_INGEST_ACCESS_CLIENT_SECRET backend repository secret."; exit 1; }
-      - name: Validate private-ingest provisioning secrets
-        if: steps.stack.outputs.provision_needed == 'true'
+      - name: Validate private-ingest provisioning and route secrets
         env:
           VIDEO_INGEST_HMAC_KEY: ${{ secrets.VIDEO_INGEST_HMAC_KEY }}
           CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
+          VIDEO_INGEST_ACCESS_CLIENT_ID: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_ID }}
+          VIDEO_INGEST_ACCESS_CLIENT_SECRET: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_SECRET }}
         run: |
           python3 - <<'PY'
           import os
-          required = ["VIDEO_INGEST_HMAC_KEY", "CLOUDFLARE_TUNNEL_TOKEN"]
+          required = [
+              "VIDEO_INGEST_HMAC_KEY",
+              "CLOUDFLARE_TUNNEL_TOKEN",
+              "VIDEO_INGEST_ACCESS_CLIENT_ID",
+              "VIDEO_INGEST_ACCESS_CLIENT_SECRET",
+          ]
           missing = [name for name in required if not os.environ.get(name, "").strip()]
           if missing:
               raise SystemExit("Missing backend repository secrets: " + ", ".join(missing))
           if len(os.environ["VIDEO_INGEST_HMAC_KEY"].encode("utf-8")) < 32:
               raise SystemExit("VIDEO_INGEST_HMAC_KEY must contain at least 32 UTF-8 bytes.")
-          print("PASS: HMAC and Cloudflare Tunnel provisioning credentials are present; values were not printed.")
+          print("PASS: all provisioning and route-verification credentials are present; values were not printed.")
           PY
+      - name: Compute expected deployment fingerprint
+        id: release
+        env:
+          VIDEO_INGEST_HMAC_KEY: ${{ secrets.VIDEO_INGEST_HMAC_KEY }}
+          CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
+        run: |
+          set -euo pipefail
+          key_hash="$(printf '%s' "$VIDEO_INGEST_HMAC_KEY" | sha256sum | awk '{print $1}')"
+          tunnel_hash="$(printf '%s' "$CLOUDFLARE_TUNNEL_TOKEN" | sha256sum | awk '{print $1}')"
+          release_hash="$({ sha256sum docker-compose.yml scripts/prepare-instabox-video-ingest-storage.sh; printf '%s\\n' "$key_hash" "$tunnel_hash" "worker-image=ghcr.io/trendyzima/testagram-video-feed-ingest@sha256:09a7be7185933e4b32a46abd88d3dfa4d350212daebfe6e81248186123dbdb49" "compose-cli=5.8.1"; } | sha256sum | awk '{print $1}')"
+          echo "release_sha=$release_hash" >> "$GITHUB_OUTPUT"
       - name: Transfer protected secrets and pinned Compose configuration
         if: steps.stack.outputs.provision_needed == 'true'
         id: transfer
@@ -198,6 +211,13 @@ jobs:
             test "$(docker inspect --format "{{.State.Running}}" blueski-video-ingest-tunnel)" = true
             docker compose --env-file /data/blueski-video-ingest/.env -f /data/blueski-video-ingest/docker-compose.yml ps
           '
+      - name: Record deployed release fingerprint
+        if: steps.stack.outputs.provision_needed == 'true'
+        env:
+          RELEASE_SHA: ${{ steps.release.outputs.release_sha }}
+        run: |
+          set -euo pipefail
+          instabox exec "$INSTABOX_MACHINE_NAME" -- bash -lc "printf '%s\\n' '$RELEASE_SHA' > /data/blueski-video-ingest/.release.tmp && chmod 0600 /data/blueski-video-ingest/.release.tmp && mv /data/blueski-video-ingest/.release.tmp /data/blueski-video-ingest/.release"
       - name: Verify the private Cloudflare Access route end to end
         env:
           VIDEO_INGEST_ACCESS_CLIENT_ID: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_ID }}
