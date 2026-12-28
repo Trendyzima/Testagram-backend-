@@ -725,6 +725,10 @@ func (s *Server) Handler() http.Handler {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+		if err := s.spool.Cleanup(time.Now()); err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ready": false, "role": "metadata-ingest"})
+			return
+		}
 		usedBytes, usedFiles, err := s.spool.Usage()
 		if err != nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ready": false, "role": "metadata-ingest"})
