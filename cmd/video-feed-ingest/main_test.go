@@ -107,8 +107,8 @@ func TestSpoolEvictsOldestUntilByteQuotaFits(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
-	oldest := Manifest{JobID: "job_4234567890123456", BlogID: "123456789012345", CreatedAt: now, ExpiresAt: now.Add(time.Hour), Candidates: []Candidate{{Title: strings.Repeat("a", 1000)}}}
-	newer := Manifest{JobID: "job_5234567890123456", BlogID: "123456789012345", CreatedAt: now.Add(time.Minute), ExpiresAt: now.Add(time.Hour)}
+	oldest := Manifest{JobID: "job_4234567890123456", BlogID: "123456789012345", CreatedAt: now, ExpiresAt: now.Add(time.Hour), Candidates: []Candidate{{Title: strings.Repeat("a", 180<<10)}}}
+	newer := Manifest{JobID: "job_5234567890123456", BlogID: "123456789012345", CreatedAt: now.Add(time.Minute), ExpiresAt: now.Add(time.Hour), Candidates: []Candidate{{Title: strings.Repeat("b", 100<<10)}}}
 	if err := s.Put(oldest, now); err != nil {
 		t.Fatal(err)
 	}
