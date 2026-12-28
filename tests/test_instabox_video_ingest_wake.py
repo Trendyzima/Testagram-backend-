@@ -97,8 +97,11 @@ class InstaBoxVideoIngestWakeTests(unittest.TestCase):
         self.machine["operationId"] = "op_other"
 
         def responses(method, path, _req):
-            self.assertEqual((method, path), ("GET", "/v1/machines/lucky-tiger-0935"))
-            return {"id": "op_other", "state": "running", "machineId": "m_some_other_machine"}
+            if method == "GET" and path == "/v1/machines/lucky-tiger-0935":
+                return self.machine
+            if method == "GET" and path == "/v1/operations/op_other":
+                return {"id": "op_other", "state": "running", "machineId": "m_some_other_machine"}
+            self.fail(f"unexpected provider request: {method} {path}")
 
         with self.assertRaisesRegex(RuntimeError, "different machine"):
             self.run_script(responses)
