@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 
 API = "https://api.instabox.sh"
-MACHINE_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+MACHINE_ID = re.compile(r"^m_[a-z2-7]{26}$")
 REMOTE_INSPECTION = r"""set +e
 printf '%s\\n' '=== HOST ==='
 hostname
@@ -104,27 +104,27 @@ def main() -> int:
     if not machine_name or len(machine_name) > 128:
         fail("Invalid INSTABOX_MACHINE_NAME.")
 
-    inventory = request_json("/v1/machines?limit=100", key=readonly_key, auth="")
-    machines = inventory.get("machines")
-    if not isinstance(machines, list):
-        fail("InstaBox machine inventory response has no machines array.")
-    matches = [m for m in machines if isinstance(m, dict) and m.get("name") == machine_name]
-    if len(matches) != 1:
-        fail(f"Expected exactly one InstaBox machine named {machine_name!r}; found {len(matches)}.")
-    machine_id = matches[0].get("id")
+    # InstaBox documents unique machine names as valid {id} path values.
+    machine = request_json(f"/v1/machines/{machine_name}", key=readonly_key, auth="")
+    if machine.get("name") != machine_name:
+        fail("InstaBox returned a different machine identity than requested.")
+    machine_id = machine.get("id")
     if not isinstance(machine_id, str) or not MACHINE_ID.fullmatch(machine_id):
-        fail("InstaBox inventory returned an invalid machine ID.")
+        fail("InstaBox returned a machine ID outside the documented format.")
 
-    machine = request_json(f"/v1/machines/{machine_id}", key=readonly_key, auth="")
     state = machine.get("state")
     desired = machine.get("desiredState")
     if state != "running":
         fail(f"Machine state is {state!r}; inspection will not wake, start, resume or change it.")
     print(json.dumps({
         "machine_name": machine_name,
-        "machine_id_resolved": True,
+        "machine_id": machine_id,
         "state": state,
         "desired_state": desired,
+        "spec": machine.get("spec"),
+        "storage": machine.get("storage"),
+        "auto_suspend_after_seconds": machine.get("autoSuspendAfterSeconds"),
+        "max_run_minutes": machine.get("maxRunMinutes"),
         "runtime_ready": (machine.get("runtime") or {}).get("ready") if isinstance(machine.get("runtime"), dict) else None,
         "inspection_mode": "read-only remote diagnostics"
     }, sort_keys=True))
