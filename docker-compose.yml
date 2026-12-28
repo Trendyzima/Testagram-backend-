@@ -26,6 +26,9 @@ services:
       FEDERATION_RELAY_ACCESS_CLIENT_SECRET_FILE: "/run/secrets/federation_relay_access_client_secret"
     secrets:
       - ingest_hmac_key
+      - federation_relay_hmac_key
+      - federation_relay_access_client_id
+      - federation_relay_access_client_secret
     volumes:
       - type: bind
         source: ${INGEST_SPOOL_HOST_DIR:-/data/blueski-video-ingest/spool}
