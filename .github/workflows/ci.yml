@@ -42,10 +42,11 @@ jobs:
           python3 -m py_compile scripts/video-e2e-staging-acceptance.py
       - name: Test video staging acceptance output contract
         run: python3 -m unittest discover -s tests -p 'test_video_staging_acceptance_outputs.py' -v
-      - name: Test read-only InstaBox API bridge and fixed remote command
+      - name: Test InstaBox read-only inspection and idle-aware wake lifecycle
         run: |
-          python3 -m py_compile scripts/instabox-video-ingest-inspect.py
+          python3 -m py_compile scripts/instabox-video-ingest-inspect.py scripts/instabox-video-ingest-wake.py
           python3 -m unittest discover -s tests -p 'test_instabox_video_ingest_inspect.py' -v
+          python3 -m unittest discover -s tests -p 'test_instabox_video_ingest_wake.py' -v
       - name: Verify native identity readiness preflight contract
         run: python3 tests/test_identity_readiness_preflight.py -v
       - name: Resolve and verify Go modules
