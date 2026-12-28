@@ -53,11 +53,25 @@ def main() -> int:
         return 0
     if machine.get("operationId"):
         operation_id = machine["operationId"]
+        current_operation = request(f"/v1/operations/{operation_id}", key)
+        operation = current_operation.get("operation") or current_operation
+        operation_machine_id = operation.get("machineId") or operation.get("machine_id")
+        if operation_machine_id and operation_machine_id != machine.get("id"):
+            raise RuntimeError("Active provider operation belongs to a different machine")
     else:
         if state != "suspended" or not machine.get("autoSuspendedAt"):
             raise RuntimeError("Refusing wake: provider has not marked this as an automatic idle pause")
-        if machine.get("cooldownUntil"):
-            raise RuntimeError("Provider cooldown is active; retry after cooldownUntil")
+        cooldown_until = machine.get("cooldownUntil")
+        if cooldown_until:
+            from datetime import datetime, timezone
+            try:
+                cooldown = datetime.fromisoformat(str(cooldown_until).replace("Z", "+00:00"))
+                if cooldown.tzinfo is None:
+                    raise ValueError("timezone missing")
+            except ValueError:
+                raise RuntimeError("Provider cooldown timestamp is invalid; refusing wake") from None
+            if cooldown.astimezone(timezone.utc) > datetime.now(timezone.utc):
+                raise RuntimeError("Provider cooldown is active; retry after cooldownUntil")
         response = request(
             f"/v1/machines/{machine['id']}/wake",
             key,
