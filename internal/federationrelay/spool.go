@@ -150,8 +150,20 @@ func (s *Spool) Put(job Job,now time.Time)error{
 		}
 	}
 	for len(entries)>=s.maxRecords || used+int64(len(raw))>s.maxBytes {
-		if len(entries)==0{return ErrQuotaExceeded}
-		oldest:=entries[0];entries=entries[1:]
+		// Never evict a job after remote delivery may have started, or while a
+		// durable result is waiting for Main's D1 acknowledgment. Removing either
+		// could make Main's lease expire and cause a competing direct POST. FIFO
+		// eviction is limited to jobs that have not crossed the pre-send marker.
+		evictIndex := -1
+		for i, candidate := range entries {
+			if !candidate.DeliveryStarted && candidate.Result == nil {
+				evictIndex = i
+				break
+			}
+		}
+		if evictIndex < 0 { return ErrQuotaExceeded }
+		oldest:=entries[evictIndex]
+		entries=append(entries[:evictIndex],entries[evictIndex+1:]...)
 		info,statErr:=os.Stat(s.path(oldest.Job.ID));if statErr!=nil{return statErr}
 		if err:=os.Remove(s.path(oldest.Job.ID));err!=nil{return err}
 		used-=info.Size()
