@@ -98,8 +98,8 @@ secrets:
   cloudflare_tunnel_token:
     file: ${CLOUDFLARE_TUNNEL_TOKEN_FILE:?Set CLOUDFLARE_TUNNEL_TOKEN_FILE to a protected tunnel-token file}
   federation_relay_hmac_key:
-    file: ${FEDERATION_RELAY_HMAC_KEY_HOST_FILE:?Set FEDERATION_RELAY_HMAC_KEY_HOST_FILE to a protected relay key file}
+    file: ${FEDERATION_RELAY_HMAC_KEY_HOST_FILE:-./deploy/secrets/relay-disabled-placeholder}
   federation_relay_access_client_id:
-    file: ${FEDERATION_RELAY_ACCESS_CLIENT_ID_HOST_FILE:?Set FEDERATION_RELAY_ACCESS_CLIENT_ID_HOST_FILE to a protected relay Access ID file}
+    file: ${FEDERATION_RELAY_ACCESS_CLIENT_ID_HOST_FILE:-./deploy/secrets/relay-disabled-placeholder}
   federation_relay_access_client_secret:
-    file: ${FEDERATION_RELAY_ACCESS_CLIENT_SECRET_HOST_FILE:?Set FEDERATION_RELAY_ACCESS_CLIENT_SECRET_HOST_FILE to a protected relay Access secret file}
+    file: ${FEDERATION_RELAY_ACCESS_CLIENT_SECRET_HOST_FILE:-./deploy/secrets/relay-disabled-placeholder}
