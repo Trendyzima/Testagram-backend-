@@ -18,6 +18,8 @@ SPEC.loader.exec_module(MODULE)
 class CaptureHandler(BaseHTTPRequestHandler):
     calls = []
     machine_state = "running"
+    machine_desired_state = "running"
+    auto_suspended_at = None
 
     def _send(self, status, payload):
         raw = json.dumps(payload).encode()
@@ -34,7 +36,8 @@ class CaptureHandler(BaseHTTPRequestHandler):
                 "id": "m_abcdefghijklmnopqrstuvwxyz",
                 "name": "lucky-tiger-0935",
                 "state": type(self).machine_state,
-                "desiredState": "running",
+                "desiredState": type(self).machine_desired_state,
+                "autoSuspendedAt": type(self).auto_suspended_at,
                 "spec": {"vcpus": 4, "memMiB": 8192},
                 "storage": {"sizeGiB": 20, "mountPath": "/data"},
                 "runtime": {"ready": True},
@@ -75,6 +78,8 @@ class InstaBoxVideoIngestInspectionTests(unittest.TestCase):
     def setUp(self):
         CaptureHandler.calls = []
         CaptureHandler.machine_state = "running"
+        CaptureHandler.machine_desired_state = "running"
+        CaptureHandler.auto_suspended_at = None
         self.env = {
             "INSTABOX_READONLY_API_KEY": "readonly-test-key",
             "INSTABOX_API_KEY": "exec-test-key",
@@ -127,8 +132,21 @@ class InstaBoxVideoIngestInspectionTests(unittest.TestCase):
         for forbidden in ("docker compose up", "docker compose down", "docker system prune", "rm -rf", "systemctl restart"):
             self.assertNotIn(forbidden, command)
 
-    def test_refuses_non_running_machine_without_exec_or_wake(self):
+    def test_classifies_provider_idle_auto_pause_as_recoverable_without_mutating_machine(self):
         CaptureHandler.machine_state = "suspended"
+        CaptureHandler.machine_desired_state = "suspended"
+        CaptureHandler.auto_suspended_at = "2026-12-28T06:38:46Z"
+        code, output = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertIn("machine_lifecycle=provider_auto_pause", output)
+        self.assertIn("recovery_action=authenticated_exec_auto_resume", output)
+        self.assertIn("authenticated_exec_auto_resume", output)
+        self.assertEqual([call[0] for call in CaptureHandler.calls], ["GET"])
+
+    def test_refuses_manual_pause_without_auto_suspension_marker(self):
+        CaptureHandler.machine_state = "suspended"
+        CaptureHandler.machine_desired_state = "suspended"
+        CaptureHandler.auto_suspended_at = None
         with self.assertRaises(SystemExit):
             self.run_main()
         self.assertEqual([call[0] for call in CaptureHandler.calls], ["GET"])

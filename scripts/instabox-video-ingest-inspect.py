@@ -146,24 +146,30 @@ def main() -> int:
 
     state = machine.get("state")
     desired = machine.get("desiredState")
+    auto_suspended_at = machine.get("autoSuspendedAt")
     snapshot = {
         "machine_name": machine_name,
         "machine_id": machine_id,
         "state": state,
         "desired_state": desired,
         "operation_id_present": bool(machine.get("operationId")),
-        "auto_suspended_at": machine.get("autoSuspendedAt"),
+        "auto_suspended_at": auto_suspended_at,
         "cooldown_until": machine.get("cooldownUntil"),
+        "cooldown_reason": machine.get("cooldownReason"),
         "auto_suspend_after_seconds": machine.get("autoSuspendAfterSeconds"),
         "max_run_minutes": machine.get("maxRunMinutes"),
+        "run_started_at": machine.get("runStartedAt"),
         "spec": machine.get("spec"),
         "storage": machine.get("storage"),
         "runtime_ready": (machine.get("runtime") or {}).get("ready") if isinstance(machine.get("runtime"), dict) else None,
         "inspection_mode": "read-only remote diagnostics"
     }
     print(json.dumps(snapshot, sort_keys=True))
+    if state == "suspended" and auto_suspended_at and not machine.get("operationId"):
+        print("machine_lifecycle=provider_auto_pause; recovery_action=authenticated_exec_auto_resume")
+        return 0
     if state != "running":
-        fail(f"Machine state is {state!r}; read-only inspection will not wake, start, resume or change it.")
+        fail(f"Machine state is {state!r}; no provider-confirmed idle auto-pause marker is present, so inspection will not change lifecycle.")
 
     result = request_json(
         f"/v1/machines/{machine_id}/exec",

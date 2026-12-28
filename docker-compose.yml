@@ -1,7 +1,8 @@
 name: testagram-video-ingest
 
-# This is the ONLY approved VPS compose workload. It runs a metadata-only
-# Blogger feed scanner; it does not run the historical API/PostgreSQL/MinIO stack.
+# These are the ONLY approved VPS workloads: a metadata-only Blogger feed
+# scanner and its private outbound Cloudflare Tunnel connector. No API,
+# PostgreSQL, MinIO, permanent media store or public listener is deployed.
 services:
   video-feed-ingest:
     image: ${VIDEO_INGEST_IMAGE:?Set VIDEO_INGEST_IMAGE to an immutable GHCR tag or digest}
@@ -23,6 +24,8 @@ services:
       - type: bind
         source: ${INGEST_SPOOL_HOST_DIR:-/data/blueski-video-ingest/spool}
         target: /data/blueski-video-ingest/spool
+    expose:
+      - "8788"
     ports:
       - "127.0.0.1:8788:8788"
     read_only: true
@@ -42,6 +45,43 @@ services:
         max-size: "1m"
         max-file: "2"
 
+  cloudflared:
+    # Multi-architecture index digest for Cloudflare's official 2026.12.2 image.
+    image: cloudflare/cloudflared@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
+    pull_policy: always
+    container_name: blueski-video-ingest-tunnel
+    init: true
+    user: "${INGEST_UID:?Set INGEST_UID}:${INGEST_GID:?Set INGEST_GID}"
+    command:
+      - tunnel
+      - --no-autoupdate
+      - run
+      - --token-file
+      - /run/secrets/cloudflare_tunnel_token
+    depends_on:
+      video-feed-ingest:
+        condition: service_started
+    secrets:
+      - cloudflare_tunnel_token
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev,uid=${INGEST_UID:?Set INGEST_UID},gid=${INGEST_GID:?Set INGEST_GID}
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 32
+    mem_limit: 96m
+    cpus: "0.25"
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "2"
+
 secrets:
   ingest_hmac_key:
     file: ${TESTAGRAM_INGEST_HMAC_KEY_FILE:?Set TESTAGRAM_INGEST_HMAC_KEY_FILE to a protected 32-byte key file}
+  cloudflare_tunnel_token:
+    file: ${CLOUDFLARE_TUNNEL_TOKEN_FILE:?Set CLOUDFLARE_TUNNEL_TOKEN_FILE to a protected tunnel-token file}
