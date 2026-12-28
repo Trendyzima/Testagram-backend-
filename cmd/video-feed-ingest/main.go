@@ -761,6 +761,12 @@ func (s *Server) Handler() http.Handler {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ready": false, "role": "metadata-ingest"})
 			return
 		}
+		if s.relaySpool!=nil {
+			if _,_,err:=s.relaySpool.Usage(time.Now());err!=nil {
+				writeJSON(w,http.StatusServiceUnavailable,map[string]any{"ready":false,"role":"metadata-ingest"})
+				return
+			}
+		}
 		usedBytes, usedFiles, err := s.spool.Usage()
 		if err != nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ready": false, "role": "metadata-ingest"})
