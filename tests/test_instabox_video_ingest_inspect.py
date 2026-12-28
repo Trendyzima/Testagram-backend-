@@ -138,7 +138,8 @@ class InstaBoxVideoIngestInspectionTests(unittest.TestCase):
         CaptureHandler.auto_suspended_at = "2026-12-28T06:38:46Z"
         code, output = self.run_main()
         self.assertEqual(code, 0)
-        self.assertIn("machine_lifecycle=provider_idle_auto_pause", output)
+        self.assertIn("machine_lifecycle=provider_auto_pause", output)
+        self.assertIn("recovery_action=authenticated_exec_auto_resume", output)
         self.assertIn("/v1/machines/{id}/wake", output)
         self.assertEqual([call[0] for call in CaptureHandler.calls], ["GET"])
 
