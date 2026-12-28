@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'cmd/video-feed-ingest/**'
+      - 'internal/federationrelay/**'
       - 'go.mod'
       - 'go.sum'
       - 'cmd/video-feed-ingest/Dockerfile'
