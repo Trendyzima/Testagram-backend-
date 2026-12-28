@@ -33,7 +33,7 @@ This is the only workload this repository may provide to the Blueski/Testagram p
 
 - TESTAGRAM_INGEST_HMAC_KEY: required, at least 32 random bytes.
 - INGEST_LISTEN_ADDR: default 127.0.0.1:8788; never expose the worker directly to the public internet.
-- INGEST_SPOOL_DIR: default /var/lib/testagram-video-ingest/spool.
+- INGEST_SPOOL_DIR: default /data/blueski-video-ingest/spool.
 - INGEST_SPOOL_MAX_BYTES: default 10485760.
 - INGEST_SPOOL_MAX_FILES: default 100.
 
