@@ -1,0 +1,152 @@
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import pathlib
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts/instabox-video-ingest-inspect.py"
+SPEC = importlib.util.spec_from_file_location("instabox_video_ingest_inspect", SCRIPT)
+MODULE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MODULE)
+
+
+class CaptureHandler(BaseHTTPRequestHandler):
+    calls = []
+    machine_state = "running"
+
+    def _send(self, status, payload):
+        raw = json.dumps(payload).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_GET(self):
+        type(self).calls.append(("GET", self.path, self.headers.get("X-API-Key")))
+        if self.path == "/v1/machines/lucky-tiger-0935":
+            return self._send(200, {
+                "id": "m_abcdefghijklmnopqrstuvwxyz",
+                "name": "lucky-tiger-0935",
+                "state": type(self).machine_state,
+                "desiredState": "running",
+                "spec": {"vcpus": 4, "memMiB": 8192},
+                "storage": {"sizeGiB": 20, "mountPath": "/data"},
+                "runtime": {"ready": True},
+            })
+        if self.path == "/error":
+            return self._send(401, {"message": "provider-error-body-must-not-be-logged"})
+        return self._send(404, {"message": "not found"})
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        body = json.loads(self.rfile.read(length))
+        type(self).calls.append(("POST", self.path, self.headers.get("Authorization"), body))
+        self._send(200, {
+            "stdout": "video_worker_container=absent\\n",
+            "stderr": "",
+            "exitCode": 0,
+            "timedOut": False,
+            "truncated": False,
+        })
+
+    def log_message(self, *_args):
+        pass
+
+
+class InstaBoxVideoIngestInspectionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = HTTPServer(("127.0.0.1", 0), CaptureHandler)
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+        MODULE.API = f"http://127.0.0.1:{cls.server.server_port}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def setUp(self):
+        CaptureHandler.calls = []
+        CaptureHandler.machine_state = "running"
+        self.env = {
+            "INSTABOX_READONLY_API_KEY": "readonly-test-key",
+            "INSTABOX_API_KEY": "exec-test-key",
+            "INSTABOX_MACHINE_NAME": "lucky-tiger-0935",
+        }
+
+    def run_main(self):
+        old = {key: os.environ.get(key) for key in self.env}
+        os.environ.update(self.env)
+        output = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(output):
+                code = MODULE.main()
+            return code, output.getvalue()
+        finally:
+            for key, value in old.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+
+    def test_uses_scoped_machine_read_then_fixed_exec(self):
+        code, output = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertIn("video_worker_container=absent", output)
+        self.assertEqual([call[0] for call in CaptureHandler.calls], ["GET", "POST"])
+        self.assertEqual(CaptureHandler.calls[0][1], "/v1/machines/lucky-tiger-0935")
+        self.assertEqual(CaptureHandler.calls[0][2], "readonly-test-key")
+        method, path, auth, body = CaptureHandler.calls[1]
+        self.assertEqual(method, "POST")
+        self.assertEqual(path, "/v1/machines/m_abcdefghijklmnopqrstuvwxyz/exec")
+        self.assertEqual(auth, "Bearer exec-test-key")
+        self.assertEqual(body["timeoutSeconds"], 90)
+        self.assertEqual(body["argv"][:2], ["bash", "-lc"])
+        command = body["argv"][2]
+        self.assertIn("docker ps -a", command)
+        self.assertIn("df -hT / /data", command)
+        self.assertIn("du -x -h --max-depth=1 /data", command)
+        self.assertIn("ss -ltnp 'sport = :3000'", command)
+        self.assertIn("ps -eo pid,ppid,user,stat,comm", command)
+        self.assertIn("/readyz", command)
+        for forbidden in ("docker compose up", "docker compose down", "docker system prune", "rm -rf", "systemctl restart"):
+            self.assertNotIn(forbidden, command)
+
+    def test_refuses_non_running_machine_without_exec_or_wake(self):
+        CaptureHandler.machine_state = "suspended"
+        with self.assertRaises(SystemExit):
+            self.run_main()
+        self.assertEqual([call[0] for call in CaptureHandler.calls], ["GET"])
+
+    def test_reuses_existing_full_access_key_when_readonly_key_is_absent(self):
+        self.env["INSTABOX_READONLY_API_KEY"] = ""
+        code, output = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertEqual(CaptureHandler.calls[0][2], "exec-test-key")
+        self.assertEqual(CaptureHandler.calls[1][2], "Bearer exec-test-key")
+        self.assertNotIn("exec-test-key", output)
+
+    def test_never_prints_credentials(self):
+        code, output = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertNotIn("readonly-test-key", output)
+        self.assertNotIn("exec-test-key", output)
+
+    def test_provider_error_body_is_not_echoed_to_logs(self):
+        error = io.StringIO()
+        with contextlib.redirect_stderr(error):
+            with self.assertRaises(SystemExit):
+                MODULE.request_json("/error", key="readonly-test-key", auth="")
+        self.assertIn("HTTP 401", error.getvalue())
+        self.assertNotIn("provider-error-body-must-not-be-logged", error.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

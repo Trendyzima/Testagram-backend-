@@ -23,8 +23,10 @@ This is the only workload this repository may provide to the Blueski/Testagram p
 ## Bounded temporary spool
 
 - Default ceiling: 10 MiB and 100 files; configure downward to match the actual provider quota.
+- When a new manifest would exceed either ceiling, the worker evicts the oldest unexpired metadata manifest first (FIFO) until the new item fits. It never deletes Blogger posts or media. An evicted candidate can be rediscovered from the authoritative Blogger feed.
+- `/readyz` stays ready while the spool is readable, even at its ceiling, because the next admitted job can trigger FIFO eviction. It becomes unavailable only when the spool cannot be inspected safely; this prevents Main from deadlocking dispatch merely because the temporary buffer is full.
 - Maximum manifest: 256 KiB.
-- Maximum retention: four hours; successful Main acknowledgment triggers immediate deletion.
+- Maximum retention: four hours; successful Main acknowledgment triggers immediate deletion. Expired entries are removed before admission and at startup / periodic cleanup.
 - Cleanup runs at startup, before admission and every 15 minutes while awake.
 - Spool directory mode 0700; files mode 0600; atomic writes and fail-closed quota admission.
 - No media bytes, private post content, OAuth tokens, cookies or raw request bodies are persisted.
@@ -33,11 +35,15 @@ This is the only workload this repository may provide to the Blueski/Testagram p
 
 - TESTAGRAM_INGEST_HMAC_KEY: required, at least 32 random bytes.
 - INGEST_LISTEN_ADDR: default 127.0.0.1:8788; never expose the worker directly to the public internet.
-- INGEST_SPOOL_DIR: default /var/lib/testagram-video-ingest/spool.
+- INGEST_SPOOL_DIR: default /data/blueski-video-ingest/spool.
 - INGEST_SPOOL_MAX_BYTES: default 10485760.
 - INGEST_SPOOL_MAX_FILES: default 100.
 
 The private origin must use HTTPS and Cloudflare Access; Main also signs every request with HMAC. Keep the HMAC key in the Cloudflare secret store and the worker's protected secret file, never in source, Compose YAML, Actions logs or client code.
+
+## Persistent VPS spool preflight
+
+The Compose bind mount defaults to `/data/blueski-video-ingest/spool` on the persistent `/data` volume. This is only a temporary, bounded metadata staging buffer: Blogger remains the permanent store for posts and video bytes, and Main's D1 remains the durable index. The VPS must never become the canonical media archive or a mirror of Blogger. On pressure, oldest metadata is evicted first (FIFO); expired metadata is purged, and successful Main acknowledgments delete staged manifests immediately. No Blogger content is deleted by this cleanup. Before deployment, run `sudo bash scripts/prepare-instabox-video-ingest-storage.sh`. The preflight refuses an unmounted `/data`, symlinked paths, low free space, or unexpected existing ownership; it creates only the new worker-owned directory with UID/GID 10001 and mode 0700. It does not deploy, pull images, create secrets, or modify existing user directories.
 
 ## Container
 

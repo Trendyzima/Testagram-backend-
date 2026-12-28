@@ -19,6 +19,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -270,34 +271,95 @@ func (s *Spool) Put(m Manifest, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	if len(raw) > maxManifest {
-		return errors.New("manifest exceeds size limit")
+	if len(raw) > maxManifest || int64(len(raw)) > s.maxBytes {
+		return errors.New("manifest exceeds spool byte limit")
 	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	entries, err := os.ReadDir(s.dir)
 	if err != nil {
 		return err
 	}
+	type storedManifest struct {
+		path      string
+		name      string
+		createdAt time.Time
+		size      int64
+	}
+	stored := make([]storedManifest, 0, len(entries))
 	var used int64
 	var count int
 	for _, entry := range entries {
 		if entry.IsDir() {
 			return errors.New("unexpected spool directory")
 		}
+		name := entry.Name()
+		if strings.HasPrefix(name, ".manifest-") && strings.HasSuffix(name, ".tmp") {
+			return errors.New("stale temporary spool entry; cleanup required")
+		}
+		if !strings.HasSuffix(name, ".json") {
+			return errors.New("unexpected spool file")
+		}
+		id := strings.TrimSuffix(name, ".json")
+		if !safeJobID(id) {
+			return errors.New("unexpected spool filename")
+		}
+		if id == m.JobID {
+			return errors.New("job already exists")
+		}
 		info, err := entry.Info()
 		if err != nil {
 			return err
 		}
-		if !info.Mode().IsRegular() {
-			return errors.New("unexpected spool entry type")
+		if !info.Mode().IsRegular() || info.Size() > maxManifest {
+			return errors.New("invalid spool entry type or size")
 		}
+		existingRaw, err := os.ReadFile(filepath.Join(s.dir, name))
+		if err != nil {
+			return err
+		}
+		var existing Manifest
+		if err := json.Unmarshal(existingRaw, &existing); err != nil || existing.JobID != id || existing.CreatedAt.IsZero() {
+			return errors.New("invalid stored manifest; cleanup required")
+		}
+		if !existing.ExpiresAt.After(now) {
+			if err := os.Remove(filepath.Join(s.dir, name)); err != nil {
+				return err
+			}
+			continue
+		}
+		stored = append(stored, storedManifest{
+			path: filepath.Join(s.dir, name), name: name,
+			createdAt: existing.CreatedAt, size: info.Size(),
+		})
 		used += info.Size()
 		count++
 	}
-	if count >= s.maxFiles || used+int64(len(raw)) > s.maxBytes {
-		return errors.New("spool quota exceeded")
+
+	// This VPS is a temporary metadata staging buffer, never the durable
+	// Blogger media store. When pressure arrives, evict the oldest unexpired
+	// manifest first so newer discoveries can be staged. Main can rediscover
+	// an evicted candidate from Blogger because Blogger remains authoritative.
+	sort.Slice(stored, func(i, j int) bool {
+		if stored[i].createdAt.Equal(stored[j].createdAt) {
+			return stored[i].name < stored[j].name
+		}
+		return stored[i].createdAt.Before(stored[j].createdAt)
+	})
+	for count >= s.maxFiles || used+int64(len(raw)) > s.maxBytes {
+		if len(stored) == 0 {
+			return errors.New("spool quota exceeded")
+		}
+		oldest := stored[0]
+		stored = stored[1:]
+		if err := os.Remove(oldest.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		used -= oldest.size
+		count--
 	}
+
 	tmp, err := os.CreateTemp(s.dir, ".manifest-*.tmp")
 	if err != nil {
 		return err
@@ -663,11 +725,18 @@ func (s *Server) Handler() http.Handler {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		usedBytes, usedFiles, err := s.spool.Usage()
-		if err != nil || usedBytes >= s.cfg.SpoolMaxBytes || usedFiles >= s.cfg.SpoolMaxFiles {
+		if err := s.spool.Cleanup(time.Now()); err != nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ready": false, "role": "metadata-ingest"})
 			return
 		}
+		usedBytes, usedFiles, err := s.spool.Usage()
+		if err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ready": false, "role": "metadata-ingest"})
+			return
+		}
+		// A full but readable spool is still ready: Put applies oldest-first
+		// FIFO eviction before admitting a new bounded manifest. Returning 503
+		// here would prevent Main from dispatching the job that triggers cleanup.
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ready": true, "role": "metadata-ingest",
 			"spool_bytes": usedBytes, "spool_files": usedFiles,
@@ -716,7 +785,7 @@ func run() error {
 	}
 	cfg := Config{
 		ListenAddr:    env("INGEST_LISTEN_ADDR", "127.0.0.1:8788"),
-		SpoolDir:      env("INGEST_SPOOL_DIR", "/var/lib/testagram-video-ingest/spool"),
+		SpoolDir:      env("INGEST_SPOOL_DIR", "/data/blueski-video-ingest/spool"),
 		SpoolMaxBytes: envInt("INGEST_SPOOL_MAX_BYTES", 10<<20),
 		SpoolMaxFiles: int(envInt("INGEST_SPOOL_MAX_FILES", 100)),
 		HMACSecret:    secret,

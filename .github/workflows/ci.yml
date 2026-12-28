@@ -42,6 +42,10 @@ jobs:
           python3 -m py_compile scripts/video-e2e-staging-acceptance.py
       - name: Test video staging acceptance output contract
         run: python3 -m unittest discover -s tests -p 'test_video_staging_acceptance_outputs.py' -v
+      - name: Test read-only InstaBox API bridge and fixed remote command
+        run: |
+          python3 -m py_compile scripts/instabox-video-ingest-inspect.py
+          python3 -m unittest discover -s tests -p 'test_instabox_video_ingest_inspect.py' -v
       - name: Verify native identity readiness preflight contract
         run: python3 tests/test_identity_readiness_preflight.py -v
       - name: Resolve and verify Go modules
@@ -63,14 +67,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          bash -n scripts/prepare-instabox-video-ingest-storage.sh
           KEY_FILE=$(mktemp)
-          SPOOL_DIR=$(mktemp -d)
-          trap 'rm -f "$KEY_FILE"; rm -rf "$SPOOL_DIR"' EXIT
+          trap 'rm -f "$KEY_FILE"' EXIT
           head -c 32 /dev/urandom > "$KEY_FILE"
           chmod 0400 "$KEY_FILE"
           VIDEO_INGEST_IMAGE=ghcr.io/trendyzima/testagram-video-feed-ingest:ci \
           TESTAGRAM_INGEST_HMAC_KEY_FILE="$KEY_FILE" \
-          INGEST_SPOOL_HOST_DIR="$SPOOL_DIR" \
             docker compose -f docker-compose.yml config --format json > /tmp/testagram-video-ingest-compose.json
           python3 - <<'PY'
           import json
@@ -89,6 +92,9 @@ jobs:
               raise SystemExit("Video worker must bind only to host loopback on port 8788")
           if service.get("cap_drop") != ["ALL"]:
               raise SystemExit("Video worker must drop all Linux capabilities")
+          volumes=service.get("volumes", [])
+          if not any(v.get("source") == "/data/blueski-video-ingest/spool" for v in volumes):
+              raise SystemExit("Video spool must use the persistent /data filesystem")
           print("Worker-only Compose contract verified: loopback-only, read-only, 256 MiB, 0.5 CPU, bounded PIDs and no database service.")
           PY
       - name: Validate Testagram-native API routes and runtime dependency boundary

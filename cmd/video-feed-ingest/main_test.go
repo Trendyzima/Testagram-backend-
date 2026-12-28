@@ -68,20 +68,58 @@ func TestSpoolExpiresAndRemovesManifest(t *testing.T) {
 	}
 }
 
-func TestSpoolEnforcesFileAndByteQuotas(t *testing.T) {
+func TestSpoolEvictsOldestManifestFirstWhenQuotaIsReached(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "spool")
-	s, err := NewSpool(dir, maxManifest, 1)
+	s, err := NewSpool(dir, maxManifest, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	now := time.Now()
-	m := Manifest{JobID: "job_1234567890123456", BlogID: "123456789012345", CreatedAt: now, ExpiresAt: now.Add(time.Hour), Candidates: []Candidate{}}
-	if err := s.Put(m, now); err != nil {
+	now := time.Now().UTC()
+	oldest := Manifest{JobID: "job_1234567890123456", BlogID: "123456789012345", CreatedAt: now, ExpiresAt: now.Add(time.Hour)}
+	newer := Manifest{JobID: "job_2234567890123456", BlogID: "123456789012345", CreatedAt: now.Add(time.Minute), ExpiresAt: now.Add(time.Hour)}
+	newest := Manifest{JobID: "job_3234567890123456", BlogID: "123456789012345", CreatedAt: now.Add(2 * time.Minute), ExpiresAt: now.Add(time.Hour)}
+	for _, manifest := range []Manifest{oldest, newer} {
+		if err := s.Put(manifest, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Put(newest, now); err != nil {
+		t.Fatalf("newest manifest should be admitted after FIFO eviction: %v", err)
+	}
+	if _, err := os.Stat(s.path(oldest.JobID)); !os.IsNotExist(err) {
+		t.Fatalf("oldest manifest should be evicted first: %v", err)
+	}
+	for _, id := range []string{newer.JobID, newest.JobID} {
+		if _, err := os.Stat(s.path(id)); err != nil {
+			t.Fatalf("newer manifest %s should remain: %v", id, err)
+		}
+	}
+	_, files, err := s.Usage()
+	if err != nil || files != 2 {
+		t.Fatalf("expected two retained manifests, files=%d err=%v", files, err)
+	}
+}
+
+func TestSpoolEvictsOldestUntilByteQuotaFits(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "spool")
+	s, err := NewSpool(dir, maxManifest, 10)
+	if err != nil {
 		t.Fatal(err)
 	}
-	m.JobID = "job_2234567890123456"
-	if err := s.Put(m, now); err == nil || !strings.Contains(err.Error(), "quota") {
-		t.Fatalf("expected quota error, got %v", err)
+	now := time.Now().UTC()
+	oldest := Manifest{JobID: "job_4234567890123456", BlogID: "123456789012345", CreatedAt: now, ExpiresAt: now.Add(time.Hour), Candidates: []Candidate{{Title: strings.Repeat("a", 180<<10)}}}
+	newer := Manifest{JobID: "job_5234567890123456", BlogID: "123456789012345", CreatedAt: now.Add(time.Minute), ExpiresAt: now.Add(time.Hour), Candidates: []Candidate{{Title: strings.Repeat("b", 100<<10)}}}
+	if err := s.Put(oldest, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Put(newer, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(s.path(oldest.JobID)); !os.IsNotExist(err) {
+		t.Fatalf("oldest manifest should be evicted to satisfy byte quota: %v", err)
+	}
+	if _, err := os.Stat(s.path(newer.JobID)); err != nil {
+		t.Fatalf("newer manifest should remain: %v", err)
 	}
 }
 
@@ -310,7 +348,7 @@ func TestLoadHMACSecretRejectsShortMountedFile(t *testing.T) {
 	}
 }
 
-func TestHealthAndReadinessSeparateLivenessFromSpoolCapacity(t *testing.T) {
+func TestHealthAndReadinessKeepFullFIFOQueueDispatchReady(t *testing.T) {
 	s := testServer(t)
 	handler := s.Handler()
 
@@ -328,17 +366,26 @@ func TestHealthAndReadinessSeparateLivenessFromSpoolCapacity(t *testing.T) {
 
 	for i := 0; i < s.cfg.SpoolMaxFiles; i++ {
 		id := "health_job_" + strconv.Itoa(100000000000+i)
-		if err := os.WriteFile(s.spool.path(id), []byte("{}"), 0600); err != nil {
+		created := time.Now().Add(time.Duration(i) * time.Minute)
+		manifest := Manifest{JobID: id, BlogID: "123456789012345", CreatedAt: created, ExpiresAt: created.Add(time.Hour)}
+		if err := s.spool.Put(manifest, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}
-	degraded := httptest.NewRecorder()
-	handler.ServeHTTP(degraded, httptest.NewRequest(http.MethodGet, "/readyz", nil))
-	if degraded.Code != http.StatusServiceUnavailable || !strings.Contains(degraded.Body.String(), `"ready":false`) {
-		t.Fatalf("full spool must withdraw readiness: %d %s", degraded.Code, degraded.Body.String())
+	full := httptest.NewRecorder()
+	handler.ServeHTTP(full, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	if full.Code != http.StatusOK || !strings.Contains(full.Body.String(), `"ready":true`) {
+		t.Fatalf("full but readable FIFO spool must remain dispatch-ready: %d %s", full.Code, full.Body.String())
 	}
-	if strings.Contains(degraded.Body.String(), "health_job_") || strings.Contains(degraded.Body.String(), s.cfg.SpoolDir) {
-		t.Fatalf("readiness must not disclose spool identifiers or paths: %s", degraded.Body.String())
+	if strings.Contains(full.Body.String(), "health_job_") || strings.Contains(full.Body.String(), s.cfg.SpoolDir) {
+		t.Fatalf("readiness must not disclose spool identifiers or paths: %s", full.Body.String())
+	}
+	newest := Manifest{JobID: "health_job_999999999999", BlogID: "123456789012345", CreatedAt: time.Now().Add(time.Hour), ExpiresAt: time.Now().Add(2 * time.Hour)}
+	if err := s.spool.Put(newest, time.Now()); err != nil {
+		t.Fatalf("full spool should FIFO-evict its oldest manifest and admit new work: %v", err)
+	}
+	if _, err := os.Stat(s.spool.path("health_job_100000000000")); !os.IsNotExist(err) {
+		t.Fatalf("oldest health manifest should be evicted first: %v", err)
 	}
 	stillLive := httptest.NewRecorder()
 	handler.ServeHTTP(stillLive, httptest.NewRequest(http.MethodGet, "/healthz", nil))
