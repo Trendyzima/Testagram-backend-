@@ -39,6 +39,10 @@ This is the only workload this repository may provide to the Blueski/Testagram p
 
 The private origin must use HTTPS and Cloudflare Access; Main also signs every request with HMAC. Keep the HMAC key in the Cloudflare secret store and the worker's protected secret file, never in source, Compose YAML, Actions logs or client code.
 
+## Persistent VPS spool preflight
+
+The Compose bind mount defaults to `/data/blueski-video-ingest/spool` so the four-hour metadata journal is on InstaBox persistent storage, not the ephemeral root filesystem. Before deployment, run `sudo bash scripts/prepare-instabox-video-ingest-storage.sh`. The preflight refuses an unmounted `/data`, symlinked paths, low free space, or unexpected existing ownership; it creates only the new worker-owned directory with UID/GID 10001 and mode 0700. It does not deploy, pull images, create secrets, or modify existing user directories.
+
 ## Container
 
 The repository-root docker-compose.yml contains only this worker. Build locally with:
