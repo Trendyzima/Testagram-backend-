@@ -1,8 +1,9 @@
 name: Wake InstaBox for isolated video-ingest deployment
 
 on:
-  repository_dispatch:
-    types: [blueski-video-ingest-wake]
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,7 +14,52 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      pending: ${{ steps.poll.outputs.pending }}
+      request_id: ${{ steps.poll.outputs.request_id }}
+      requested_at: ${{ steps.poll.outputs.requested_at }}
+    steps:
+      - name: Poll Main's metadata-only Instabox wake queue
+        id: poll
+        shell: bash
+        run: |
+          set -euo pipefail
+          status="$(curl --silent --show-error --output wake.json --write-out '%{http_code}' --max-time 12 --header 'Accept: application/json' --header 'Cache-Control: no-cache' https://api.blueski.top/api/internal/instabox/wake/pending)"
+          if [[ "$status" == "404" || "$status" == "503" ]]; then
+            echo "Main wake queue is not deployed or temporarily unavailable (HTTP $status); no machine action taken."
+            echo "pending=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          [[ "$status" == "200" ]] || { echo "::error::Main wake queue returned HTTP $status."; cat wake.json; exit 1; }
+          jq -e '.ok == true and (.pending | type == "boolean")' wake.json >/dev/null
+          if [[ "$(jq -r '.pending' wake.json)" != "true" ]]; then
+            echo "No pending Instabox wake request."
+            echo "pending=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          request_id="$(jq -r '.request_id' wake.json)"
+          requested_at="$(jq -r '.requested_at' wake.json)"
+          [[ "$request_id" =~ ^wake_[0-9]{10}$ ]]
+          python3 - "$requested_at" <<'PY'
+          from datetime import datetime, timezone
+          import sys
+          value = datetime.fromisoformat(sys.argv[1].replace("Z", "+00:00"))
+          if value.tzinfo is None:
+              raise SystemExit("wake request timestamp must include timezone")
+          age = (datetime.now(timezone.utc) - value.astimezone(timezone.utc)).total_seconds()
+          if age < -60 or age > 86400:
+              raise SystemExit("wake request is outside the 24-hour retry window")
+          PY
+          echo "pending=true" >> "$GITHUB_OUTPUT"
+          echo "request_id=$request_id" >> "$GITHUB_OUTPUT"
+          echo "requested_at=$requested_at" >> "$GITHUB_OUTPUT"
+
   wake:
+    needs: check
+    if: needs.check.outputs.pending == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -26,17 +72,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Validate authenticated wake request envelope
+      - name: Validate D1 wake queue request identity
         env:
-          REQUEST_ID: ${{ github.event.client_payload.request_id }}
-          REQUEST_SOURCE: ${{ github.event.client_payload.source }}
-          REQUEST_REASON: ${{ github.event.client_payload.reason }}
-          REQUESTED_AT: ${{ github.event.client_payload.requested_at }}
+          REQUEST_ID: ${{ needs.check.outputs.request_id }}
+          REQUESTED_AT: ${{ needs.check.outputs.requested_at }}
         run: |
           set -euo pipefail
-          [[ "$REQUEST_ID" =~ ^wake_[A-Za-z0-9_-]{16,96}$ ]]
-          [[ "$REQUEST_SOURCE" == "main-worker" ]]
-          [[ "$REQUEST_REASON" == "video_ingest_worker_unreachable" ]]
+          [[ "$REQUEST_ID" =~ ^wake_[0-9]{10}$ ]]
           python3 - "$REQUESTED_AT" <<'PY'
           from datetime import datetime, timezone
           import sys
@@ -44,8 +86,8 @@ jobs:
           if value.tzinfo is None:
               raise SystemExit("wake request timestamp must include timezone")
           age = abs((datetime.now(timezone.utc) - value.astimezone(timezone.utc)).total_seconds())
-          if age > 900:
-              raise SystemExit("wake request timestamp is outside the 15-minute acceptance window")
+          if age < -60 or age > 86400:
+              raise SystemExit("wake request timestamp is outside the 24-hour retry window")
           PY
       - uses: docker/setup-buildx-action@v4
       - name: Authenticate to GHCR for immutable image resolution
@@ -337,6 +379,41 @@ jobs:
             exit 1
           }
           echo "PASS: private Cloudflare Access route reaches the ready metadata-only VPS worker."
+      - name: Acknowledge the completed wake request in Main D1
+        env:
+          VIDEO_INGEST_HMAC_KEY: ${{ secrets.VIDEO_INGEST_HMAC_KEY }}
+          REQUEST_ID: ${{ needs.check.outputs.request_id }}
+          REQUESTED_AT: ${{ needs.check.outputs.requested_at }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' > wake-ack.json
+          import json, os
+          print(json.dumps({"request_id": os.environ["REQUEST_ID"], "requested_at": os.environ["REQUESTED_AT"]}, separators=(",", ":")))
+          PY
+          python3 - <<'PY' > wake-ack-headers.env
+          import hashlib, hmac, os, time, uuid
+          from pathlib import Path
+          body = Path("wake-ack.json").read_text()
+          path = "/api/internal/instabox/wake/ack"
+          timestamp = str(int(time.time()))
+          nonce = uuid.uuid4().hex
+          digest = hashlib.sha256(body.encode()).hexdigest()
+          canonical = "\\n".join(["POST", path, timestamp, nonce, digest])
+          signature = hmac.new(os.environ["VIDEO_INGEST_HMAC_KEY"].encode(), canonical.encode(), hashlib.sha256).hexdigest()
+          print("TIMESTAMP=" + timestamp)
+          print("NONCE=" + nonce)
+          print("SIGNATURE=" + signature)
+          PY
+          source wake-ack-headers.env
+          curl --fail --silent --show-error --max-time 12 \\
+            --request POST "https://api.blueski.top/api/internal/instabox/wake/ack" \\
+            --header "Content-Type: application/json" \\
+            --header "X-Testagram-Timestamp: $TIMESTAMP" \\
+            --header "X-Testagram-Nonce: $NONCE" \\
+            --header "X-Testagram-Signature: $SIGNATURE" \\
+            --data-binary @wake-ack.json
+          echo "Main D1 acknowledged the completed Instabox wake request."
       - name: Record lifecycle result
         if: always()
         run: |
