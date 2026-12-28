@@ -77,7 +77,7 @@ func TestSpoolEvictsOldestManifestFirstWhenQuotaIsReached(t *testing.T) {
 	now := time.Now().UTC()
 	oldest := Manifest{JobID: "job_1234567890123456", BlogID: "123456789012345", CreatedAt: now, ExpiresAt: now.Add(time.Hour)}
 	newer := Manifest{JobID: "job_2234567890123456", BlogID: "123456789012345", CreatedAt: now.Add(time.Minute), ExpiresAt: now.Add(time.Hour)}
-	newest := Manifest{JobID: "job_3234567890123456", BlogID: "123456789012345", CreatedAt: now.Add(2*time.Minute), ExpiresAt: now.Add(time.Hour)}
+	newest := Manifest{JobID: "job_3234567890123456", BlogID: "123456789012345", CreatedAt: now.Add(2 * time.Minute), ExpiresAt: now.Add(time.Hour)}
 	for _, manifest := range []Manifest{oldest, newer} {
 		if err := s.Put(manifest, now); err != nil {
 			t.Fatal(err)
@@ -380,7 +380,7 @@ func TestHealthAndReadinessKeepFullFIFOQueueDispatchReady(t *testing.T) {
 	if strings.Contains(full.Body.String(), "health_job_") || strings.Contains(full.Body.String(), s.cfg.SpoolDir) {
 		t.Fatalf("readiness must not disclose spool identifiers or paths: %s", full.Body.String())
 	}
-	newest := Manifest{JobID: "health_job_999999999999", BlogID: "123456789012345", CreatedAt: time.Now().Add(time.Hour), ExpiresAt: time.Now().Add(2*time.Hour)}
+	newest := Manifest{JobID: "health_job_999999999999", BlogID: "123456789012345", CreatedAt: time.Now().Add(time.Hour), ExpiresAt: time.Now().Add(2 * time.Hour)}
 	if err := s.spool.Put(newest, time.Now()); err != nil {
 		t.Fatalf("full spool should FIFO-evict its oldest manifest and admit new work: %v", err)
 	}
