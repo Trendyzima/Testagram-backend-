@@ -51,6 +51,9 @@ type Result struct {
 
 type Entry struct {
 	Job Job `json:"job"`
+	DeliveryStarted bool `json:"delivery_started,omitempty"`
+	RetryCount int `json:"retry_count,omitempty"`
+	NextAttemptAt time.Time `json:"next_attempt_at,omitempty"`
 	Result *Result `json:"result,omitempty"`
 }
 
@@ -108,6 +111,7 @@ func (s *Spool) loadLocked(now time.Time) ([]Entry,int64,error) {
 		if err:=json.Unmarshal(raw,&entry);err!=nil||entry.Job.ID!=id{return nil,0,errors.New("corrupt federation relay spool entry")}
 		if entry.Job.ExpiresAt.IsZero()||!entry.Job.ExpiresAt.After(now){if err:=os.Remove(filepath.Join(s.dir,name));err!=nil{return nil,0,err};continue}
 		if err:=entry.Job.Validate(now);err!=nil{return nil,0,errors.New("corrupt federation relay job metadata")}
+		if entry.RetryCount<0||entry.RetryCount>5||(!entry.NextAttemptAt.IsZero()&&entry.NextAttemptAt.After(entry.Job.ExpiresAt)){return nil,0,errors.New("corrupt federation relay retry metadata")}
 		if entry.Result!=nil && (entry.Result.Outcome!="delivered"&&entry.Result.Outcome!="retry"&&entry.Result.Outcome!="dead"&&entry.Result.Outcome!="expired"){return nil,0,errors.New("corrupt federation relay result metadata")}
 		out=append(out,entry);used+=info.Size()
 	}
@@ -199,6 +203,39 @@ func (s *Spool) writeLocked(entry Entry)error{
 	if err:=os.Rename(tmpName,s.path(entry.Job.ID));err!=nil{return err}
 	if dir,err:=os.Open(s.dir);err==nil{_ = dir.Sync();_ = dir.Close()}
 	return nil
+}
+
+func (s *Spool) MarkDeliveryStarted(id string)error{
+	if !jobIDPattern.MatchString(id){return errors.New("invalid federation relay job ID")}
+	s.mu.Lock();defer s.mu.Unlock()
+	entries,_,err:=s.loadLocked(time.Now());if err!=nil{return err}
+	for _,entry:=range entries{
+		if entry.Job.ID==id{
+			if entry.Result!=nil{return errors.New("federation relay result already recorded")}
+			if entry.DeliveryStarted{return nil}
+			entry.DeliveryStarted=true
+			return s.writeLocked(entry)
+		}
+	}
+	return os.ErrNotExist
+}
+
+func (s *Spool) ScheduleRetry(id string,now time.Time)error{
+	if !jobIDPattern.MatchString(id){return errors.New("invalid federation relay job ID")}
+	s.mu.Lock();defer s.mu.Unlock()
+	entries,_,err:=s.loadLocked(now);if err!=nil{return err}
+	for _,entry:=range entries{
+		if entry.Job.ID!=id{continue}
+		if entry.RetryCount<5{entry.RetryCount++}
+		delay:=5*time.Second
+		if entry.RetryCount>1{delay=time.Duration(5*(1<<(entry.RetryCount-1)))*time.Second}
+		if delay>5*time.Minute{delay=5*time.Minute}
+		next:=now.Add(delay)
+		if entry.RetryCount>=5||next.After(entry.Job.ExpiresAt){next=entry.Job.ExpiresAt}
+		entry.NextAttemptAt=next
+		return s.writeLocked(entry)
+	}
+	return os.ErrNotExist
 }
 
 func (s *Spool) Delete(id string)error{
