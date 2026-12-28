@@ -53,7 +53,18 @@ if docker inspect testagram-video-feed-ingest >/dev/null 2>&1; then
 else
   printf '%s\n' 'video_worker_container=absent'
 fi
-printf '%s\n' '=== SPOOL ==='
+printf '%s\\n' '=== PRIVATE WORKER CREDENTIAL METADATA (NO VALUES) ==='
+if test -e /data/blueski-video-ingest/ingest_hmac_key; then
+  stat -c 'hmac_key_file_type=%F owner=%u:%g mode=%a bytes=%s path=%n' /data/blueski-video-ingest/ingest_hmac_key 2>&1
+else
+  printf '%s\\n' 'hmac_key_file=absent'
+fi
+if command -v cloudflared >/dev/null 2>&1; then
+  printf 'cloudflared_binary=%s\\n' "$(command -v cloudflared)"
+else
+  printf '%s\\n' 'cloudflared_binary=absent'
+fi
+printf '%s\\n' '=== SPOOL ==='
 if test -d /data/blueski-video-ingest/spool; then
   du -sh /data/blueski-video-ingest/spool 2>&1
   find /data/blueski-video-ingest/spool -maxdepth 1 -type f -name '*.json' | wc -l | awk '{print "manifest_files=" $1}'
