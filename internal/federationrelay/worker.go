@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -57,76 +58,131 @@ func NewWorker(spool *Spool,main MainClient,deliverer Deliverer)(*Worker,error){
 	return &Worker{spool:spool,main:main,deliverer:deliverer,logger:slog.Default(),batch:25},nil
 }
 
-func (w *Worker) ProcessBatch(ctx context.Context)(int,error){
-	now:=time.Now().UTC()
-	entries,err:=w.spool.List(now);if err!=nil{return 0,err}
-	processed:=0
-	var firstErr error
-	for i,entry:=range entries{
-		if i>=w.batch{break}
-		if err:=ctx.Err();err!=nil{return processed,err}
-		if !entry.NextAttemptAt.IsZero()&&entry.NextAttemptAt.After(now){continue}
-		if entry.Result!=nil{
-			if err:=w.ackAndDelete(ctx,entry.Job,*entry.Result);err!=nil{
-				if errors.Is(err,ErrStaleLease){_ = w.spool.Delete(entry.Job.ID)}else{_ = w.spool.ScheduleRetry(entry.Job.ID,time.Now().UTC());if firstErr==nil{firstErr=err}}
-			}
-			processed++
-			continue
-		}
-		if entry.DeliveryStarted{
-			// A restart after the pre-send marker leaves an ambiguous remote
-			// POST. Never repeat it; report retry to Main and let its D1 policy
-			// decide the next direct or relayed attempt.
-			result:=Result{Outcome:"retry",AcknowledgedAt:time.Now().UTC()}
-			if err:=w.spool.SetResult(entry.Job.ID,result,time.Now().UTC());err!=nil{
-				_ = w.spool.ScheduleRetry(entry.Job.ID,time.Now().UTC())
-				if firstErr==nil{firstErr=err}
-				continue
-			}
-			if err:=w.ackAndDelete(ctx,entry.Job,result);err!=nil{
-				if errors.Is(err,ErrStaleLease){_ = w.spool.Delete(entry.Job.ID)}else{_ = w.spool.ScheduleRetry(entry.Job.ID,time.Now().UTC());if firstErr==nil{firstErr=err}}
-			}
-			processed++
-			continue
-		}
-		envelope,err:=w.main.Execution(ctx,entry.Job)
-		if errors.Is(err,ErrStaleLease){_ = w.spool.Delete(entry.Job.ID);processed++;continue}
-		if err!=nil{
-			_ = w.spool.ScheduleRetry(entry.Job.ID,time.Now().UTC())
-			if firstErr==nil{firstErr=err}
-			continue
-		}
-		if err:=envelope.Validate(entry.Job);err!=nil{
-			result:=Result{Outcome:"dead",AcknowledgedAt:time.Now().UTC()}
-			if setErr:=w.spool.SetResult(entry.Job.ID,result,time.Now().UTC());setErr!=nil{_ = w.spool.ScheduleRetry(entry.Job.ID,time.Now().UTC());if firstErr==nil{firstErr=setErr};continue}
-			if ackErr:=w.ackAndDelete(ctx,entry.Job,result);ackErr!=nil{
-				if errors.Is(ackErr,ErrStaleLease){_ = w.spool.Delete(entry.Job.ID)}else{_ = w.spool.ScheduleRetry(entry.Job.ID,time.Now().UTC());if firstErr==nil{firstErr=ackErr}}
-			}
-			processed++
-			continue
-		}
-		if err:=w.spool.MarkDeliveryStarted(entry.Job.ID);err!=nil{
-			_ = w.spool.ScheduleRetry(entry.Job.ID,time.Now().UTC())
-			if firstErr==nil{firstErr=err}
-			continue
-		}
-		status,deliveryErr:=w.deliverer.Deliver(ctx,envelope)
-		outcome:="retry"
-		if deliveryErr==nil&&status>=200&&status<300{outcome="delivered"}else if deliveryErr==nil&&(status==404||status==410||(status>=400&&status<500&&status!=408&&status!=425&&status!=429)){outcome="dead"}
-		result:=Result{Outcome:outcome,HTTPStatus:status,AcknowledgedAt:time.Now().UTC()}
-		if setErr:=w.spool.SetResult(entry.Job.ID,result,time.Now().UTC());setErr!=nil{
-			// DeliveryStarted is already durable. A later pass will acknowledge
-			// an ambiguous retry instead of issuing a second remote POST.
-			_ = w.spool.ScheduleRetry(entry.Job.ID,time.Now().UTC())
-			if firstErr==nil{firstErr=setErr}
-			continue
-		}
-		if ackErr:=w.ackAndDelete(ctx,entry.Job,result);ackErr!=nil{
-			if errors.Is(ackErr,ErrStaleLease){_ = w.spool.Delete(entry.Job.ID)}else{_ = w.spool.ScheduleRetry(entry.Job.ID,time.Now().UTC());if firstErr==nil{firstErr=ackErr}}
-		}
-		processed++
+func (w *Worker) ProcessBatch(ctx context.Context) (int, error) {
+	now := time.Now().UTC()
+	entries, err := w.spool.List(now)
+	if err != nil {
+		return 0, err
 	}
-	return processed,firstErr
+	sem := make(chan struct{}, 8)
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	processed := 0
+	var firstErr error
+	for i, entry := range entries {
+		if i >= w.batch {
+			break
+		}
+		if !entry.NextAttemptAt.IsZero() && entry.NextAttemptAt.After(now) {
+			continue
+		}
+		select {
+		case sem <- struct{}{}:
+		case <-ctx.Done():
+			wg.Wait()
+			return processed, ctx.Err()
+		}
+		wg.Add(1)
+		go func(entry Entry) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			done, processErr := w.processEntry(ctx, entry)
+			mu.Lock()
+			if done {
+				processed++
+			}
+			if processErr != nil && firstErr == nil {
+				firstErr = processErr
+			}
+			mu.Unlock()
+		}(entry)
+	}
+	wg.Wait()
+	return processed, firstErr
+}
+
+func (w *Worker) processEntry(ctx context.Context, entry Entry) (bool, error) {
+	if entry.Result != nil {
+		if err := w.ackAndDelete(ctx, entry.Job, *entry.Result); err != nil {
+			if errors.Is(err, ErrStaleLease) {
+				_ = w.spool.Delete(entry.Job.ID)
+				return true, nil
+			}
+			_ = w.spool.ScheduleRetry(entry.Job.ID, time.Now().UTC())
+			return true, err
+		}
+		return true, nil
+	}
+	if entry.DeliveryStarted {
+		// A restart after the pre-send marker leaves an ambiguous remote POST.
+		// Never repeat it; report retry to Main and let its D1 policy decide.
+		result := Result{Outcome: "retry", AcknowledgedAt: time.Now().UTC()}
+		if err := w.spool.SetResult(entry.Job.ID, result, time.Now().UTC()); err != nil {
+			_ = w.spool.ScheduleRetry(entry.Job.ID, time.Now().UTC())
+			return false, err
+		}
+		if err := w.ackAndDelete(ctx, entry.Job, result); err != nil {
+			if errors.Is(err, ErrStaleLease) {
+				_ = w.spool.Delete(entry.Job.ID)
+				return true, nil
+			}
+			_ = w.spool.ScheduleRetry(entry.Job.ID, time.Now().UTC())
+			return true, err
+		}
+		return true, nil
+	}
+	envelope, err := w.main.Execution(ctx, entry.Job)
+	if errors.Is(err, ErrStaleLease) {
+		_ = w.spool.Delete(entry.Job.ID)
+		return true, nil
+	}
+	if err != nil {
+		_ = w.spool.ScheduleRetry(entry.Job.ID, time.Now().UTC())
+		return false, err
+	}
+	if err := envelope.Validate(entry.Job); err != nil {
+		result := Result{Outcome: "dead", AcknowledgedAt: time.Now().UTC()}
+		if setErr := w.spool.SetResult(entry.Job.ID, result, time.Now().UTC()); setErr != nil {
+			_ = w.spool.ScheduleRetry(entry.Job.ID, time.Now().UTC())
+			return false, setErr
+		}
+		if ackErr := w.ackAndDelete(ctx, entry.Job, result); ackErr != nil {
+			if errors.Is(ackErr, ErrStaleLease) {
+				_ = w.spool.Delete(entry.Job.ID)
+				return true, nil
+			}
+			_ = w.spool.ScheduleRetry(entry.Job.ID, time.Now().UTC())
+			return true, ackErr
+		}
+		return true, nil
+	}
+	if err := w.spool.MarkDeliveryStarted(entry.Job.ID); err != nil {
+		_ = w.spool.ScheduleRetry(entry.Job.ID, time.Now().UTC())
+		return false, err
+	}
+	status, deliveryErr := w.deliverer.Deliver(ctx, envelope)
+	outcome := "retry"
+	if deliveryErr == nil && status >= 200 && status < 300 {
+		outcome = "delivered"
+	} else if deliveryErr == nil && (status == 404 || status == 410 || (status >= 400 && status < 500 && status != 408 && status != 425 && status != 429)) {
+		outcome = "dead"
+	}
+	result := Result{Outcome: outcome, HTTPStatus: status, AcknowledgedAt: time.Now().UTC()}
+	if setErr := w.spool.SetResult(entry.Job.ID, result, time.Now().UTC()); setErr != nil {
+		// DeliveryStarted is durable. A later pass acknowledges an ambiguous
+		// retry instead of issuing a second remote POST.
+		_ = w.spool.ScheduleRetry(entry.Job.ID, time.Now().UTC())
+		return false, setErr
+	}
+	if ackErr := w.ackAndDelete(ctx, entry.Job, result); ackErr != nil {
+		if errors.Is(ackErr, ErrStaleLease) {
+			_ = w.spool.Delete(entry.Job.ID)
+			return true, nil
+		}
+		_ = w.spool.ScheduleRetry(entry.Job.ID, time.Now().UTC())
+		return true, ackErr
+	}
+	return true, nil
 }
 
 func (w *Worker) ackAndDelete(ctx context.Context,job Job,result Result)error{
