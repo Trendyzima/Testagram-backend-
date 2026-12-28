@@ -83,7 +83,7 @@ func (d *HTTPDeliverer) Deliver(ctx context.Context, envelope ExecutionEnvelope)
 	if d == nil || d.client == nil {
 		return 0, errors.New("federation relay HTTP deliverer is not configured")
 	}
-	if envelope.LeaseExpiresAt.IsZero() || !envelope.LeaseExpiresAt.After(time.Now().UTC().Add(20*time.Second)) {
+	if envelope.LeaseExpiresAt.IsZero() || !envelope.LeaseExpiresAt.After(time.Now().UTC().Add(25*time.Second)) {
 		return 0, ErrLeaseExpiring
 	}
 	u, err := validateInboxURL(envelope.InboxURL)
