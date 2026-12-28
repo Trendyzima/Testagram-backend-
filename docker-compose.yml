@@ -21,9 +21,9 @@ services:
       FEDERATION_RELAY_ENABLED: "${FEDERATION_RELAY_ENABLED:-false}"
       FEDERATION_RELAY_SPOOL_DIR: "/data/blueski-federation-relay/spool"
       FEDERATION_RELAY_MAIN_URL: "https://api.blueski.top"
-      FEDERATION_RELAY_HMAC_KEY: "${FEDERATION_RELAY_HMAC_KEY:-}"
-      FEDERATION_RELAY_ACCESS_CLIENT_ID: "${FEDERATION_RELAY_ACCESS_CLIENT_ID:-}"
-      FEDERATION_RELAY_ACCESS_CLIENT_SECRET: "${FEDERATION_RELAY_ACCESS_CLIENT_SECRET:-}"
+      FEDERATION_RELAY_HMAC_KEY_FILE: "/run/secrets/federation_relay_hmac_key"
+      FEDERATION_RELAY_ACCESS_CLIENT_ID_FILE: "/run/secrets/federation_relay_access_client_id"
+      FEDERATION_RELAY_ACCESS_CLIENT_SECRET_FILE: "/run/secrets/federation_relay_access_client_secret"
     secrets:
       - ingest_hmac_key
     volumes:
@@ -94,3 +94,9 @@ secrets:
     file: ${TESTAGRAM_INGEST_HMAC_KEY_FILE:?Set TESTAGRAM_INGEST_HMAC_KEY_FILE to a protected 32-byte key file}
   cloudflare_tunnel_token:
     file: ${CLOUDFLARE_TUNNEL_TOKEN_FILE:?Set CLOUDFLARE_TUNNEL_TOKEN_FILE to a protected tunnel-token file}
+  federation_relay_hmac_key:
+    file: ${FEDERATION_RELAY_HMAC_KEY_HOST_FILE:?Set FEDERATION_RELAY_HMAC_KEY_HOST_FILE to a protected relay key file}
+  federation_relay_access_client_id:
+    file: ${FEDERATION_RELAY_ACCESS_CLIENT_ID_HOST_FILE:?Set FEDERATION_RELAY_ACCESS_CLIENT_ID_HOST_FILE to a protected relay Access ID file}
+  federation_relay_access_client_secret:
+    file: ${FEDERATION_RELAY_ACCESS_CLIENT_SECRET_HOST_FILE:?Set FEDERATION_RELAY_ACCESS_CLIENT_SECRET_HOST_FILE to a protected relay Access secret file}
