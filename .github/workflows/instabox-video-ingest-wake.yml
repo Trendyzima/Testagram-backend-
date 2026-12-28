@@ -44,6 +44,25 @@ jobs:
           if age > 900:
               raise SystemExit("wake request timestamp is outside the 15-minute acceptance window")
           PY
+      - name: Authenticate to GHCR for immutable image resolution
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Resolve the image published for this exact backend commit
+        id: image
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="ghcr.io/trendyzima/testagram-video-feed-ingest:sha-${GITHUB_SHA}"
+          manifest="$RUNNER_TEMP/blueski-worker-manifest.json"
+          docker buildx imagetools inspect --raw "$image" > "$manifest"
+          digest="sha256:$(sha256sum "$manifest" | awk '{print $1}')"
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          image_ref="ghcr.io/trendyzima/testagram-video-feed-ingest@$digest"
+          echo "image_ref=$image_ref" >> "$GITHUB_OUTPUT"
+          echo "Resolved immutable worker image: $image_ref"
       - name: Validate wake helper
         run: python3 -m py_compile scripts/instabox-video-ingest-wake.py
       - name: Wake provider-confirmed idle-paused machine
@@ -80,11 +99,12 @@ jobs:
         env:
           VIDEO_INGEST_HMAC_KEY: ${{ secrets.VIDEO_INGEST_HMAC_KEY }}
           CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
+          IMAGE_REF: ${{ steps.image.outputs.image_ref }}
         run: |
           set -euo pipefail
           key_hash="$(printf '%s' "$VIDEO_INGEST_HMAC_KEY" | sha256sum | awk '{print $1}')"
           tunnel_hash="$(printf '%s' "$CLOUDFLARE_TUNNEL_TOKEN" | sha256sum | awk '{print $1}')"
-          release_hash="$({ sha256sum docker-compose.yml scripts/prepare-instabox-video-ingest-storage.sh; printf '%s\n' "$key_hash" "$tunnel_hash" "worker-image=ghcr.io/trendyzima/testagram-video-feed-ingest@sha256:09a7be7185933e4b32a46abd88d3dfa4d350212daebfe6e81248186123dbdb49" "compose-cli=5.8.1"; } | sha256sum | awk '{print $1}')"
+          release_hash="$({ sha256sum docker-compose.yml scripts/prepare-instabox-video-ingest-storage.sh; printf '%s\n' "$key_hash" "$tunnel_hash" "worker-image=$IMAGE_REF" "compose-cli=5.8.1"; } | sha256sum | awk '{print $1}')"
           echo "release_sha=$release_hash" >> "$GITHUB_OUTPUT"
       - name: Check whether the worker and tunnel are already healthy
         id: stack
@@ -117,6 +137,7 @@ jobs:
         env:
           VIDEO_INGEST_HMAC_KEY: ${{ secrets.VIDEO_INGEST_HMAC_KEY }}
           CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
+          IMAGE_REF: ${{ steps.image.outputs.image_ref }}
         shell: bash
         run: |
           set -euo pipefail
@@ -174,7 +195,7 @@ jobs:
           tunnel.chmod(0o600)
           PY
           cat > "$env_file" <<EOF
-          VIDEO_INGEST_IMAGE=ghcr.io/trendyzima/testagram-video-feed-ingest@sha256:09a7be7185933e4b32a46abd88d3dfa4d350212daebfe6e81248186123dbdb49
+          VIDEO_INGEST_IMAGE=$IMAGE_REF
           INGEST_UID=$uid
           INGEST_GID=$gid
           TESTAGRAM_INGEST_HMAC_KEY_FILE=/data/blueski-video-ingest/ingest_hmac_key
