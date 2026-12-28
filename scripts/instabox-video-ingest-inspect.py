@@ -22,7 +22,7 @@ date -u +'%Y-%m-%dT%H:%M:%SZ'
 uname -srmo
 uptime
 printf '%s\n' '=== CAPACITY AND /data ==='
-df -hT / /data /var/lib/testagram-video-ingest/spool 2>&1
+df -hT / /data /data/blueski-video-ingest/spool 2>&1
 free -h 2>&1
 if test -d /data; then
   du -x -h --max-depth=1 /data 2>&1 | head -n 40
@@ -54,9 +54,9 @@ else
   printf '%s\n' 'video_worker_container=absent'
 fi
 printf '%s\n' '=== SPOOL ==='
-if test -d /var/lib/testagram-video-ingest/spool; then
-  du -sh /var/lib/testagram-video-ingest/spool 2>&1
-  find /var/lib/testagram-video-ingest/spool -maxdepth 1 -type f -name '*.json' | wc -l | awk '{print "manifest_files=" $1}'
+if test -d /data/blueski-video-ingest/spool; then
+  du -sh /data/blueski-video-ingest/spool 2>&1
+  find /data/blueski-video-ingest/spool -maxdepth 1 -type f -name '*.json' | wc -l | awk '{print "manifest_files=" $1}'
 else
   printf '%s\n' 'spool_directory=absent'
 fi
