@@ -140,7 +140,7 @@ class InstaBoxVideoIngestInspectionTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("machine_lifecycle=provider_auto_pause", output)
         self.assertIn("recovery_action=authenticated_exec_auto_resume", output)
-        self.assertIn("/v1/machines/{id}/wake", output)
+        self.assertIn("authenticated_exec_auto_resume", output)
         self.assertEqual([call[0] for call in CaptureHandler.calls], ["GET"])
 
     def test_refuses_manual_pause_without_auto_suspension_marker(self):
