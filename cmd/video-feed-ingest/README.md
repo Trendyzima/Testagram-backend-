@@ -31,6 +31,7 @@ This is the only workload this repository may provide to the Blueski/Testagram p
 - Cleanup runs at startup, before admission and every 15 minutes while awake.
 - Spool directory mode 0700; files mode 0600; atomic writes and fail-closed quota admission.
 - No media bytes, private post content, OAuth tokens, cookies or raw request bodies are persisted.
+- The Cloudflare Tunnel container has a pinned multi-architecture image digest, read-only root, no Linux capabilities, 96 MiB memory cap, 0.25 CPU cap and no published host ports. It reads its token through a Compose secret file.
 
 ## Configuration
 
@@ -40,22 +41,34 @@ This is the only workload this repository may provide to the Blueski/Testagram p
 - INGEST_SPOOL_MAX_BYTES: default 10485760.
 - INGEST_SPOOL_MAX_FILES: default 100.
 
-The private origin must use HTTPS and Cloudflare Access; Main also signs every request with HMAC. Keep the HMAC key in the Cloudflare secret store and the worker's protected secret file, never in source, Compose YAML, Actions logs or client code.
+The private origin must use HTTPS and Cloudflare Access; Main also signs every request with HMAC. The Cloudflare Tunnel connector reads its remotely-managed tunnel token from `/run/secrets/cloudflare_tunnel_token` and routes only `ingest.blueski.top` to `http://video-feed-ingest:8788` on the private Compose network. Configure a Cloudflare Access service-token policy for that hostname and give Main the matching Access client ID/secret. Keep the HMAC key in the Main Worker secret store and the worker's protected secret file, and keep the tunnel token in its protected secret file; never place either value in source, Compose YAML, Actions logs or client code.
 
 ## Persistent VPS spool preflight
 
-The Compose bind mount defaults to `/data/blueski-video-ingest/spool` on the persistent `/data` volume. This is only a temporary, bounded metadata staging buffer: Blogger remains the permanent store for posts and video bytes, and Main's D1 remains the durable index. The VPS must never become the canonical media archive or a mirror of Blogger. On pressure, oldest metadata is evicted first (FIFO); expired metadata is purged, and successful Main acknowledgments delete staged manifests immediately. No Blogger content is deleted by this cleanup.
+The Compose bind mount defaults to `/data/blueski-video-ingest/spool` on the persistent `/data` volume. The HMAC key and Cloudflare Tunnel token files live under the same private worker root with restrictive permissions; they are mounted as read-only Compose secrets. This is only a temporary, bounded metadata staging buffer: Blogger remains the permanent store for posts and video bytes, and Main's D1 remains the durable index. The VPS must never become the canonical media archive or a mirror of Blogger. On pressure, oldest metadata is evicted first (FIFO); expired metadata is purged, and successful Main acknowledgments delete staged manifests immediately. No Blogger content is deleted by this cleanup.
 
 InstaBox's machine-exec API runs as an unprivileged account. The preflight therefore does not require root, does not call `chown`, and never changes ownership of an existing VPS path. It verifies that `/data` is mounted, checks free space and symlinks, and prepares only the dedicated spool under the existing execution user's ownership with mode 0700. Compose passes that same verified UID/GID to the isolated container, which remains non-root with all Linux capabilities dropped. If the existing worker directory is not owned by the execution user, the preflight fails closed instead of changing existing data.
 
 ## Container
 
-The repository-root docker-compose.yml contains only this worker. Build locally with:
+The repository-root docker-compose.yml contains exactly two isolated services: this metadata-only worker and a pinned, outbound-only Cloudflare Tunnel connector. It contains no historical API, PostgreSQL, MinIO or permanent media service. Build locally with:
 
     go test ./...
     docker build -f cmd/video-feed-ingest/Dockerfile -t blueski-video-feed-ingest:local .
 
 The image defaults to UID/GID 10001, has no shell or database client, and contains only the statically linked worker. On InstaBox, Compose overrides the image's default UID/GID with the verified owner of the dedicated 0700 spool; this is still an unprivileged identity and avoids changing persistent host ownership. Production builds should use GitHub-hosted runners. The service binds to host loopback only and requires a private HTTPS access path. Apply provider-level CPU, RAM, byte, inode and egress limits in addition to the application quotas.
+
+## Cloudflare Tunnel routing
+
+The remotely-managed Cloudflare Tunnel must have one published application route:
+
+- Hostname: `ingest.blueski.top`
+- Service: `http://video-feed-ingest:8788`
+- Catch-all: HTTP 404
+- Access: require the dedicated Cloudflare Access service token used by Main
+- Public origin port: none; the only host binding is loopback for local diagnostics
+
+The tunnel token is mounted as a Docker secret, not passed in command-line arguments or environment variables. The Compose image is pinned to the official Cloudflare `cloudflared` multi-architecture digest. Cloudflare documents token-file operation for remotely managed tunnels from version 2025.4.0 onward; the pinned image is newer than that minimum.
 
 ## Enablement evidence
 
