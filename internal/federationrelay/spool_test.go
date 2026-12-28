@@ -1,6 +1,7 @@
 package federationrelay
 
 import (
+	"errors"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -73,6 +74,7 @@ func TestSpoolFIFOEvictionPreservesResultAwaitingMainAck(t *testing.T) {
 	queued := testJob("queued_for_evict", now.Add(-2*time.Second), now.Add(10*time.Minute))
 	if err := spool.Put(pendingAck, now); err != nil { t.Fatal(err) }
 	if err := spool.Put(queued, now); err != nil { t.Fatal(err) }
+	if err := spool.MarkDeliveryStarted(pendingAck.ID); err != nil { t.Fatal(err) }
 	if err := spool.SetResult(pendingAck.ID, Result{Outcome:"delivered", HTTPStatus:202, AcknowledgedAt:now}, now); err != nil { t.Fatal(err) }
 	if err := spool.Put(testJob("new_after_ack", now.Add(-time.Second), now.Add(10*time.Minute)), now); err != nil { t.Fatal(err) }
 	entries, err := spool.List(now)
