@@ -96,4 +96,4 @@ jobs:
       - name: Record bounded scope
         if: always()
         run: |
-          echo "Prepared only the dedicated /data/blueski-video-ingest path. Existing VPS ownership and non-empty data are never changed; the worker will run as the existing unprivileged owner. No image, container, secret or unrelated service is modified." >> "$GITHUB_STEP_SUMMARY"
+          echo "Attempted preparation only for /data/blueski-video-ingest. Check the prepare step conclusion before treating the spool as ready. Existing VPS ownership and non-empty data are never changed; no image, container, secret or unrelated service is modified." >> "$GITHUB_STEP_SUMMARY"
