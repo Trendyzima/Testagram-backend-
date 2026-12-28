@@ -53,18 +53,21 @@ func validateInboxURL(value string)(*url.URL,error){
 	if err!=nil||u.Scheme!="https"||u.Host==""||u.User!=nil||u.Fragment!=""{return nil,errors.New("invalid federation inbox URL")}
 	if u.Port()!=""&&u.Port()!="443"{return nil,errors.New("unsafe federation inbox port")}
 	host:=strings.TrimSuffix(strings.ToLower(u.Hostname()),".")
-	if host==""||host=="localhost"||strings.HasSuffix(host,".localhost")||strings.HasSuffix(host,".local")||
+	if host==""||strings.Contains(host,"%")||host=="localhost"||strings.HasSuffix(host,".localhost")||strings.HasSuffix(host,".local")||
 		strings.HasSuffix(host,".internal")||strings.HasSuffix(host,".test")||strings.HasSuffix(host,".invalid")||strings.HasSuffix(host,".onion"){
 		return nil,errors.New("unsafe federation inbox hostname")
 	}
 	if ip:=net.ParseIP(host);ip!=nil&&!isPublicIP(ip){return nil,errors.New("federation inbox IP is not public")}
 	u.Host=host
+	if strings.Contains(host,":"){u.Host="["+host+"]"}
 	if u.Port()=="443"{u.Host=net.JoinHostPort(host,"443")}
 	return u,nil
 }
 
 func isPublicIP(ip net.IP)bool{
-	if ip==nil||!ip.IsGlobalUnicast()||ip.IsPrivate()||ip.IsLoopback()||ip.IsLinkLocalUnicast()||
+	if ip==nil{return false}
+	if v4:=ip.To4();v4!=nil{ip=v4}
+	if !ip.IsGlobalUnicast()||ip.IsPrivate()||ip.IsLoopback()||ip.IsLinkLocalUnicast()||
 		ip.IsLinkLocalMulticast()||ip.IsMulticast()||ip.IsUnspecified(){return false}
 	blocked:=[]string{
 		"0.0.0.0/8","100.64.0.0/10","192.0.0.0/24","192.0.2.0/24",
