@@ -348,7 +348,7 @@ func TestLoadHMACSecretRejectsShortMountedFile(t *testing.T) {
 	}
 }
 
-func TestHealthAndReadinessSeparateLivenessFromSpoolCapacity(t *testing.T) {
+func TestHealthAndReadinessKeepFullFIFOQueueDispatchReady(t *testing.T) {
 	s := testServer(t)
 	handler := s.Handler()
 
@@ -366,17 +366,26 @@ func TestHealthAndReadinessSeparateLivenessFromSpoolCapacity(t *testing.T) {
 
 	for i := 0; i < s.cfg.SpoolMaxFiles; i++ {
 		id := "health_job_" + strconv.Itoa(100000000000+i)
-		if err := os.WriteFile(s.spool.path(id), []byte("{}"), 0600); err != nil {
+		created := time.Now().Add(time.Duration(i) * time.Minute)
+		manifest := Manifest{JobID: id, BlogID: "123456789012345", CreatedAt: created, ExpiresAt: created.Add(time.Hour)}
+		if err := s.spool.Put(manifest, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}
-	degraded := httptest.NewRecorder()
-	handler.ServeHTTP(degraded, httptest.NewRequest(http.MethodGet, "/readyz", nil))
-	if degraded.Code != http.StatusServiceUnavailable || !strings.Contains(degraded.Body.String(), `"ready":false`) {
-		t.Fatalf("full spool must withdraw readiness: %d %s", degraded.Code, degraded.Body.String())
+	full := httptest.NewRecorder()
+	handler.ServeHTTP(full, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	if full.Code != http.StatusOK || !strings.Contains(full.Body.String(), `"ready":true`) {
+		t.Fatalf("full but readable FIFO spool must remain dispatch-ready: %d %s", full.Code, full.Body.String())
 	}
-	if strings.Contains(degraded.Body.String(), "health_job_") || strings.Contains(degraded.Body.String(), s.cfg.SpoolDir) {
-		t.Fatalf("readiness must not disclose spool identifiers or paths: %s", degraded.Body.String())
+	if strings.Contains(full.Body.String(), "health_job_") || strings.Contains(full.Body.String(), s.cfg.SpoolDir) {
+		t.Fatalf("readiness must not disclose spool identifiers or paths: %s", full.Body.String())
+	}
+	newest := Manifest{JobID: "health_job_999999999999", BlogID: "123456789012345", CreatedAt: time.Now().Add(time.Hour), ExpiresAt: time.Now().Add(2*time.Hour)}
+	if err := s.spool.Put(newest, time.Now()); err != nil {
+		t.Fatalf("full spool should FIFO-evict its oldest manifest and admit new work: %v", err)
+	}
+	if _, err := os.Stat(s.spool.path("health_job_100000000000")); !os.IsNotExist(err) {
+		t.Fatalf("oldest health manifest should be evicted first: %v", err)
 	}
 	stillLive := httptest.NewRecorder()
 	handler.ServeHTTP(stillLive, httptest.NewRequest(http.MethodGet, "/healthz", nil))
