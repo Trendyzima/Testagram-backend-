@@ -29,12 +29,14 @@ class CaptureHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         type(self).calls.append(("GET", self.path, self.headers.get("X-API-Key")))
-        if self.path == "/v1/machines?limit=100":
-            return self._send(200, {"machines": [{"id": "machine_test-123", "name": "lucky-tiger-0935"}]})
-        if self.path == "/v1/machines/machine_test-123":
+        if self.path == "/v1/machines/lucky-tiger-0935":
             return self._send(200, {
+                "id": "m_abcdefghijklmnopqrstuvwxyz",
+                "name": "lucky-tiger-0935",
                 "state": type(self).machine_state,
                 "desiredState": "running",
+                "spec": {"vcpus": 4, "memMiB": 8192},
+                "storage": {"sizeGiB": 20, "mountPath": "/data"},
                 "runtime": {"ready": True},
             })
         if self.path == "/error":
@@ -98,12 +100,12 @@ class InstaBoxVideoIngestInspectionTests(unittest.TestCase):
         code, output = self.run_main()
         self.assertEqual(code, 0)
         self.assertIn("video_worker_container=absent", output)
-        self.assertEqual([call[0] for call in CaptureHandler.calls], ["GET", "GET", "POST"])
+        self.assertEqual([call[0] for call in CaptureHandler.calls], ["GET", "POST"])
         self.assertEqual(CaptureHandler.calls[0][2], "readonly-test-key")
-        self.assertEqual(CaptureHandler.calls[1][2], "readonly-test-key")
-        method, path, auth, body = CaptureHandler.calls[2]
+        self.assertEqual(CaptureHandler.calls[0][2], "readonly-test-key")
+        method, path, auth, body = CaptureHandler.calls[1]
         self.assertEqual(method, "POST")
-        self.assertEqual(path, "/v1/machines/machine_test-123/exec")
+        self.assertEqual(path, "/v1/machines/m_abcdefghijklmnopqrstuvwxyz/exec")
         self.assertEqual(auth, "Bearer exec-test-key")
         self.assertEqual(body["timeoutSeconds"], 90)
         self.assertEqual(body["argv"][:2], ["bash", "-lc"])
@@ -121,7 +123,7 @@ class InstaBoxVideoIngestInspectionTests(unittest.TestCase):
         CaptureHandler.machine_state = "suspended"
         with self.assertRaises(SystemExit):
             self.run_main()
-        self.assertEqual([call[0] for call in CaptureHandler.calls], ["GET", "GET"])
+        self.assertEqual([call[0] for call in CaptureHandler.calls], ["GET"])
 
     def test_requires_separate_readonly_and_exec_credentials(self):
         self.env["INSTABOX_READONLY_API_KEY"] = ""
