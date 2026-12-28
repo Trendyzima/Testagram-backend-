@@ -2,7 +2,7 @@ name: InstaBox video-ingest persistent storage preflight
 
 on:
   push:
-    branches: [feat/instabox-video-ingest-readonly-bridge]
+    branches: [main]
     paths:
       - '.github/workflows/instabox-video-ingest-storage-preflight.yml'
       - 'scripts/prepare-instabox-video-ingest-storage.sh'
