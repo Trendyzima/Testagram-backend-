@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestValidateInboxURLRejectsPrivateAndReservedDestinations(t *testing.T){
@@ -60,6 +61,7 @@ func TestHTTPDelivererFallsBackToRFC9421AfterLegacy401(t *testing.T) {
 	})
 	deliverer := &HTTPDeliverer{client: &http.Client{Transport: transport}}
 	envelope := ExecutionEnvelope{
+		LeaseExpiresAt: time.Now().UTC().Add(90 * time.Second),
 		Method: "POST",
 		InboxURL: "https://social.example/inbox",
 		Body: `{"id":"https://api.blueski.top/ap/activities/fallback","type":"Create"}`,

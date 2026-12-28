@@ -97,8 +97,13 @@ func (s *Spool) loadLocked(now time.Time) ([]Entry,int64,error) {
 	entries,err:=os.ReadDir(s.dir);if err!=nil{return nil,0,err}
 	out:=make([]Entry,0,len(entries));var used int64
 	for _,file:=range entries{
-		if file.IsDir(){return nil,0,errors.New("unexpected federation relay spool directory")}
 		name:=file.Name()
+		// Short-lived replay nonces share the bounded relay volume but live in
+		// their own private subdirectory and are excluded from job quota counts.
+		if file.IsDir() {
+			if name == ".nonces" { continue }
+			return nil,0,errors.New("unexpected federation relay spool directory")
+		}
 		if strings.HasPrefix(name,".relay-")&&strings.HasSuffix(name,".tmp"){
 			if err:=os.Remove(filepath.Join(s.dir,name));err!=nil{return nil,0,err};continue
 		}
@@ -150,8 +155,20 @@ func (s *Spool) Put(job Job,now time.Time)error{
 		}
 	}
 	for len(entries)>=s.maxRecords || used+int64(len(raw))>s.maxBytes {
-		if len(entries)==0{return ErrQuotaExceeded}
-		oldest:=entries[0];entries=entries[1:]
+		// Never evict a job after remote delivery may have started, or while a
+		// durable result is waiting for Main's D1 acknowledgment. Removing either
+		// could make Main's lease expire and cause a competing direct POST. FIFO
+		// eviction is limited to jobs that have not crossed the pre-send marker.
+		evictIndex := -1
+		for i, candidate := range entries {
+			if !candidate.DeliveryStarted && candidate.Result == nil {
+				evictIndex = i
+				break
+			}
+		}
+		if evictIndex < 0 { return ErrQuotaExceeded }
+		oldest:=entries[evictIndex]
+		entries=append(entries[:evictIndex],entries[evictIndex+1:]...)
 		info,statErr:=os.Stat(s.path(oldest.Job.ID));if statErr!=nil{return statErr}
 		if err:=os.Remove(s.path(oldest.Job.ID));err!=nil{return err}
 		used-=info.Size()

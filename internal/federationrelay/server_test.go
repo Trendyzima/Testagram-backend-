@@ -46,6 +46,36 @@ func TestServerRejectsUnsignedAndUnknownFields(t *testing.T){
 	if rec.Code!=http.StatusBadRequest{t.Fatalf("unknown field status=%d body=%s",rec.Code,rec.Body.String())}
 }
 
+func TestServerReplayNonceSurvivesRelayProcessRestart(t *testing.T) {
+	now := time.Now().UTC()
+	dir := t.TempDir()
+	spool, err := NewSpool(dir, 1<<20, 8)
+	if err != nil { t.Fatal(err) }
+	key := []byte("0123456789abcdef0123456789abcdef")
+	auth := &Authenticator{HMACKey:key, AccessClientID:"id", AccessClientSecret:"secret"}
+	server, err := NewServer(spool, auth)
+	if err != nil { t.Fatal(err) }
+	server.now = func() time.Time { return now }
+	req := httptest.NewRequest(http.MethodGet, "https://ingest.blueski.top/v1/relay/healthz", nil)
+	req.Header = auth.Sign(http.MethodGet, req.URL.EscapedPath(), nil, now, "restart_replay_nonce_123456")
+	first := httptest.NewRecorder()
+	server.Handler().ServeHTTP(first, req)
+	if first.Code != http.StatusOK { t.Fatalf("first health request status=%d body=%s", first.Code, first.Body.String()) }
+
+	// Recreate the spool and authenticator as if the VPS process restarted.
+	restartedSpool, err := NewSpool(dir, 1<<20, 8)
+	if err != nil { t.Fatal(err) }
+	restartedAuth := &Authenticator{HMACKey:key, AccessClientID:"id", AccessClientSecret:"secret"}
+	restartedServer, err := NewServer(restartedSpool, restartedAuth)
+	if err != nil { t.Fatal(err) }
+	restartedServer.now = func() time.Time { return now }
+	replay := httptest.NewRequest(http.MethodGet, "https://ingest.blueski.top/v1/relay/healthz", nil)
+	replay.Header = mergeHeaders(replay.Header, req.Header)
+	second := httptest.NewRecorder()
+	restartedServer.Handler().ServeHTTP(second, replay)
+	if second.Code != http.StatusUnauthorized { t.Fatalf("replayed nonce after restart status=%d body=%s", second.Code, second.Body.String()) }
+}
+
 func TestServerHealthReportsOnlyAggregateCapacity(t *testing.T){
 	now:=time.Now().UTC();spool,err:=NewSpool(t.TempDir(),1<<20,8);if err!=nil{t.Fatal(err)}
 	auth:=&Authenticator{HMACKey:[]byte("0123456789abcdef0123456789abcdef"),AccessClientID:"id",AccessClientSecret:"secret"}

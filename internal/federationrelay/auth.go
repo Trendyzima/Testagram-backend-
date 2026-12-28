@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,6 +19,7 @@ const MaxRememberedNonces = 4096
 
 type Authenticator struct {
 	HMACKey []byte
+	NonceDir string
 	AccessClientID string
 	AccessClientSecret string
 	mu sync.Mutex
@@ -79,10 +82,55 @@ func (a *Authenticator) Verify(r *http.Request,body []byte,now time.Time)error{
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.NonceDir != "" {
+		return a.consumePersistentNonce(nonce, now)
+	}
 	if a.nonces==nil{a.nonces=make(map[string]time.Time)}
 	for key,expiry:=range a.nonces{if !expiry.After(now){delete(a.nonces,key)}}
 	if _,exists:=a.nonces[nonce];exists{return errors.New("federation relay nonce replayed")}
 	if len(a.nonces)>=MaxRememberedNonces{return errors.New("federation relay replay cache full")}
 	a.nonces[nonce]=now.Add(SignatureSkew)
+	return nil
+}
+
+func (a *Authenticator) consumePersistentNonce(nonce string, now time.Time) error {
+	if err := os.MkdirAll(a.NonceDir, 0700); err != nil { return err }
+	if err := os.Chmod(a.NonceDir, 0700); err != nil { return err }
+	entries, err := os.ReadDir(a.NonceDir)
+	if err != nil { return err }
+	active := 0
+	for _, entry := range entries {
+		if entry.IsDir() || len(entry.Name()) != len(".nonce-")+64 || !strings.HasPrefix(entry.Name(), ".nonce-") {
+			return errors.New("invalid federation relay replay ledger entry")
+		}
+		info, err := entry.Info()
+		if err != nil || !info.Mode().IsRegular() { return errors.New("invalid federation relay replay ledger file") }
+		value, err := os.ReadFile(filepath.Join(a.NonceDir, entry.Name()))
+		if err != nil { return err }
+		expiryUnix, err := strconv.ParseInt(strings.TrimSpace(string(value)), 10, 64)
+		if err != nil { return errors.New("corrupt federation relay replay ledger entry") }
+		if !time.Unix(expiryUnix, 0).After(now) {
+			if err := os.Remove(filepath.Join(a.NonceDir, entry.Name())); err != nil { return err }
+			continue
+		}
+		active++
+	}
+	if active >= MaxRememberedNonces { return errors.New("federation relay replay cache full") }
+	sum := sha256.Sum256([]byte(nonce))
+	path := filepath.Join(a.NonceDir, ".nonce-"+hex.EncodeToString(sum[:]))
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if errors.Is(err, os.ErrExist) { return errors.New("federation relay nonce replayed") }
+	if err != nil { return err }
+	ok := false
+	defer func() { _ = file.Close(); if !ok { _ = os.Remove(path) } }()
+	if _, err := file.WriteString(strconv.FormatInt(now.Add(SignatureSkew).Unix(), 10)); err != nil { return err }
+	if err := file.Sync(); err != nil { return err }
+	if err := file.Close(); err != nil { return err }
+	dir, err := os.Open(a.NonceDir)
+	if err != nil { return err }
+	err = dir.Sync()
+	_ = dir.Close()
+	if err != nil { return err }
+	ok = true
 	return nil
 }

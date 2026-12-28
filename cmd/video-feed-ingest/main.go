@@ -848,12 +848,42 @@ func loadOptionalRelaySecret(envName, fileEnv string) ([]byte, error) {
 	return value, nil
 }
 
+func loadOptionalSecretText(envName, fileEnv string) (string, error) {
+	if path := strings.TrimSpace(os.Getenv(fileEnv)); path != "" {
+		info, err := os.Lstat(path)
+		if err != nil {
+			return "", fmt.Errorf("stat %s: %w", fileEnv, err)
+		}
+		if !info.Mode().IsRegular() {
+			return "", fmt.Errorf("%s must point to a regular secret file", fileEnv)
+		}
+		value, err := os.ReadFile(path)
+		if err != nil {
+			return "", fmt.Errorf("read %s: %w", fileEnv, err)
+		}
+		text := strings.TrimSpace(string(value))
+		if text == "" || len(text) > 4096 {
+			return "", fmt.Errorf("%s must contain 1-4096 non-whitespace bytes", fileEnv)
+		}
+		return text, nil
+	}
+	text := strings.TrimSpace(os.Getenv(envName))
+	if len(text) > 4096 {
+		return "", fmt.Errorf("%s exceeds the 4096-byte limit", envName)
+	}
+	return text, nil
+}
+
 func run() error {
 	secret, err := loadHMACSecret()
 	if err != nil {
 		return err
 	}
-	relayEnabled := strings.EqualFold(strings.TrimSpace(os.Getenv("FEDERATION_RELAY_ENABLED")), "true")
+	relaySetting := strings.ToLower(strings.TrimSpace(os.Getenv("FEDERATION_RELAY_ENABLED")))
+	if relaySetting != "" && relaySetting != "true" && relaySetting != "false" {
+		return errors.New("FEDERATION_RELAY_ENABLED must be exactly true or false")
+	}
+	relayEnabled := relaySetting == "true"
 	cfg := Config{
 		ListenAddr:              env("INGEST_LISTEN_ADDR", "127.0.0.1:8788"),
 		SpoolDir:                env("INGEST_SPOOL_DIR", "/data/blueski-video-ingest/spool"),
@@ -869,8 +899,14 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		cfg.FederationRelayAccessClientID = strings.TrimSpace(os.Getenv("FEDERATION_RELAY_ACCESS_CLIENT_ID"))
-		cfg.FederationRelayAccessClientSecret = strings.TrimSpace(os.Getenv("FEDERATION_RELAY_ACCESS_CLIENT_SECRET"))
+		cfg.FederationRelayAccessClientID, err = loadOptionalSecretText("FEDERATION_RELAY_ACCESS_CLIENT_ID", "FEDERATION_RELAY_ACCESS_CLIENT_ID_FILE")
+		if err != nil {
+			return err
+		}
+		cfg.FederationRelayAccessClientSecret, err = loadOptionalSecretText("FEDERATION_RELAY_ACCESS_CLIENT_SECRET", "FEDERATION_RELAY_ACCESS_CLIENT_SECRET_FILE")
+		if err != nil {
+			return err
+		}
 		if cfg.FederationRelayAccessClientID == "" || cfg.FederationRelayAccessClientSecret == "" {
 			return errors.New("optional Federation relay requires dedicated Access client ID and secret")
 		}

@@ -83,6 +83,9 @@ func (d *HTTPDeliverer) Deliver(ctx context.Context, envelope ExecutionEnvelope)
 	if d == nil || d.client == nil {
 		return 0, errors.New("federation relay HTTP deliverer is not configured")
 	}
+	if envelope.LeaseExpiresAt.IsZero() || !envelope.LeaseExpiresAt.After(time.Now().UTC().Add(25*time.Second)) {
+		return 0, ErrLeaseExpiring
+	}
 	u, err := validateInboxURL(envelope.InboxURL)
 	if err != nil {
 		return 0, err
@@ -90,12 +93,14 @@ func (d *HTTPDeliverer) Deliver(ctx context.Context, envelope ExecutionEnvelope)
 	if envelope.Method != "POST" || len(envelope.Body) < 2 || len(envelope.Body) > 256*1024 {
 		return 0, errors.New("invalid ActivityPub relay request")
 	}
-	status, err := d.post(ctx, u, envelope.Body, envelope.Headers)
+	deliveryCtx, cancel := context.WithDeadline(ctx, envelope.LeaseExpiresAt)
+	defer cancel()
+	status, err := d.post(deliveryCtx, u, envelope.Body, envelope.Headers)
 	if err != nil {
 		return 0, err
 	}
 	if (status == http.StatusBadRequest || status == http.StatusUnauthorized) && len(envelope.FallbackHeaders) > 0 {
-		return d.post(ctx, u, envelope.Body, envelope.FallbackHeaders)
+		return d.post(deliveryCtx, u, envelope.Body, envelope.FallbackHeaders)
 	}
 	return status, nil
 }
