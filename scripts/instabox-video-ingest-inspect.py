@@ -164,7 +164,7 @@ def main() -> int:
     }
     print(json.dumps(snapshot, sort_keys=True))
     if state == "suspended" and auto_suspended_at and not machine.get("operationId"):
-        print("machine_lifecycle=provider_idle_auto_pause; recovery_endpoint=/v1/machines/{id}/wake")
+        print("machine_lifecycle=provider_auto_pause; recovery_action=authenticated_exec_auto_resume")
         return 0
     if state != "running":
         fail(f"Machine state is {state!r}; no provider-confirmed idle auto-pause marker is present, so inspection will not change lifecycle.")
