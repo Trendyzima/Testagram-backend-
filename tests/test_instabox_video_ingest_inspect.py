@@ -109,6 +109,10 @@ class InstaBoxVideoIngestInspectionTests(unittest.TestCase):
         self.assertEqual(body["argv"][:2], ["bash", "-lc"])
         command = body["argv"][2]
         self.assertIn("docker ps -a", command)
+        self.assertIn("df -hT / /data", command)
+        self.assertIn("du -x -h --max-depth=1 /data", command)
+        self.assertIn("ss -ltnp 'sport = :3000'", command)
+        self.assertIn("ps -eo pid,ppid,user,stat,comm", command)
         self.assertIn("/readyz", command)
         for forbidden in ("docker compose up", "docker compose down", "docker system prune", "rm -rf", "systemctl restart"):
             self.assertNotIn(forbidden, command)
