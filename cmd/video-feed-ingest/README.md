@@ -68,7 +68,7 @@ The remotely-managed Cloudflare Tunnel must have one published application route
 - Access: require the dedicated Cloudflare Access service token used by Main
 - Public origin port: none; the only host binding is loopback for local diagnostics
 
-The tunnel token is mounted as a Docker secret, not passed in command-line arguments or environment variables. The Compose image is pinned to the official Cloudflare `cloudflared` multi-architecture digest. Cloudflare documents token-file operation for remotely managed tunnels from version 2025.4.0 onward; the pinned image is newer than that minimum.
+The tunnel token is mounted as a Docker secret, not passed in command-line arguments or environment variables. Both the worker and tunnel run as the unprivileged owner of the dedicated spool so each can read its own mode-0400 secret file without broadening host permissions. The Compose image is pinned to the official Cloudflare `cloudflared` multi-architecture digest. Cloudflare documents token-file operation for remotely managed tunnels from version 2025.4.0 onward; the pinned image is newer than that minimum.
 
 ## Enablement evidence
 
