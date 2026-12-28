@@ -97,8 +97,13 @@ func (s *Spool) loadLocked(now time.Time) ([]Entry,int64,error) {
 	entries,err:=os.ReadDir(s.dir);if err!=nil{return nil,0,err}
 	out:=make([]Entry,0,len(entries));var used int64
 	for _,file:=range entries{
-		if file.IsDir(){return nil,0,errors.New("unexpected federation relay spool directory")}
 		name:=file.Name()
+		// Short-lived replay nonces share the bounded relay volume but live in
+		// their own private subdirectory and are excluded from job quota counts.
+		if file.IsDir() {
+			if name == ".nonces" { continue }
+			return nil,0,errors.New("unexpected federation relay spool directory")
+		}
 		if strings.HasPrefix(name,".relay-")&&strings.HasSuffix(name,".tmp"){
 			if err:=os.Remove(filepath.Join(s.dir,name));err!=nil{return nil,0,err};continue
 		}
