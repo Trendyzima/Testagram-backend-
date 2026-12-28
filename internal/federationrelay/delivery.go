@@ -51,16 +51,15 @@ func NewHTTPDeliverer()*HTTPDeliverer{
 func validateInboxURL(value string)(*url.URL,error){
 	u,err:=url.ParseRequestURI(value)
 	if err!=nil||u.Scheme!="https"||u.Host==""||u.User!=nil||u.Fragment!=""{return nil,errors.New("invalid federation inbox URL")}
-	if u.Port()!=""&&u.Port()!="443"{return nil,errors.New("unsafe federation inbox port")}
+	port:=u.Port()
+	if port!=""&&port!="443"{return nil,errors.New("unsafe federation inbox port")}
 	host:=strings.TrimSuffix(strings.ToLower(u.Hostname()),".")
 	if host==""||strings.Contains(host,"%")||host=="localhost"||strings.HasSuffix(host,".localhost")||strings.HasSuffix(host,".local")||
 		strings.HasSuffix(host,".internal")||strings.HasSuffix(host,".test")||strings.HasSuffix(host,".invalid")||strings.HasSuffix(host,".onion"){
 		return nil,errors.New("unsafe federation inbox hostname")
 	}
 	if ip:=net.ParseIP(host);ip!=nil&&!isPublicIP(ip){return nil,errors.New("federation inbox IP is not public")}
-	u.Host=host
-	if strings.Contains(host,":"){u.Host="["+host+"]"}
-	if u.Port()=="443"{u.Host=net.JoinHostPort(host,"443")}
+	if port=="443"{u.Host=net.JoinHostPort(host,port)}else if strings.Contains(host,":"){u.Host="["+host+"]"}else{u.Host=host}
 	return u,nil
 }
 
