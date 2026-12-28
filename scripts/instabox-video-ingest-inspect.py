@@ -86,7 +86,7 @@ def request_json(path: str, *, key: str, auth: str, method: str = "GET", payload
 def main() -> int:
     readonly_key = os.environ.get("INSTABOX_READONLY_API_KEY", "").strip()
     exec_key = os.environ.get("INSTABOX_API_KEY", "").strip()
-    machine_name = os.environ.get("INSTABOX_MACHINE_NAME", "testagramdb").strip()
+    machine_name = os.environ.get("INSTABOX_MACHINE_NAME", "lucky-tiger-0935").strip()
     if not readonly_key:
         fail("Missing INSTABOX_READONLY_API_KEY; this inspection requires a dedicated read-only inventory key.")
     if not exec_key:
