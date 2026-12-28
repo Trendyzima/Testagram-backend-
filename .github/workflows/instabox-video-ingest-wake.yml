@@ -84,7 +84,7 @@ jobs:
           set -euo pipefail
           key_hash="$(printf '%s' "$VIDEO_INGEST_HMAC_KEY" | sha256sum | awk '{print $1}')"
           tunnel_hash="$(printf '%s' "$CLOUDFLARE_TUNNEL_TOKEN" | sha256sum | awk '{print $1}')"
-          release_hash="$({ sha256sum docker-compose.yml scripts/prepare-instabox-video-ingest-storage.sh; printf '%s\\n' "$key_hash" "$tunnel_hash" "worker-image=ghcr.io/trendyzima/testagram-video-feed-ingest@sha256:09a7be7185933e4b32a46abd88d3dfa4d350212daebfe6e81248186123dbdb49" "compose-cli=5.8.1"; } | sha256sum | awk '{print $1}')"
+          release_hash="$({ sha256sum docker-compose.yml scripts/prepare-instabox-video-ingest-storage.sh; printf '%s\n' "$key_hash" "$tunnel_hash" "worker-image=ghcr.io/trendyzima/testagram-video-feed-ingest@sha256:09a7be7185933e4b32a46abd88d3dfa4d350212daebfe6e81248186123dbdb49" "compose-cli=5.8.1"; } | sha256sum | awk '{print $1}')"
           echo "release_sha=$release_hash" >> "$GITHUB_OUTPUT"
       - name: Check whether the worker and tunnel are already healthy
         id: stack
@@ -93,7 +93,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          printf '%s\\n' "$RELEASE_SHA" | instabox exec "$INSTABOX_MACHINE_NAME" --stdin -- bash -lc '
+          printf '%s\n' "$RELEASE_SHA" | instabox exec "$INSTABOX_MACHINE_NAME" --stdin -- bash -lc '
             set -euo pipefail
             IFS= read -r expected_release
             test "$(cat /data/blueski-video-ingest/.release 2>/dev/null)" = "$expected_release"
@@ -218,7 +218,7 @@ jobs:
           RELEASE_SHA: ${{ steps.release.outputs.release_sha }}
         run: |
           set -euo pipefail
-          instabox exec "$INSTABOX_MACHINE_NAME" -- bash -lc "printf '%s\\n' '$RELEASE_SHA' > /data/blueski-video-ingest/.release.tmp && chmod 0600 /data/blueski-video-ingest/.release.tmp && mv /data/blueski-video-ingest/.release.tmp /data/blueski-video-ingest/.release"
+          instabox exec "$INSTABOX_MACHINE_NAME" -- bash -lc "printf '%s\n' '$RELEASE_SHA' > /data/blueski-video-ingest/.release.tmp && chmod 0600 /data/blueski-video-ingest/.release.tmp && mv /data/blueski-video-ingest/.release.tmp /data/blueski-video-ingest/.release"
       - name: Verify the private Cloudflare Access route end to end
         env:
           VIDEO_INGEST_ACCESS_CLIENT_ID: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_ID }}
