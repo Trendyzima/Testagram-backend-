@@ -726,10 +726,13 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		usedBytes, usedFiles, err := s.spool.Usage()
-		if err != nil || usedBytes >= s.cfg.SpoolMaxBytes || usedFiles >= s.cfg.SpoolMaxFiles {
+		if err != nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ready": false, "role": "metadata-ingest"})
 			return
 		}
+		// A full but readable spool is still ready: Put applies oldest-first
+		// FIFO eviction before admitting a new bounded manifest. Returning 503
+		// here would prevent Main from dispatching the job that triggers cleanup.
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ready": true, "role": "metadata-ingest",
 			"spool_bytes": usedBytes, "spool_files": usedFiles,
