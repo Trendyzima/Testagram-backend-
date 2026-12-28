@@ -1,6 +1,7 @@
 package federationrelay
 
 import (
+	"errors"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -26,6 +27,61 @@ func TestSpoolTTLAndFIFOBounds(t *testing.T){
 		t.Fatalf("FIFO eviction mismatch: %+v",entries)
 	}
 	bytes,records,err:=spool.Usage(now);if err!=nil||bytes<=0||records!=2{t.Fatalf("Usage() = %d,%d,%v",bytes,records,err)}
+}
+
+func TestSpoolFIFOEvictionNeverRemovesStartedOrUnacknowledgedJobs(t *testing.T) {
+	now := time.Now().UTC()
+	spool, err := NewSpool(t.TempDir(), 1<<20, 2)
+	if err != nil { t.Fatal(err) }
+	started := testJob("started_job", now.Add(-3*time.Second), now.Add(10*time.Minute))
+	queued := testJob("queued_job", now.Add(-2*time.Second), now.Add(10*time.Minute))
+	if err := spool.Put(started, now); err != nil { t.Fatal(err) }
+	if err := spool.Put(queued, now); err != nil { t.Fatal(err) }
+	if err := spool.MarkDeliveryStarted(started.ID); err != nil { t.Fatal(err) }
+	newer := testJob("newer_job", now.Add(-time.Second), now.Add(10*time.Minute))
+	if err := spool.Put(newer, now); err != nil { t.Fatal(err) }
+	entries, err := spool.List(now)
+	if err != nil { t.Fatal(err) }
+	if len(entries) != 2 || entries[0].Job.ID != started.ID || entries[1].Job.ID != newer.ID {
+		t.Fatalf("FIFO eviction removed a started job or retained the wrong queue item: %+v", entries)
+	}
+	if !entries[0].DeliveryStarted { t.Fatal("started delivery marker was lost") }
+}
+
+func TestSpoolRejectsAdmissionWhenOnlyProtectedJobsRemain(t *testing.T) {
+	now := time.Now().UTC()
+	spool, err := NewSpool(t.TempDir(), 1<<20, 2)
+	if err != nil { t.Fatal(err) }
+	for _, id := range []string{"started_one", "started_two"} {
+		if err := spool.Put(testJob(id, now.Add(-time.Second), now.Add(10*time.Minute)), now); err != nil { t.Fatal(err) }
+		if err := spool.MarkDeliveryStarted(id); err != nil { t.Fatal(err) }
+	}
+	if err := spool.Put(testJob("must_reject", now, now.Add(10*time.Minute)), now); !errors.Is(err, ErrQuotaExceeded) {
+		t.Fatalf("expected protected spool to reject new admission, got %v", err)
+	}
+	entries, err := spool.List(now)
+	if err != nil { t.Fatal(err) }
+	if len(entries) != 2 || entries[0].Job.ID != "started_one" || entries[1].Job.ID != "started_two" {
+		t.Fatalf("protected entries were evicted under quota pressure: %+v", entries)
+	}
+}
+
+func TestSpoolFIFOEvictionPreservesResultAwaitingMainAck(t *testing.T) {
+	now := time.Now().UTC()
+	spool, err := NewSpool(t.TempDir(), 1<<20, 2)
+	if err != nil { t.Fatal(err) }
+	pendingAck := testJob("pending_ack", now.Add(-3*time.Second), now.Add(10*time.Minute))
+	queued := testJob("queued_for_evict", now.Add(-2*time.Second), now.Add(10*time.Minute))
+	if err := spool.Put(pendingAck, now); err != nil { t.Fatal(err) }
+	if err := spool.Put(queued, now); err != nil { t.Fatal(err) }
+	if err := spool.MarkDeliveryStarted(pendingAck.ID); err != nil { t.Fatal(err) }
+	if err := spool.SetResult(pendingAck.ID, Result{Outcome:"delivered", HTTPStatus:202, AcknowledgedAt:now}, now); err != nil { t.Fatal(err) }
+	if err := spool.Put(testJob("new_after_ack", now.Add(-time.Second), now.Add(10*time.Minute)), now); err != nil { t.Fatal(err) }
+	entries, err := spool.List(now)
+	if err != nil { t.Fatal(err) }
+	if len(entries) != 2 || entries[0].Job.ID != pendingAck.ID || entries[0].Result == nil || entries[1].Job.ID != "new_after_ack" {
+		t.Fatalf("FIFO eviction removed result awaiting Main acknowledgment: %+v", entries)
+	}
 }
 
 func TestSpoolRejectsExpiredAndOverlongJobs(t *testing.T){

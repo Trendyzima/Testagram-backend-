@@ -26,9 +26,64 @@ func (f *fakeDeliverer)Deliver(context.Context,ExecutionEnvelope)(int,error){f.c
 
 func envelopeFor(job Job)ExecutionEnvelope{
 	return ExecutionEnvelope{Version:1,JobID:job.ID,DeliveryID:job.DeliveryID,LeaseToken:job.LeaseToken,Attempt:job.Attempt,
+		LeaseExpiresAt: time.Now().UTC().Add(90*time.Second),
 		InboxURL:"https://social.example/inbox",Method:"POST",
 		Headers:map[string]string{"content-type":`application/ld+json; profile="https://www.w3.org/ns/activitystreams"`,"date":"Mon, 28 Dec 2026 12:00:00 GMT","digest":"SHA-256=abc","signature":"keyId=\"https://api.blueski.top/ap/actors/1#main-key\",signature=\"abc\""},
 		Body:`{"id":"https://api.blueski.top/ap/activities/ack_job","type":"Create"}`}
+}
+
+func TestExecutionEnvelopeRejectsLeaseWithInsufficientRemainingTime(t *testing.T) {
+	now := time.Now().UTC()
+	job := testJob("lease_window", now.Add(-time.Second), now.Add(10*time.Minute))
+	envelope := envelopeFor(job)
+	envelope.LeaseExpiresAt = now.Add(10 * time.Second)
+	if err := envelope.Validate(job); !errors.Is(err, ErrLeaseExpiring) {
+		t.Fatalf("expected expiring lease rejection, got %v", err)
+	}
+}
+
+func TestWorkerAcknowledgesExpiringEnvelopeWithoutRemotePost(t *testing.T) {
+	now := time.Now().UTC()
+	spool, err := NewSpool(t.TempDir(), 1<<20, 4)
+	if err != nil { t.Fatal(err) }
+	job := testJob("expiring_job", now.Add(-time.Second), now.Add(10*time.Minute))
+	if err := spool.Put(job, now); err != nil { t.Fatal(err) }
+	envelope := envelopeFor(job)
+	envelope.LeaseExpiresAt = now.Add(10 * time.Second)
+	main := &fakeMain{envelope: envelope}
+	deliverer := &fakeDeliverer{status: 202}
+	worker, err := NewWorker(spool, main, deliverer)
+	if err != nil { t.Fatal(err) }
+	if _, err := worker.ProcessBatch(context.Background()); err != nil { t.Fatal(err) }
+	if deliverer.calls != 0 { t.Fatalf("expired lease reached remote inbox: %d calls", deliverer.calls) }
+	if main.ackCalls != 1 || main.acks[0].Outcome != "expired" {
+		t.Fatalf("expected one durable expired acknowledgment, got %+v", main.acks)
+	}
+	entries, err := spool.List(now.Add(time.Second))
+	if err != nil { t.Fatal(err) }
+	if len(entries) != 0 { t.Fatalf("spool entry remains after durable Main acknowledgment: %+v", entries) }
+}
+
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+func (f roundTripperFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestHTTPDelivererDoesNotPostWhenLeaseIsNearExpiry(t *testing.T) {
+	calls := 0
+	deliverer := &HTTPDeliverer{client: &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		return &http.Response{StatusCode: 202, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(""))}, nil
+	})}}
+	envelope := ExecutionEnvelope{
+		LeaseExpiresAt: time.Now().UTC().Add(10 * time.Second),
+		InboxURL: "https://example.com/inbox",
+		Method: "POST",
+		Body: `{"id":"https://api.blueski.top/ap/activities/test","type":"Create"}`,
+		Headers: map[string]string{"content-type": `application/ld+json; profile="https://www.w3.org/ns/activitystreams"`, "date":"Mon, 28 Dec 2026 12:00:00 GMT", "digest":"SHA-256=abc", "signature":"signature"},
+	}
+	if _, err := deliverer.Deliver(context.Background(), envelope); !errors.Is(err, ErrLeaseExpiring) {
+		t.Fatalf("expected delivery to be refused before network I/O, got %v", err)
+	}
+	if calls != 0 { t.Fatalf("remote POST occurred with an expiring lease: %d calls", calls) }
 }
 
 func TestWorkerPersistsRemoteResultAndRetriesOnlyMainAck(t *testing.T){
