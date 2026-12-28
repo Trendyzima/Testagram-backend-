@@ -399,7 +399,7 @@ jobs:
           timestamp = str(int(time.time()))
           nonce = uuid.uuid4().hex
           digest = hashlib.sha256(body.encode()).hexdigest()
-          canonical = "\\n".join(["POST", path, timestamp, nonce, digest])
+          canonical = "\n".join(["POST", path, timestamp, nonce, digest])
           signature = hmac.new(os.environ["VIDEO_INGEST_HMAC_KEY"].encode(), canonical.encode(), hashlib.sha256).hexdigest()
           print("TIMESTAMP=" + timestamp)
           print("NONCE=" + nonce)
