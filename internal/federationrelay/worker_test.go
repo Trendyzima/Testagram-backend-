@@ -32,6 +32,27 @@ func envelopeFor(job Job)ExecutionEnvelope{
 		Body:`{"id":"https://api.blueski.top/ap/activities/ack_job","type":"Create"}`}
 }
 
+func TestExecutionEnvelopeAcceptsFreshLeaseForDelayedSpoolJob(t *testing.T) {
+	now := time.Now().UTC()
+	// The VPS may sleep for most of the 15-minute metadata TTL before waking.
+	// Main then issues a new 90-second lease, unrelated to the original offer time.
+	job := testJob("delayed_spool_job", now.Add(-10*time.Minute), now.Add(5*time.Minute))
+	envelope := envelopeFor(job)
+	if err := envelope.Validate(job); err != nil {
+		t.Fatalf("fresh Main lease for delayed spool job was rejected: %v", err)
+	}
+}
+
+func TestExecutionEnvelopeRejectsLeaseDeadlineBeyondMainWindow(t *testing.T) {
+	now := time.Now().UTC()
+	job := testJob("overlong_lease", now.Add(-10*time.Minute), now.Add(5*time.Minute))
+	envelope := envelopeFor(job)
+	envelope.LeaseExpiresAt = now.Add(2 * time.Minute)
+	if err := envelope.Validate(job); err == nil {
+		t.Fatal("lease deadline beyond Main's maximum window was accepted")
+	}
+}
+
 func TestExecutionEnvelopeRejectsLeaseWithInsufficientRemainingTime(t *testing.T) {
 	now := time.Now().UTC()
 	job := testJob("lease_window", now.Add(-time.Second), now.Add(10*time.Minute))
