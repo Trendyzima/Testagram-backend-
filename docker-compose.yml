@@ -51,7 +51,7 @@ services:
     pull_policy: always
     container_name: blueski-video-ingest-tunnel
     init: true
-    user: "65532:65532"
+    user: "${INGEST_UID:?Set INGEST_UID}:${INGEST_GID:?Set INGEST_GID}"
     command:
       - tunnel
       - --no-autoupdate
@@ -65,7 +65,7 @@ services:
       - cloudflare_tunnel_token
     read_only: true
     tmpfs:
-      - /tmp:size=16m,noexec,nosuid,nodev,uid=65532,gid=65532
+      - /tmp:size=16m,noexec,nosuid,nodev,uid=${INGEST_UID:?Set INGEST_UID},gid=${INGEST_GID:?Set INGEST_GID}
     security_opt:
       - no-new-privileges:true
     cap_drop:
