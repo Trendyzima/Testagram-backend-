@@ -25,7 +25,7 @@ type HTTPMainClient struct {
 
 func NewHTTPMainClient(baseURL string,auth *Authenticator)(*HTTPMainClient,error){
 	u,err:=url.Parse(baseURL)
-	if err!=nil||u.Scheme!="https"||u.Hostname()!="api.blueski.top"||u.Port()!=""||u.Path!="/"||u.User!=nil||u.RawQuery!=""||u.Fragment!=""{
+	if err!=nil||u.Scheme!="https"||u.Hostname()!="api.blueski.top"||u.Port()!=""||u.Path!=""&&u.Path!="/"||u.User!=nil||u.RawQuery!=""||u.Fragment!=""{
 		return nil,errors.New("federation relay Main origin must be https://api.blueski.top")
 	}
 	if auth==nil||len(auth.HMACKey)<32||auth.AccessClientID==""||auth.AccessClientSecret==""{
@@ -46,6 +46,7 @@ func (c *HTTPMainClient) request(ctx context.Context,method,path string,body []b
 	req,err:=http.NewRequestWithContext(ctx,method,u.String(),bytes.NewReader(body));if err!=nil{return nil,err}
 	req.Header.Set("Content-Type","application/json")
 	req.Header=c.auth.Sign(method,req.URL.EscapedPath(),body,time.Now(),nonce)
+	req.Header.Set("Content-Type","application/json")
 	return c.client.Do(req)
 }
 
