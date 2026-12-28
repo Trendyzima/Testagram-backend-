@@ -904,7 +904,9 @@ func run() error {
 			return err
 		}
 		cfg.FederationRelayAccessClientSecret, err = loadOptionalSecretText("FEDERATION_RELAY_ACCESS_CLIENT_SECRET", "FEDERATION_RELAY_ACCESS_CLIENT_SECRET_FILE")
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		if cfg.FederationRelayAccessClientID == "" || cfg.FederationRelayAccessClientSecret == "" {
 			return errors.New("optional Federation relay requires dedicated Access client ID and secret")
 		}
