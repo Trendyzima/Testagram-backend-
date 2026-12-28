@@ -29,7 +29,7 @@ jobs:
         shell: bash
         run: |
           python3 - <<'PY'
-          import json, os, re, sys, urllib.request, urllib.error
+          import json, os, re, sys, urllib.request
           api = "https://api.instabox.sh"
           key = os.environ.get("INSTABOX_API_KEY", "").strip()
           name = os.environ.get("INSTABOX_MACHINE_NAME", "").strip()
@@ -57,6 +57,8 @@ jobs:
           DATA_ROOT=/data
           WORKER_ROOT=/data/blueski-video-ingest
           SPOOL_DIR=/data/blueski-video-ingest/spool
+          OWNER_UID="$(id -u)"
+          OWNER_GID="$(id -g)"
           if ! mountpoint -q "$DATA_ROOT"; then echo 'FAIL: /data is not a mounted persistent filesystem.'; exit 31; fi
           free_kib=$(df -Pk "$DATA_ROOT" | awk 'NR==2 {print $4}')
           case "$free_kib" in ''|*[!0-9]*) echo 'FAIL: could not verify free space.'; exit 32;; esac
@@ -66,27 +68,22 @@ jobs:
           done
           if [[ -e "$WORKER_ROOT" ]]; then
             [[ -d "$WORKER_ROOT" ]] || { echo 'FAIL: worker root is not a directory.'; exit 35; }
-            if [[ "$(stat -c '%u:%g' "$WORKER_ROOT")" != '10001:10001' ]]; then
-              [[ -z "$(find "$WORKER_ROOT" -mindepth 1 -maxdepth 1 -print -quit)" ]] || { echo 'FAIL: non-empty worker root ownership mismatch.'; exit 36; }
-              chown 10001:10001 "$WORKER_ROOT"
-            fi
+            [[ "$(stat -c '%u:%g' "$WORKER_ROOT")" == "$OWNER_UID:$OWNER_GID" ]] || { echo 'FAIL: worker root owner differs from InstaBox exec user; refusing to change existing data.'; exit 36; }
             chmod 0700 "$WORKER_ROOT"
           else
-            install -d -o 10001 -g 10001 -m 0700 "$WORKER_ROOT"
+            install -d -m 0700 "$WORKER_ROOT"
           fi
           if [[ -e "$SPOOL_DIR" ]]; then
             [[ -d "$SPOOL_DIR" ]] || { echo 'FAIL: spool path is not a directory.'; exit 37; }
-            if [[ "$(stat -c '%u:%g' "$SPOOL_DIR")" != '10001:10001' ]]; then
-              [[ -z "$(find "$SPOOL_DIR" -mindepth 1 -maxdepth 1 -print -quit)" ]] || { echo 'FAIL: non-empty spool ownership mismatch.'; exit 38; }
-              chown 10001:10001 "$SPOOL_DIR"
-            fi
+            [[ "$(stat -c '%u:%g' "$SPOOL_DIR")" == "$OWNER_UID:$OWNER_GID" ]] || { echo 'FAIL: spool owner differs from InstaBox exec user; refusing chown.'; exit 38; }
             chmod 0700 "$SPOOL_DIR"
           else
-            install -d -o 10001 -g 10001 -m 0700 "$SPOOL_DIR"
+            install -d -m 0700 "$SPOOL_DIR"
           fi
-          [[ "$(stat -c '%a:%u:%g' "$SPOOL_DIR")" == '700:10001:10001' ]] || { echo 'FAIL: spool mode/ownership mismatch.'; exit 39; }
+          [[ "$(stat -c '%a:%u:%g' "$SPOOL_DIR")" == "700:$OWNER_UID:$OWNER_GID" ]] || { echo 'FAIL: spool mode/ownership mismatch.'; exit 39; }
           printf 'PASS: persistent mount verified; dedicated spool prepared; '
           stat -c 'owner=%u:%g mode=%a path=%n' "$WORKER_ROOT" "$SPOOL_DIR"
+          printf 'container_user=%s:%s\n' "$OWNER_UID" "$OWNER_GID"
           df -h "$DATA_ROOT" | tail -n 1
           """
           result = call("/v1/machines/" + mid + "/exec", "POST", True,
@@ -99,4 +96,4 @@ jobs:
       - name: Record bounded scope
         if: always()
         run: |
-          echo "Prepared only the dedicated /data/blueski-video-ingest path; ownership is corrected only for empty dedicated directories. No non-empty directory, image, container, secret or unrelated service is modified." >> "$GITHUB_STEP_SUMMARY"
+          echo "Attempted preparation only for /data/blueski-video-ingest. Check the prepare step conclusion before treating the spool as ready. Existing VPS ownership and non-empty data are never changed; no image, container, secret or unrelated service is modified." >> "$GITHUB_STEP_SUMMARY"

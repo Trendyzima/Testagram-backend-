@@ -8,6 +8,9 @@ services:
     pull_policy: always
     container_name: testagram-video-feed-ingest
     init: true
+    # InstaBox exec cannot chown persistent directories. Run as the owner of
+    # the dedicated 0700 spool; still unprivileged, with all capabilities dropped.
+    user: "${INGEST_UID:?Set INGEST_UID to the persistent spool owner UID}:${INGEST_GID:?Set INGEST_GID to the persistent spool owner GID}"
     environment:
       INGEST_LISTEN_ADDR: "0.0.0.0:8788"
       INGEST_SPOOL_DIR: "/data/blueski-video-ingest/spool"
