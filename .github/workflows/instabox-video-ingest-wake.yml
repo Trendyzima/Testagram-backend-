@@ -19,6 +19,8 @@ jobs:
     env:
       INSTABOX_API_KEY: ${{ secrets.INSTABOX_API_KEY }}
       INSTABOX_MACHINE_NAME: ${{ vars.INSTABOX_MACHINE_NAME || 'lucky-tiger-0935' }}
+      INSTABOX_NO_TELEMETRY: "1"
+      DO_NOT_TRACK: "1"
     steps:
       - uses: actions/checkout@v7
       - name: Validate authenticated wake request envelope
