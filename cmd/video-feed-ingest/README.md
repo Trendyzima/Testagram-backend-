@@ -24,6 +24,7 @@ This is the only workload this repository may provide to the Blueski/Testagram p
 
 - Default ceiling: 10 MiB and 100 files; configure downward to match the actual provider quota.
 - When a new manifest would exceed either ceiling, the worker evicts the oldest unexpired metadata manifest first (FIFO) until the new item fits. It never deletes Blogger posts or media. An evicted candidate can be rediscovered from the authoritative Blogger feed.
+- `/readyz` stays ready while the spool is readable, even at its ceiling, because the next admitted job can trigger FIFO eviction. It becomes unavailable only when the spool cannot be inspected safely; this prevents Main from deadlocking dispatch merely because the temporary buffer is full.
 - Maximum manifest: 256 KiB.
 - Maximum retention: four hours; successful Main acknowledgment triggers immediate deletion. Expired entries are removed before admission and at startup / periodic cleanup.
 - Cleanup runs at startup, before admission and every 15 minutes while awake.
