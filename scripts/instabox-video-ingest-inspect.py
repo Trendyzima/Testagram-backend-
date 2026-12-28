@@ -16,47 +16,51 @@ import urllib.request
 API = "https://api.instabox.sh"
 MACHINE_ID = re.compile(r"^m_[a-z2-7]{26}$")
 REMOTE_INSPECTION = r"""set +e
-printf '%s\\n' '=== HOST ==='
+printf '%s\n' '=== HOST ==='
 hostname
 date -u +'%Y-%m-%dT%H:%M:%SZ'
 uname -srmo
 uptime
-printf '%s\\n' '=== CAPACITY AND /data ==='
+printf '%s\n' '=== CAPACITY AND /data ==='
 df -hT / /data /var/lib/testagram-video-ingest/spool 2>&1
 free -h 2>&1
 if test -d /data; then
   du -x -h --max-depth=1 /data 2>&1 | head -n 40
-  find /data -mindepth 1 -maxdepth 2 -type d -printf 'data_dir=%u:%g mode=%m path=%p\\n' 2>/dev/null | head -n 80
+  printf '%s\\n' '=== /data TOP-LEVEL ENTRIES (METADATA ONLY) ==='
+  find /data -mindepth 1 -maxdepth 1 -printf 'entry_type=%y owner=%u:%g mode=%m bytes=%s path=%p\\n' 2>/dev/null | head -n 100
+  find /data -mindepth 1 -maxdepth 2 -type d -printf 'data_dir=%u:%g mode=%m path=%p\n' 2>/dev/null | head -n 80
 else
-  printf '%s\\n' 'data_mount=absent'
+  printf '%s\n' 'data_mount=absent'
 fi
-printf '%s\\n' '=== PROCESSES (NO COMMAND-LINE ARGUMENTS) ==='
+printf '%s\n' '=== PROCESSES (NO COMMAND-LINE ARGUMENTS) ==='
 ps -eo pid,ppid,user,stat,comm --sort=pid | head -n 100
-printf '%s\\n' '=== PORT 3000 LISTENER ==='
+printf '%s\n' '=== PORT 3000 LISTENER ==='
 ss -ltnp 'sport = :3000' 2>&1
-printf '%s\\n' '=== DOCKER ==='
+printf '%s\n' '=== DOCKER ==='
 docker version --format 'server={{.Server.Version}}' 2>&1
 docker ps -a --no-trunc --format 'container={{.Names}} image={{.Image}} status={{.Status}} ports={{.Ports}}' 2>&1
+docker images --no-trunc --format 'image={{.Repository}} tag={{.Tag}} id={{.ID}} size={{.Size}}' 2>&1 | head -n 40
+docker info --format 'docker_root={{.DockerRootDir}} storage_driver={{.Driver}}' 2>&1
 if docker inspect testagram-video-feed-ingest >/dev/null 2>&1; then
-  printf '%s\\n' '=== VIDEO WORKER CONTAINER ==='
+  printf '%s\n' '=== VIDEO WORKER CONTAINER ==='
   docker inspect --format 'state={{.State.Status}} image={{.Config.Image}} image_id={{.Image}} readonly_root={{.HostConfig.ReadonlyRootfs}} memory_bytes={{.HostConfig.Memory}} nano_cpus={{.HostConfig.NanoCpus}} pids_limit={{.HostConfig.PidsLimit}} restart_count={{.RestartCount}}' testagram-video-feed-ingest 2>&1
-  printf '%s\\n' '=== WORKER LOCAL HEALTH ==='
-  curl --silent --show-error --max-time 4 --output /tmp/blueski-health.json --write-out 'healthz_http=%{http_code}\\n' http://127.0.0.1:8788/healthz 2>&1
+  printf '%s\n' '=== WORKER LOCAL HEALTH ==='
+  curl --silent --show-error --max-time 4 --output /tmp/blueski-health.json --write-out 'healthz_http=%{http_code}\n' http://127.0.0.1:8788/healthz 2>&1
   cat /tmp/blueski-health.json 2>/dev/null
-  curl --silent --show-error --max-time 4 --output /tmp/blueski-ready.json --write-out 'readyz_http=%{http_code}\\n' http://127.0.0.1:8788/readyz 2>&1
+  curl --silent --show-error --max-time 4 --output /tmp/blueski-ready.json --write-out 'readyz_http=%{http_code}\n' http://127.0.0.1:8788/readyz 2>&1
   cat /tmp/blueski-ready.json 2>/dev/null
   rm -f /tmp/blueski-health.json /tmp/blueski-ready.json
 else
-  printf '%s\\n' 'video_worker_container=absent'
+  printf '%s\n' 'video_worker_container=absent'
 fi
-printf '%s\\n' '=== SPOOL ==='
+printf '%s\n' '=== SPOOL ==='
 if test -d /var/lib/testagram-video-ingest/spool; then
   du -sh /var/lib/testagram-video-ingest/spool 2>&1
   find /var/lib/testagram-video-ingest/spool -maxdepth 1 -type f -name '*.json' | wc -l | awk '{print "manifest_files=" $1}'
 else
-  printf '%s\\n' 'spool_directory=absent'
+  printf '%s\n' 'spool_directory=absent'
 fi
-printf '%s\\n' '=== END READ-ONLY INSPECTION ==='
+printf '%s\n' '=== END READ-ONLY INSPECTION ==='
 """
 
 def fail(message: str, code: int = 2) -> "NoReturn":
