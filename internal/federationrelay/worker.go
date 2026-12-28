@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"strings"
 	"time"
 )
@@ -47,12 +48,13 @@ type Worker struct {
 	spool *Spool
 	main MainClient
 	deliverer Deliverer
+	logger *slog.Logger
 	batch int
 }
 
 func NewWorker(spool *Spool,main MainClient,deliverer Deliverer)(*Worker,error){
 	if spool==nil||main==nil||deliverer==nil{return nil,errors.New("federation relay worker requires spool, Main client and deliverer")}
-	return &Worker{spool:spool,main:main,deliverer:deliverer,batch:25},nil
+	return &Worker{spool:spool,main:main,deliverer:deliverer,logger:slog.Default(),batch:25},nil
 }
 
 func (w *Worker) ProcessBatch(ctx context.Context)(int,error){
@@ -63,27 +65,65 @@ func (w *Worker) ProcessBatch(ctx context.Context)(int,error){
 	for i,entry:=range entries{
 		if i>=w.batch{break}
 		if err:=ctx.Err();err!=nil{return processed,err}
+		if !entry.NextAttemptAt.IsZero()&&entry.NextAttemptAt.After(now){continue}
 		if entry.Result!=nil{
-			if err:=w.ackAndDelete(ctx,entry.Job,*entry.Result);err!=nil&&firstErr==nil{firstErr=err}
+			if err:=w.ackAndDelete(ctx,entry.Job,*entry.Result);err!=nil{
+				if errors.Is(err,ErrStaleLease){_ = w.spool.Delete(entry.Job.ID)}else{_ = w.spool.ScheduleRetry(entry.Job.ID,time.Now().UTC());if firstErr==nil{firstErr=err}}
+			}
+			processed++
+			continue
+		}
+		if entry.DeliveryStarted{
+			// A restart after the pre-send marker leaves an ambiguous remote
+			// POST. Never repeat it; report retry to Main and let its D1 policy
+			// decide the next direct or relayed attempt.
+			result:=Result{Outcome:"retry",AcknowledgedAt:time.Now().UTC()}
+			if err:=w.spool.SetResult(entry.Job.ID,result,time.Now().UTC());err!=nil{
+				_ = w.spool.ScheduleRetry(entry.Job.ID,time.Now().UTC())
+				if firstErr==nil{firstErr=err}
+				continue
+			}
+			if err:=w.ackAndDelete(ctx,entry.Job,result);err!=nil{
+				if errors.Is(err,ErrStaleLease){_ = w.spool.Delete(entry.Job.ID)}else{_ = w.spool.ScheduleRetry(entry.Job.ID,time.Now().UTC());if firstErr==nil{firstErr=err}}
+			}
 			processed++
 			continue
 		}
 		envelope,err:=w.main.Execution(ctx,entry.Job)
 		if errors.Is(err,ErrStaleLease){_ = w.spool.Delete(entry.Job.ID);processed++;continue}
-		if err!=nil{if firstErr==nil{firstErr=err};continue}
+		if err!=nil{
+			_ = w.spool.ScheduleRetry(entry.Job.ID,time.Now().UTC())
+			if firstErr==nil{firstErr=err}
+			continue
+		}
 		if err:=envelope.Validate(entry.Job);err!=nil{
 			result:=Result{Outcome:"dead",AcknowledgedAt:time.Now().UTC()}
-			if setErr:=w.spool.SetResult(entry.Job.ID,result,time.Now().UTC());setErr!=nil{if firstErr==nil{firstErr=setErr};continue}
-			if ackErr:=w.ackAndDelete(ctx,entry.Job,result);ackErr!=nil&&firstErr==nil{firstErr=ackErr}
+			if setErr:=w.spool.SetResult(entry.Job.ID,result,time.Now().UTC());setErr!=nil{_ = w.spool.ScheduleRetry(entry.Job.ID,time.Now().UTC());if firstErr==nil{firstErr=setErr};continue}
+			if ackErr:=w.ackAndDelete(ctx,entry.Job,result);ackErr!=nil{
+				if errors.Is(ackErr,ErrStaleLease){_ = w.spool.Delete(entry.Job.ID)}else{_ = w.spool.ScheduleRetry(entry.Job.ID,time.Now().UTC());if firstErr==nil{firstErr=ackErr}}
+			}
 			processed++
+			continue
+		}
+		if err:=w.spool.MarkDeliveryStarted(entry.Job.ID);err!=nil{
+			_ = w.spool.ScheduleRetry(entry.Job.ID,time.Now().UTC())
+			if firstErr==nil{firstErr=err}
 			continue
 		}
 		status,deliveryErr:=w.deliverer.Deliver(ctx,envelope)
 		outcome:="retry"
-		if deliveryErr==nil&&status>=200&&status<300{outcome="delivered"}else if deliveryErr==nil&&(status==404||status==410||status>=400&&status<500&&status!=408&&status!=425&&status!=429){outcome="dead"}
+		if deliveryErr==nil&&status>=200&&status<300{outcome="delivered"}else if deliveryErr==nil&&(status==404||status==410||(status>=400&&status<500&&status!=408&&status!=425&&status!=429)){outcome="dead"}
 		result:=Result{Outcome:outcome,HTTPStatus:status,AcknowledgedAt:time.Now().UTC()}
-		if setErr:=w.spool.SetResult(entry.Job.ID,result,time.Now().UTC());setErr!=nil{if firstErr==nil{firstErr=setErr};continue}
-		if ackErr:=w.ackAndDelete(ctx,entry.Job,result);ackErr!=nil&&firstErr==nil{firstErr=ackErr}
+		if setErr:=w.spool.SetResult(entry.Job.ID,result,time.Now().UTC());setErr!=nil{
+			// DeliveryStarted is already durable. A later pass will acknowledge
+			// an ambiguous retry instead of issuing a second remote POST.
+			_ = w.spool.ScheduleRetry(entry.Job.ID,time.Now().UTC())
+			if firstErr==nil{firstErr=setErr}
+			continue
+		}
+		if ackErr:=w.ackAndDelete(ctx,entry.Job,result);ackErr!=nil{
+			if errors.Is(ackErr,ErrStaleLease){_ = w.spool.Delete(entry.Job.ID)}else{_ = w.spool.ScheduleRetry(entry.Job.ID,time.Now().UTC());if firstErr==nil{firstErr=ackErr}}
+		}
 		processed++
 	}
 	return processed,firstErr
@@ -123,8 +163,10 @@ func (w *Worker) Run(ctx context.Context){
 	ticker:=time.NewTicker(2*time.Second);defer ticker.Stop()
 	for{
 		batchCtx,cancel:=context.WithTimeout(ctx,20*time.Second)
-		_,_ = w.ProcessBatch(batchCtx)
+		processed,err:=w.ProcessBatch(batchCtx)
 		cancel()
+		if err!=nil&&ctx.Err()==nil{w.logger.Warn("optional federation relay batch deferred; Main direct delivery remains authoritative")}
+		if err==nil&&processed>0{w.logger.Info("optional federation relay batch processed","count",processed)}
 		select{case <-ctx.Done():return;case <-ticker.C:}
 	}
 }
