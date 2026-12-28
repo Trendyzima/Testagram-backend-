@@ -53,12 +53,12 @@ type Config struct {
 	HMACSecret    []byte
 	FeedBaseURL   string
 
-	FederationRelayEnabled bool
-	FederationRelaySpoolDir string
-	FederationRelayHMACSecret []byte
-	FederationRelayAccessClientID string
+	FederationRelayEnabled          bool
+	FederationRelaySpoolDir         string
+	FederationRelayHMACSecret       []byte
+	FederationRelayAccessClientID   string
 	FederationRelayAccessClientSecret string
-	FederationRelayMainURL string
+	FederationRelayMainURL          string
 }
 
 type Candidate struct {
@@ -414,8 +414,8 @@ type Server struct {
 	windowN   int
 
 	relayHandler http.Handler
-	relayWorker *federationrelay.Worker
-	relaySpool *federationrelay.Spool
+	relayWorker  *federationrelay.Worker
+	relaySpool   *federationrelay.Spool
 }
 
 func NewServer(cfg Config) (*Server, error) {
@@ -439,22 +439,33 @@ func NewServer(cfg Config) (*Server, error) {
 		sem:    make(chan struct{}, 1), nonces: make(map[string]time.Time), blogFetch: make(map[string]time.Time),
 	}
 	if cfg.FederationRelayEnabled {
-		if len(cfg.FederationRelayHMACSecret) < 32 || bytes.Equal(cfg.FederationRelayHMACSecret,cfg.HMACSecret) ||
+		if len(cfg.FederationRelayHMACSecret) < 32 || bytes.Equal(cfg.FederationRelayHMACSecret, cfg.HMACSecret) ||
 			cfg.FederationRelayAccessClientID == "" || cfg.FederationRelayAccessClientSecret == "" {
 			return nil, errors.New("optional Federation relay requires a separate HMAC key and dedicated Access credentials")
 		}
-		relaySpool,err:=federationrelay.NewSpool(cfg.FederationRelaySpoolDir,federationrelay.MaxSpoolBytes,federationrelay.MaxRecords)
-		if err!=nil{return nil,fmt.Errorf("initialize optional Federation relay spool: %w",err)}
-		auth:=&federationrelay.Authenticator{HMACKey:cfg.FederationRelayHMACSecret,AccessClientID:cfg.FederationRelayAccessClientID,AccessClientSecret:cfg.FederationRelayAccessClientSecret}
-		relayServer,err:=federationrelay.NewServer(relaySpool,auth)
-		if err!=nil{return nil,err}
-		mainClient,err:=federationrelay.NewHTTPMainClient(cfg.FederationRelayMainURL,auth)
-		if err!=nil{return nil,err}
-		worker,err:=federationrelay.NewWorker(relaySpool,mainClient,federationrelay.NewHTTPDeliverer())
-		if err!=nil{return nil,err}
-		server.relaySpool=relaySpool
-		server.relayHandler=relayServer.Handler()
-		server.relayWorker=worker
+		relaySpool, err := federationrelay.NewSpool(cfg.FederationRelaySpoolDir, federationrelay.MaxSpoolBytes, federationrelay.MaxRecords)
+		if err != nil {
+			return nil, fmt.Errorf("initialize optional Federation relay spool: %w", err)
+		}
+		auth := &federationrelay.Authenticator{
+			HMACKey: cfg.FederationRelayHMACSecret, AccessClientID: cfg.FederationRelayAccessClientID,
+			AccessClientSecret: cfg.FederationRelayAccessClientSecret,
+		}
+		relayServer, err := federationrelay.NewServer(relaySpool, auth)
+		if err != nil {
+			return nil, err
+		}
+		mainClient, err := federationrelay.NewHTTPMainClient(cfg.FederationRelayMainURL, auth)
+		if err != nil {
+			return nil, err
+		}
+		worker, err := federationrelay.NewWorker(relaySpool, mainClient, federationrelay.NewHTTPDeliverer())
+		if err != nil {
+			return nil, err
+		}
+		server.relaySpool = relaySpool
+		server.relayHandler = relayServer.Handler()
+		server.relayWorker = worker
 	}
 	return server,nil
 }
@@ -761,9 +772,9 @@ func (s *Server) Handler() http.Handler {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ready": false, "role": "metadata-ingest"})
 			return
 		}
-		if s.relaySpool!=nil {
-			if _,_,err:=s.relaySpool.Usage(time.Now());err!=nil {
-				writeJSON(w,http.StatusServiceUnavailable,map[string]any{"ready":false,"role":"metadata-ingest"})
+		if s.relaySpool != nil {
+			if _, _, err := s.relaySpool.Usage(time.Now()); err != nil {
+				writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ready": false, "role": "metadata-ingest"})
 				return
 			}
 		}
@@ -783,8 +794,8 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("/v1/jobs", s.handleJob)
 	mux.HandleFunc("/v1/jobs/", s.handleJobDelete)
-	if s.relayHandler!=nil {
-		mux.Handle("/v1/relay/",s.relayHandler)
+	if s.relayHandler != nil {
+		mux.Handle("/v1/relay/", s.relayHandler)
 	}
 	return mux
 }
@@ -819,15 +830,22 @@ func loadHMACSecret() ([]byte, error) {
 	return secret, nil
 }
 
-func loadOptionalRelaySecret(envName,fileEnv string) ([]byte,error) {
-	if path:=strings.TrimSpace(os.Getenv(fileEnv));path!="" {
-		value,err:=os.ReadFile(path);if err!=nil{return nil,fmt.Errorf("read %s: %w",fileEnv,err)}
-		if len(value)<32{return nil,fmt.Errorf("%s must contain at least 32 bytes",fileEnv)}
-		return value,nil
+func loadOptionalRelaySecret(envName, fileEnv string) ([]byte, error) {
+	if path := strings.TrimSpace(os.Getenv(fileEnv)); path != "" {
+		value, err := os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("read %s: %w", fileEnv, err)
+		}
+		if len(value) < 32 {
+			return nil, fmt.Errorf("%s must contain at least 32 bytes", fileEnv)
+		}
+		return value, nil
 	}
-	value:=[]byte(os.Getenv(envName))
-	if len(value)<32{return nil,fmt.Errorf("%s or %s must provide at least 32 bytes",envName,fileEnv)}
-	return value,nil
+	value := []byte(os.Getenv(envName))
+	if len(value) < 32 {
+		return nil, fmt.Errorf("%s or %s must provide at least 32 bytes", envName, fileEnv)
+	}
+	return value, nil
 }
 
 func run() error {
@@ -835,23 +853,25 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	relayEnabled:=strings.EqualFold(strings.TrimSpace(os.Getenv("FEDERATION_RELAY_ENABLED")),"true")
+	relayEnabled := strings.EqualFold(strings.TrimSpace(os.Getenv("FEDERATION_RELAY_ENABLED")), "true")
 	cfg := Config{
 		ListenAddr:    env("INGEST_LISTEN_ADDR", "127.0.0.1:8788"),
 		SpoolDir:      env("INGEST_SPOOL_DIR", "/data/blueski-video-ingest/spool"),
 		SpoolMaxBytes: envInt("INGEST_SPOOL_MAX_BYTES", 10<<20),
 		SpoolMaxFiles: int(envInt("INGEST_SPOOL_MAX_FILES", 100)),
 		HMACSecret:    secret,
-		FederationRelayEnabled:relayEnabled,
-		FederationRelaySpoolDir:env("FEDERATION_RELAY_SPOOL_DIR","/data/blueski-federation-relay/spool"),
-		FederationRelayMainURL:env("FEDERATION_RELAY_MAIN_URL","https://api.blueski.top"),
+		FederationRelayEnabled:   relayEnabled,
+		FederationRelaySpoolDir:  env("FEDERATION_RELAY_SPOOL_DIR", "/data/blueski-federation-relay/spool"),
+		FederationRelayMainURL:   env("FEDERATION_RELAY_MAIN_URL", "https://api.blueski.top"),
 	}
 	if relayEnabled {
-		cfg.FederationRelayHMACSecret,err=loadOptionalRelaySecret("FEDERATION_RELAY_HMAC_KEY","FEDERATION_RELAY_HMAC_KEY_FILE")
-		if err!=nil{return err}
-		cfg.FederationRelayAccessClientID=strings.TrimSpace(os.Getenv("FEDERATION_RELAY_ACCESS_CLIENT_ID"))
-		cfg.FederationRelayAccessClientSecret=strings.TrimSpace(os.Getenv("FEDERATION_RELAY_ACCESS_CLIENT_SECRET"))
-		if cfg.FederationRelayAccessClientID==""||cfg.FederationRelayAccessClientSecret==""{
+		cfg.FederationRelayHMACSecret, err = loadOptionalRelaySecret("FEDERATION_RELAY_HMAC_KEY", "FEDERATION_RELAY_HMAC_KEY_FILE")
+		if err != nil {
+			return err
+		}
+		cfg.FederationRelayAccessClientID = strings.TrimSpace(os.Getenv("FEDERATION_RELAY_ACCESS_CLIENT_ID"))
+		cfg.FederationRelayAccessClientSecret = strings.TrimSpace(os.Getenv("FEDERATION_RELAY_ACCESS_CLIENT_SECRET"))
+		if cfg.FederationRelayAccessClientID == "" || cfg.FederationRelayAccessClientSecret == "" {
 			return errors.New("optional Federation relay requires dedicated Access client ID and secret")
 		}
 	}
@@ -861,7 +881,7 @@ func run() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if server.relayWorker!=nil {
+	if server.relayWorker != nil {
 		go server.relayWorker.Run(ctx)
 	}
 	go func() {
