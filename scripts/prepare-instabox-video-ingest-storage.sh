@@ -6,6 +6,8 @@ set -euo pipefail
 DATA_ROOT="/data"
 WORKER_ROOT="/data/blueski-video-ingest"
 SPOOL_DIR="/data/blueski-video-ingest/spool"
+FEDERATION_ROOT="/data/blueski-federation-relay"
+FEDERATION_SPOOL_DIR="/data/blueski-federation-relay/spool"
 OWNER_UID="$(id -u)"
 OWNER_GID="$(id -g)"
 MIN_FREE_KIB="262144"
@@ -14,7 +16,7 @@ if ! mountpoint -q "$DATA_ROOT"; then
   echo "/data is not a mounted persistent filesystem; refusing to create spool." >&2
   exit 3
 fi
-for path in "$WORKER_ROOT" "$SPOOL_DIR"; do
+for path in "$WORKER_ROOT" "$SPOOL_DIR" "$FEDERATION_ROOT" "$FEDERATION_SPOOL_DIR"; do
   if [[ -L "$path" ]]; then
     echo "Refusing symlinked spool path: $path" >&2
     exit 4
@@ -50,9 +52,37 @@ else
   install -d -m 0700 "$SPOOL_DIR"
 fi
 [[ "$(stat -c '%a:%u:%g' "$SPOOL_DIR")" == "700:$OWNER_UID:$OWNER_GID" ]] || {
-  echo "Spool ownership or permissions are not secure." >&2
+  echo "Video spool ownership or permissions are not secure." >&2
   exit 11
 }
-printf 'PASS: persistent /data mount verified; dedicated spool prepared; '
-stat -c 'owner=%u:%g mode=%a path=%n' "$WORKER_ROOT" "$SPOOL_DIR"
+if [[ -e "$FEDERATION_ROOT" ]]; then
+  [[ -d "$FEDERATION_ROOT" ]] || { echo "Federation relay root is not a directory." >&2; exit 12; }
+  [[ "$(stat -c '%u:%g' "$FEDERATION_ROOT")" == "$OWNER_UID:$OWNER_GID" ]] || {
+    echo "Existing federation relay root has unexpected ownership; refusing to alter it." >&2
+    exit 13
+  }
+  chmod 0700 "$FEDERATION_ROOT"
+else
+  install -d -m 0700 "$FEDERATION_ROOT"
+fi
+if [[ -e "$FEDERATION_SPOOL_DIR" ]]; then
+  [[ -d "$FEDERATION_SPOOL_DIR" ]] || { echo "Federation relay spool path is not a directory." >&2; exit 14; }
+  [[ "$(stat -c '%u:%g' "$FEDERATION_SPOOL_DIR")" == "$OWNER_UID:$OWNER_GID" ]] || {
+    [[ -z "$(find "$FEDERATION_SPOOL_DIR" -mindepth 1 -maxdepth 1 -print -quit)" ]] || {
+      echo "Existing federation relay spool is non-empty with unexpected ownership; refusing to alter it." >&2
+      exit 15
+    }
+    echo "Existing empty federation relay spool has unexpected ownership; refusing chown from unprivileged execution." >&2
+    exit 16
+  }
+  chmod 0700 "$FEDERATION_SPOOL_DIR"
+else
+  install -d -m 0700 "$FEDERATION_SPOOL_DIR"
+fi
+[[ "$(stat -c '%a:%u:%g' "$FEDERATION_SPOOL_DIR")" == "700:$OWNER_UID:$OWNER_GID" ]] || {
+  echo "Federation relay spool ownership or permissions are not secure." >&2
+  exit 17
+}
+printf 'PASS: persistent /data mount verified; isolated video and federation relay spools prepared; '
+stat -c 'owner=%u:%g mode=%a path=%n' "$WORKER_ROOT" "$SPOOL_DIR" "$FEDERATION_ROOT" "$FEDERATION_SPOOL_DIR"
 df -h "$DATA_ROOT" | tail -n 1

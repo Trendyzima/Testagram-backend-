@@ -17,15 +17,19 @@ concurrency:
 jobs:
   prepare:
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 10
     env:
       INSTABOX_API_KEY: ${{ secrets.INSTABOX_API_KEY }}
       INSTABOX_MACHINE_NAME: ${{ vars.INSTABOX_MACHINE_NAME || 'lucky-tiger-0935' }}
     steps:
       - uses: actions/checkout@v7
-      - name: Validate preflight script
-        run: bash -n scripts/prepare-instabox-video-ingest-storage.sh
-      - name: Prepare only the dedicated persistent worker spool on InstaBox
+      - name: Validate preflight and provider-aware wake helpers
+        run: |
+          bash -n scripts/prepare-instabox-video-ingest-storage.sh
+          python3 -m py_compile scripts/instabox-video-ingest-wake.py
+      - name: Wake only a provider-confirmed idle-paused InstaBox machine
+        run: python3 scripts/instabox-video-ingest-wake.py
+      - name: Prepare dedicated persistent video and federation relay spools on InstaBox
         shell: bash
         run: |
           python3 - <<'PY'
@@ -57,13 +61,15 @@ jobs:
           DATA_ROOT=/data
           WORKER_ROOT=/data/blueski-video-ingest
           SPOOL_DIR=/data/blueski-video-ingest/spool
+          FEDERATION_ROOT=/data/blueski-federation-relay
+          FEDERATION_SPOOL_DIR=/data/blueski-federation-relay/spool
           OWNER_UID="$(id -u)"
           OWNER_GID="$(id -g)"
           if ! mountpoint -q "$DATA_ROOT"; then echo 'FAIL: /data is not a mounted persistent filesystem.'; exit 31; fi
           free_kib=$(df -Pk "$DATA_ROOT" | awk 'NR==2 {print $4}')
           case "$free_kib" in ''|*[!0-9]*) echo 'FAIL: could not verify free space.'; exit 32;; esac
           if (( free_kib < 262144 )); then echo 'FAIL: less than 256 MiB free on /data.'; exit 33; fi
-          for path in "$WORKER_ROOT" "$SPOOL_DIR"; do
+          for path in "$WORKER_ROOT" "$SPOOL_DIR" "$FEDERATION_ROOT" "$FEDERATION_SPOOL_DIR"; do
             if [[ -L "$path" ]]; then echo "FAIL: refusing symlink: $path"; exit 34; fi
           done
           if [[ -e "$WORKER_ROOT" ]]; then
@@ -80,9 +86,21 @@ jobs:
           else
             install -d -m 0700 "$SPOOL_DIR"
           fi
-          [[ "$(stat -c '%a:%u:%g' "$SPOOL_DIR")" == "700:$OWNER_UID:$OWNER_GID" ]] || { echo 'FAIL: spool mode/ownership mismatch.'; exit 39; }
-          printf 'PASS: persistent mount verified; dedicated spool prepared; '
-          stat -c 'owner=%u:%g mode=%a path=%n' "$WORKER_ROOT" "$SPOOL_DIR"
+          [[ "$(stat -c '%a:%u:%g' "$SPOOL_DIR")" == "700:$OWNER_UID:$OWNER_GID" ]] || { echo 'FAIL: video spool mode/ownership mismatch.'; exit 39; }
+          for path in "$FEDERATION_ROOT" "$FEDERATION_SPOOL_DIR"; do
+            if [[ -e "$path" ]]; then
+              [[ -d "$path" ]] || { echo "FAIL: federation path is not a directory: $path"; exit 40; }
+              [[ "$(stat -c '%u:%g' "$path")" == "$OWNER_UID:$OWNER_GID" ]] || {
+                echo "FAIL: federation path has unexpected owner; refusing to alter it: $path"; exit 41;
+              }
+              chmod 0700 "$path"
+            else
+              install -d -m 0700 "$path"
+            fi
+          done
+          [[ "$(stat -c '%a:%u:%g' "$FEDERATION_SPOOL_DIR")" == "700:$OWNER_UID:$OWNER_GID" ]] || { echo 'FAIL: federation relay spool mode/ownership mismatch.'; exit 42; }
+          printf 'PASS: persistent mount verified; separate video and federation relay spools prepared; '
+          stat -c 'owner=%u:%g mode=%a path=%n' "$WORKER_ROOT" "$SPOOL_DIR" "$FEDERATION_ROOT" "$FEDERATION_SPOOL_DIR"
           printf 'container_user=%s:%s\n' "$OWNER_UID" "$OWNER_GID"
           df -h "$DATA_ROOT" | tail -n 1
           """
@@ -96,4 +114,4 @@ jobs:
       - name: Record bounded scope
         if: always()
         run: |
-          echo "Attempted preparation only for /data/blueski-video-ingest. Check the prepare step conclusion before treating the spool as ready. Existing VPS ownership and non-empty data are never changed; no image, container, secret or unrelated service is modified." >> "$GITHUB_STEP_SUMMARY"
+          echo "Attempted preparation only for /data/blueski-video-ingest and /data/blueski-federation-relay. Check the prepare step conclusion before treating either spool as ready. Existing VPS ownership and non-empty data are never changed; no image, container, secret or unrelated service is modified." >> "$GITHUB_STEP_SUMMARY"
