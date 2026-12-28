@@ -93,9 +93,10 @@ jobs:
         shell: bash
         run: |
           set +e
-          instabox exec "$INSTABOX_MACHINE_NAME" -- bash -lc '
+          printf '%s\\n' "$RELEASE_SHA" | instabox exec "$INSTABOX_MACHINE_NAME" --stdin -- bash -lc '
             set -euo pipefail
-            test "$(cat /data/blueski-video-ingest/.release 2>/dev/null)" = "$RELEASE_SHA"
+            IFS= read -r expected_release
+            test "$(cat /data/blueski-video-ingest/.release 2>/dev/null)" = "$expected_release"
             test "$(docker inspect --format "{{.State.Running}}" testagram-video-feed-ingest 2>/dev/null)" = true
             test "$(docker inspect --format "{{.State.Running}}" blueski-video-ingest-tunnel 2>/dev/null)" = true
             curl --fail --silent --show-error --max-time 8 http://127.0.0.1:8788/readyz |
