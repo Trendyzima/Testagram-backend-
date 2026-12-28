@@ -1,0 +1,45 @@
+name: InstaBox video-ingest read-only inspection
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_read_only_inspection:
+        description: "Confirm read-only inspection of the existing InstaBox machine. No lifecycle or deployment changes."
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: instabox-video-ingest-readonly-inspection
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    if: inputs.confirm_read_only_inspection == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      INSTABOX_READONLY_API_KEY: ${{ secrets.INSTABOX_READONLY_API_KEY }}
+      INSTABOX_API_KEY: ${{ secrets.INSTABOX_API_KEY }}
+      INSTABOX_MACHINE_NAME: ${{ vars.INSTABOX_MACHINE_NAME || 'testagramdb' }}
+    steps:
+      - name: Check out bounded video worker
+        uses: actions/checkout@v7
+      - name: Validate helper syntax
+        run: python3 -m py_compile scripts/instabox-video-ingest-inspect.py
+      - name: Inspect existing machine through InstaBox API
+        run: python3 scripts/instabox-video-ingest-inspect.py
+      - name: Record scope and safety boundary
+        if: always()
+        run: |
+          {
+            echo "## InstaBox inspection boundary"
+            echo "- Inventory and machine metadata: GET only, using INSTABOX_READONLY_API_KEY."
+            echo "- Remote command: fixed read-only diagnostics only, using INSTABOX_API_KEY."
+            echo "- No wake, start, stop, resume, deploy, image pull, compose mutation, prune, database access or data deletion."
+            echo "- No environment variables, secret values, container environment, or raw provider credentials are printed."
+            echo "- This checks the optional metadata-only video worker; it does not certify the retired legacy stack."
+          } >> "$GITHUB_STEP_SUMMARY"
