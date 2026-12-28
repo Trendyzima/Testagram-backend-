@@ -32,20 +32,28 @@ fi
 if [[ -e "$WORKER_ROOT" ]]; then
   [[ -d "$WORKER_ROOT" ]] || { echo "Worker storage root is not a directory." >&2; exit 6; }
   owner="$(stat -c '%u:%g' "$WORKER_ROOT")"
-  [[ "$owner" == "$OWNER_UID:$OWNER_GID" ]] || {
-    echo "Existing worker storage root has unexpected ownership; refusing to change it." >&2
-    exit 7
-  }
+  if [[ "$owner" != "$OWNER_UID:$OWNER_GID" ]]; then
+    [[ -z "$(find "$WORKER_ROOT" -mindepth 1 -maxdepth 1 -print -quit)" ]] || {
+      echo "Existing worker root is non-empty with unexpected ownership; refusing to change it." >&2
+      exit 7
+    }
+    chown "$OWNER_UID:$OWNER_GID" "$WORKER_ROOT"
+  fi
+  chmod 0700 "$WORKER_ROOT"
 else
   install -d -o "$OWNER_UID" -g "$OWNER_GID" -m 0700 "$WORKER_ROOT"
 fi
 if [[ -e "$SPOOL_DIR" ]]; then
   [[ -d "$SPOOL_DIR" ]] || { echo "Spool path is not a directory." >&2; exit 8; }
   owner="$(stat -c '%u:%g' "$SPOOL_DIR")"
-  [[ "$owner" == "$OWNER_UID:$OWNER_GID" ]] || {
-    echo "Existing spool has unexpected ownership; refusing to change it." >&2
-    exit 9
-  }
+  if [[ "$owner" != "$OWNER_UID:$OWNER_GID" ]]; then
+    [[ -z "$(find "$SPOOL_DIR" -mindepth 1 -maxdepth 1 -print -quit)" ]] || {
+      echo "Existing spool is non-empty with unexpected ownership; refusing to change it." >&2
+      exit 9
+    }
+    chown "$OWNER_UID:$OWNER_GID" "$SPOOL_DIR"
+  fi
+  chmod 0700 "$SPOOL_DIR"
 else
   install -d -o "$OWNER_UID" -g "$OWNER_GID" -m 0700 "$SPOOL_DIR"
 fi
