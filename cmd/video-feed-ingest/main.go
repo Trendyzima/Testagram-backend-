@@ -716,7 +716,7 @@ func run() error {
 	}
 	cfg := Config{
 		ListenAddr:    env("INGEST_LISTEN_ADDR", "127.0.0.1:8788"),
-		SpoolDir:      env("INGEST_SPOOL_DIR", "/var/lib/testagram-video-ingest/spool"),
+		SpoolDir:      env("INGEST_SPOOL_DIR", "/data/blueski-video-ingest/spool"),
 		SpoolMaxBytes: envInt("INGEST_SPOOL_MAX_BYTES", 10<<20),
 		SpoolMaxFiles: int(envInt("INGEST_SPOOL_MAX_FILES", 100)),
 		HMACSecret:    secret,
