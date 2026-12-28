@@ -53,30 +53,6 @@ jobs:
           set -euo pipefail
           npm install --global instabox@0.8.924
           instabox --version
-      - name: Check whether the worker and tunnel are already healthy
-        id: stack
-        env:
-          RELEASE_SHA: ${{ steps.release.outputs.release_sha }}
-        shell: bash
-        run: |
-          set +e
-          instabox exec "$INSTABOX_MACHINE_NAME" -- bash -lc '
-            set -euo pipefail
-            test "$(cat /data/blueski-video-ingest/.release 2>/dev/null)" = "$RELEASE_SHA"
-            test "$(docker inspect --format "{{.State.Running}}" testagram-video-feed-ingest 2>/dev/null)" = true
-            test "$(docker inspect --format "{{.State.Running}}" blueski-video-ingest-tunnel 2>/dev/null)" = true
-            curl --fail --silent --show-error --max-time 8 http://127.0.0.1:8788/readyz |
-              python3 -c "import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get(\"ready\") is True and d.get(\"role\")==\"metadata-ingest\" else 1)"
-          ' >/tmp/blueski-vps-health.txt 2>&1
-          status=$?
-          set -e
-          if [[ "$status" == "0" ]]; then
-            echo "provision_needed=false" >> "$GITHUB_OUTPUT"
-            echo "Existing metadata worker and tunnel are healthy; no containers will be restarted."
-          else
-            echo "provision_needed=true" >> "$GITHUB_OUTPUT"
-            echo "Worker or tunnel is absent/unhealthy; provisioning only the approved two-service Compose stack."
-          fi
       - name: Validate private-ingest provisioning and route secrets
         env:
           VIDEO_INGEST_HMAC_KEY: ${{ secrets.VIDEO_INGEST_HMAC_KEY }}
@@ -110,6 +86,30 @@ jobs:
           tunnel_hash="$(printf '%s' "$CLOUDFLARE_TUNNEL_TOKEN" | sha256sum | awk '{print $1}')"
           release_hash="$({ sha256sum docker-compose.yml scripts/prepare-instabox-video-ingest-storage.sh; printf '%s\\n' "$key_hash" "$tunnel_hash" "worker-image=ghcr.io/trendyzima/testagram-video-feed-ingest@sha256:09a7be7185933e4b32a46abd88d3dfa4d350212daebfe6e81248186123dbdb49" "compose-cli=5.8.1"; } | sha256sum | awk '{print $1}')"
           echo "release_sha=$release_hash" >> "$GITHUB_OUTPUT"
+      - name: Check whether the worker and tunnel are already healthy
+        id: stack
+        env:
+          RELEASE_SHA: ${{ steps.release.outputs.release_sha }}
+        shell: bash
+        run: |
+          set +e
+          instabox exec "$INSTABOX_MACHINE_NAME" -- bash -lc '
+            set -euo pipefail
+            test "$(cat /data/blueski-video-ingest/.release 2>/dev/null)" = "$RELEASE_SHA"
+            test "$(docker inspect --format "{{.State.Running}}" testagram-video-feed-ingest 2>/dev/null)" = true
+            test "$(docker inspect --format "{{.State.Running}}" blueski-video-ingest-tunnel 2>/dev/null)" = true
+            curl --fail --silent --show-error --max-time 8 http://127.0.0.1:8788/readyz |
+              python3 -c "import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get(\"ready\") is True and d.get(\"role\")==\"metadata-ingest\" else 1)"
+          ' >/tmp/blueski-vps-health.txt 2>&1
+          status=$?
+          set -e
+          if [[ "$status" == "0" ]]; then
+            echo "provision_needed=false" >> "$GITHUB_OUTPUT"
+            echo "Existing metadata worker and tunnel are healthy; no containers will be restarted."
+          else
+            echo "provision_needed=true" >> "$GITHUB_OUTPUT"
+            echo "Worker or tunnel is absent/unhealthy; provisioning only the approved two-service Compose stack."
+          fi
       - name: Transfer protected secrets and pinned Compose configuration
         if: steps.stack.outputs.provision_needed == 'true'
         id: transfer
