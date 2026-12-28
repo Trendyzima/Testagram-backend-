@@ -23,6 +23,8 @@ jobs:
       DO_NOT_TRACK: "1"
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - name: Validate authenticated wake request envelope
         env:
           REQUEST_ID: ${{ github.event.client_payload.request_id }}
@@ -56,7 +58,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          image="ghcr.io/trendyzima/testagram-video-feed-ingest:sha-${GITHUB_SHA}"
+          source_sha="$(git log -1 --format=%H -- cmd/video-feed-ingest cmd/video-feed-ingest/Dockerfile go.mod go.sum docker-compose.yml .github/workflows/video-feed-ingest-image.yml)"
+          [[ "$source_sha" =~ ^[a-f0-9]{40}$ ]] || {
+            echo "Could not identify the latest source commit that builds the metadata worker."
+            exit 1
+          }
+          image="ghcr.io/trendyzima/testagram-video-feed-ingest:sha-$source_sha"
+          echo "Worker source commit: $source_sha"
           manifest="$RUNNER_TEMP/blueski-worker-manifest.json"
           docker buildx imagetools inspect --raw "$image" > "$manifest"
           digest="sha256:$(sha256sum "$manifest" | awk '{print $1}')"
