@@ -99,7 +99,7 @@ jobs:
               raise SystemExit("Missing backend repository secrets: " + ", ".join(missing))
           if len(os.environ["VIDEO_INGEST_HMAC_KEY"].encode("utf-8")) < 32:
               raise SystemExit("VIDEO_INGEST_HMAC_KEY must contain at least 32 UTF-8 bytes.")
-          enabled = os.environ.get("FEDERATION_RELAY_ENABLED", "false").strip().lower()
+          enabled = os.environ.get("FEDERATION_RELAY_ENABLED", "false").strip()
           if enabled not in ("true", "false"):
               raise SystemExit("FEDERATION_RELAY_ENABLED must be true or false.")
           relay_names = ["FEDERATION_RELAY_HMAC_KEY", "FEDERATION_RELAY_ACCESS_CLIENT_ID", "FEDERATION_RELAY_ACCESS_CLIENT_SECRET"]
