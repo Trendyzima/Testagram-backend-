@@ -3,7 +3,6 @@ package federationrelay
 import (
 	"crypto/hmac"
 	"crypto/sha256"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"net/http"
