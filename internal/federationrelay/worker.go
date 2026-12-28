@@ -205,7 +205,10 @@ func (e ExecutionEnvelope) Validate(job Job) error {
 		return errors.New("invalid or stale federation execution envelope")
 	}
 	now := time.Now().UTC()
-	if e.LeaseExpiresAt.IsZero() || e.LeaseExpiresAt.After(job.CreatedAt.Add(95*time.Second)) {
+	// A relay job may sit in the VPS spool while Instabox sleeps. Main issues
+	// the 90-second D1 lease only when the relay later requests execution, so
+	// the fresh lease deadline must be bounded against now, never job.CreatedAt.
+	if e.LeaseExpiresAt.IsZero() || e.LeaseExpiresAt.After(now.Add(95*time.Second)) {
 		return errors.New("invalid federation execution lease deadline")
 	}
 	if !e.LeaseExpiresAt.After(now.Add(25*time.Second)) {
