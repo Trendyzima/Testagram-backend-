@@ -23,6 +23,8 @@ const (
 )
 
 var (
+	ErrQuotaExceeded = errors.New("federation relay spool quota exceeded")
+	ErrConflict = errors.New("federation relay job conflict")
 	jobIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 	deliveryIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 	idempotencyPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,160}$`)
@@ -105,6 +107,8 @@ func (s *Spool) loadLocked(now time.Time) ([]Entry,int64,error) {
 		var entry Entry
 		if err:=json.Unmarshal(raw,&entry);err!=nil||entry.Job.ID!=id{return nil,0,errors.New("corrupt federation relay spool entry")}
 		if entry.Job.ExpiresAt.IsZero()||!entry.Job.ExpiresAt.After(now){if err:=os.Remove(filepath.Join(s.dir,name));err!=nil{return nil,0,err};continue}
+		if err:=entry.Job.Validate(now);err!=nil{return nil,0,errors.New("corrupt federation relay job metadata")}
+		if entry.Result!=nil && (entry.Result.Outcome!="delivered"&&entry.Result.Outcome!="retry"&&entry.Result.Outcome!="dead"&&entry.Result.Outcome!="expired"){return nil,0,errors.New("corrupt federation relay result metadata")}
 		out=append(out,entry);used+=info.Size()
 	}
 	sort.Slice(out,func(i,j int)bool{
