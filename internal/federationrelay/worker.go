@@ -21,6 +21,7 @@ type ExecutionEnvelope struct {
 	InboxURL string `json:"inbox_url"`
 	Method string `json:"method"`
 	Headers map[string]string `json:"headers"`
+	FallbackHeaders map[string]string `json:"fallback_headers,omitempty"`
 	Body string `json:"body"`
 }
 
@@ -192,29 +193,43 @@ func (w *Worker) ackAndDelete(ctx context.Context,job Job,result Result)error{
 	return w.spool.Delete(job.ID)
 }
 
-func (e ExecutionEnvelope) Validate(job Job)error{
-	if e.Version!=1||e.JobID!=job.ID||e.DeliveryID!=job.DeliveryID||e.LeaseToken!=job.LeaseToken||
-		e.Attempt!=job.Attempt||e.Method!="POST"||len(e.Body)<2||len(e.Body)>256*1024||!json.Valid([]byte(e.Body)){
+func (e ExecutionEnvelope) Validate(job Job) error {
+	if e.Version != 1 || e.JobID != job.ID || e.DeliveryID != job.DeliveryID || e.LeaseToken != job.LeaseToken ||
+		e.Attempt != job.Attempt || e.Method != "POST" || len(e.Body) < 2 || len(e.Body) > 256*1024 || !json.Valid([]byte(e.Body)) {
 		return errors.New("invalid or stale federation execution envelope")
 	}
-	var activity struct{ID string `json:"id"`}
-	if err:=json.Unmarshal([]byte(e.Body),&activity);err!=nil||activity.ID!=job.ActivityID{return errors.New("federation execution body does not match the leased activity")}
-	if _,err:=validateInboxURL(e.InboxURL);err!=nil{return errors.New("unsafe federation relay inbox URL")}
-	if e.Headers["content-type"]!="application/ld+json; profile=\"https://www.w3.org/ns/activitystreams\""||e.Headers["signature"]==""{
-		return errors.New("missing ActivityPub signature headers")
+	var activity map[string]any
+	if err := json.Unmarshal([]byte(e.Body), &activity); err != nil || activity["id"] != job.ActivityID {
+		return errors.New("federation execution body does not match the leased activity")
 	}
-	for key,value:=range e.Headers{
-		if key!="content-type"&&key!="date"&&key!="digest"&&key!="content-digest"&&key!="signature-input"&&key!="signature"{
-			return errors.New("unexpected ActivityPub signature header")
-		}
-		if strings.ContainsAny(value,"\r\n"){return errors.New("invalid ActivityPub signature header")}
+	if _, err := validateInboxURL(e.InboxURL); err != nil {
+		return errors.New("unsafe federation relay inbox URL")
 	}
-	legacy:=e.Headers["date"]!=""&&e.Headers["digest"]!=""
-	modern:=e.Headers["content-digest"]!=""&&e.Headers["signature-input"]!=""
-	if !legacy&&!modern{return errors.New("incomplete ActivityPub signature headers")}
+	if !validActivityPubHeaders(e.Headers) {
+		return errors.New("missing or invalid ActivityPub signature headers")
+	}
+	if len(e.FallbackHeaders) > 0 && !validActivityPubHeaders(e.FallbackHeaders) {
+		return errors.New("invalid fallback ActivityPub signature headers")
+	}
 	return nil
 }
 
+func validActivityPubHeaders(headers map[string]string) bool {
+	if headers["content-type"] != "application/ld+json; profile=\"https://www.w3.org/ns/activitystreams\"" || headers["signature"] == "" {
+		return false
+	}
+	for key, value := range headers {
+		if key != "content-type" && key != "date" && key != "digest" && key != "content-digest" && key != "signature-input" && key != "signature" {
+			return false
+		}
+		if strings.ContainsAny(value, "\r\n") {
+			return false
+		}
+	}
+	legacy := headers["date"] != "" && headers["digest"] != ""
+	modern := headers["content-digest"] != "" && headers["signature-input"] != ""
+	return legacy || modern
+}
 func (w *Worker) Run(ctx context.Context){
 	ticker:=time.NewTicker(2*time.Second);defer ticker.Stop()
 	for{
