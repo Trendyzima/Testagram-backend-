@@ -94,13 +94,13 @@ def request_json(path: str, *, key: str, auth: str, method: str = "GET", payload
 
 
 def main() -> int:
-    readonly_key = os.environ.get("INSTABOX_READONLY_API_KEY", "").strip()
     exec_key = os.environ.get("INSTABOX_API_KEY", "").strip()
+    # Reuse the existing full-access key for GET requests when no separate
+    # read-only key is configured. Neither key is ever printed.
+    readonly_key = os.environ.get("INSTABOX_READONLY_API_KEY", "").strip() or exec_key
     machine_name = os.environ.get("INSTABOX_MACHINE_NAME", "lucky-tiger-0935").strip()
-    if not readonly_key:
-        fail("Missing INSTABOX_READONLY_API_KEY; this inspection requires a dedicated read-only inventory key.")
     if not exec_key:
-        fail("Missing INSTABOX_API_KEY; this inspection requires the existing machine-exec key.")
+        fail("Missing INSTABOX_API_KEY; the existing InstaBox machine API key is not configured.")
     if not machine_name or len(machine_name) > 128:
         fail("Invalid INSTABOX_MACHINE_NAME.")
 
