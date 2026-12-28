@@ -32,6 +32,23 @@ if test -d /data; then
 else
   printf '%s\n' 'data_mount=absent'
 fi
+printf '%s\n' '=== WORKSPACE REPOSITORY MIRRORS (READ ONLY METADATA) ==='
+if test -d /data/workspace; then
+  find /data/workspace -mindepth 2 -maxdepth 6 \\( -type d -name .git -o -type f -name .git \\) -print 2>/dev/null | head -n 40 | while IFS= read -r git_marker; do
+    repo_path="${git_marker%/.git}"
+    printf 'repo_path=%s\n' "$repo_path"
+    git -C "$repo_path" rev-parse --show-toplevel 2>/dev/null | sed 's#^#repo_root=#'
+    git -C "$repo_path" branch --show-current 2>/dev/null | sed 's#^#branch=#'
+    git -C "$repo_path" rev-parse --short HEAD 2>/dev/null | sed 's#^#head=#'
+    git -C "$repo_path" remote 2>/dev/null | while IFS= read -r remote_name; do
+      remote_url="$(git -C "$repo_path" remote get-url "$remote_name" 2>/dev/null)"
+      safe_url="$(printf '%s' "$remote_url" | sed -E 's#(https?://)[^/@]+@#\\1[REDACTED]@#; s#[?#].*$##')"
+      printf 'remote=%s url=%s\n' "$remote_name" "$safe_url"
+    done
+  done
+else
+  printf '%s\n' 'workspace_directory=absent'
+fi
 printf '%s\n' '=== PROCESSES (NO COMMAND-LINE ARGUMENTS) ==='
 ps -eo pid,ppid,user,stat,comm --sort=pid | head -n 100
 printf '%s\n' '=== PORT 3000 LISTENER ==='
