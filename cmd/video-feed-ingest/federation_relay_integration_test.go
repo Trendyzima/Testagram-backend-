@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -36,6 +37,7 @@ func TestOptionalFederationRelayUsesSeparateHMACAndAccessCredentials(t *testing.
 	req:=httptest.NewRequest(http.MethodPost,"https://ingest.blueski.top/v1/relay/jobs",bytes.NewReader(body))
 	req.Header.Set("Content-Type","application/json")
 	req.Header=auth.Sign(http.MethodPost,req.URL.EscapedPath(),body,now,"integration_nonce_0123456789")
+	req.Header.Set("Content-Type","application/json")
 	rec:=httptest.NewRecorder();server.Handler().ServeHTTP(rec,req)
 	if rec.Code!=http.StatusAccepted{t.Fatalf("relay offer status=%d body=%s",rec.Code,rec.Body.String())}
 }
