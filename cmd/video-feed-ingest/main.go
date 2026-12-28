@@ -851,16 +851,26 @@ func loadOptionalRelaySecret(envName, fileEnv string) ([]byte, error) {
 func loadOptionalSecretText(envName, fileEnv string) (string, error) {
 	if path := strings.TrimSpace(os.Getenv(fileEnv)); path != "" {
 		info, err := os.Lstat(path)
-		if err != nil { return "", fmt.Errorf("stat %s: %w", fileEnv, err) }
-		if !info.Mode().IsRegular() { return "", fmt.Errorf("%s must point to a regular secret file", fileEnv) }
+		if err != nil {
+			return "", fmt.Errorf("stat %s: %w", fileEnv, err)
+		}
+		if !info.Mode().IsRegular() {
+			return "", fmt.Errorf("%s must point to a regular secret file", fileEnv)
+		}
 		value, err := os.ReadFile(path)
-		if err != nil { return "", fmt.Errorf("read %s: %w", fileEnv, err) }
+		if err != nil {
+			return "", fmt.Errorf("read %s: %w", fileEnv, err)
+		}
 		text := strings.TrimSpace(string(value))
-		if text == "" || len(text) > 4096 { return "", fmt.Errorf("%s must contain 1-4096 non-whitespace bytes", fileEnv) }
+		if text == "" || len(text) > 4096 {
+			return "", fmt.Errorf("%s must contain 1-4096 non-whitespace bytes", fileEnv)
+		}
 		return text, nil
 	}
 	text := strings.TrimSpace(os.Getenv(envName))
-	if len(text) > 4096 { return "", fmt.Errorf("%s exceeds the 4096-byte limit", envName) }
+	if len(text) > 4096 {
+		return "", fmt.Errorf("%s exceeds the 4096-byte limit", envName)
+	}
 	return text, nil
 }
 
@@ -890,7 +900,9 @@ func run() error {
 			return err
 		}
 		cfg.FederationRelayAccessClientID, err = loadOptionalSecretText("FEDERATION_RELAY_ACCESS_CLIENT_ID", "FEDERATION_RELAY_ACCESS_CLIENT_ID_FILE")
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		cfg.FederationRelayAccessClientSecret, err = loadOptionalSecretText("FEDERATION_RELAY_ACCESS_CLIENT_SECRET", "FEDERATION_RELAY_ACCESS_CLIENT_SECRET_FILE")
 		if err != nil { return err }
 		if cfg.FederationRelayAccessClientID == "" || cfg.FederationRelayAccessClientSecret == "" {
