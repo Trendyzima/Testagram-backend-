@@ -135,14 +135,14 @@ func (s *Spool) Put(job Job,now time.Time)error{
 		if existing.Job.ID==job.ID{
 			existingRaw,_:=json.Marshal(existing)
 			if bytes.Equal(existingRaw,raw){return nil}
-			return errors.New("federation relay job ID conflicts with existing record")
+			return ErrConflict
 		}
 		if existing.Job.IdempotencyKey==job.IdempotencyKey && existing.Job.LeaseToken!=job.LeaseToken {
-			return errors.New("federation relay idempotency key is already bound to another lease")
+			return ErrConflict
 		}
 	}
 	for len(entries)>=s.maxRecords || used+int64(len(raw))>s.maxBytes {
-		if len(entries)==0{return errors.New("federation relay spool quota exceeded")}
+		if len(entries)==0{return ErrQuotaExceeded}
 		oldest:=entries[0];entries=entries[1:]
 		info,statErr:=os.Stat(s.path(oldest.Job.ID));if statErr!=nil{return statErr}
 		if err:=os.Remove(s.path(oldest.Job.ID));err!=nil{return err}
