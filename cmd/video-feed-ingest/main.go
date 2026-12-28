@@ -855,14 +855,14 @@ func run() error {
 	}
 	relayEnabled := strings.EqualFold(strings.TrimSpace(os.Getenv("FEDERATION_RELAY_ENABLED")), "true")
 	cfg := Config{
-		ListenAddr:                  env("INGEST_LISTEN_ADDR", "127.0.0.1:8788"),
-		SpoolDir:                    env("INGEST_SPOOL_DIR", "/data/blueski-video-ingest/spool"),
-		SpoolMaxBytes:               envInt("INGEST_SPOOL_MAX_BYTES", 10<<20),
-		SpoolMaxFiles:               int(envInt("INGEST_SPOOL_MAX_FILES", 100)),
-		HMACSecret:                  secret,
-		FederationRelayEnabled:      relayEnabled,
-		FederationRelaySpoolDir:     env("FEDERATION_RELAY_SPOOL_DIR", "/data/blueski-federation-relay/spool"),
-		FederationRelayMainURL:      env("FEDERATION_RELAY_MAIN_URL", "https://api.blueski.top"),
+		ListenAddr:              env("INGEST_LISTEN_ADDR", "127.0.0.1:8788"),
+		SpoolDir:                env("INGEST_SPOOL_DIR", "/data/blueski-video-ingest/spool"),
+		SpoolMaxBytes:           envInt("INGEST_SPOOL_MAX_BYTES", 10<<20),
+		SpoolMaxFiles:           int(envInt("INGEST_SPOOL_MAX_FILES", 100)),
+		HMACSecret:              secret,
+		FederationRelayEnabled:  relayEnabled,
+		FederationRelaySpoolDir: env("FEDERATION_RELAY_SPOOL_DIR", "/data/blueski-federation-relay/spool"),
+		FederationRelayMainURL:  env("FEDERATION_RELAY_MAIN_URL", "https://api.blueski.top"),
 	}
 	if relayEnabled {
 		cfg.FederationRelayHMACSecret, err = loadOptionalRelaySecret("FEDERATION_RELAY_HMAC_KEY", "FEDERATION_RELAY_HMAC_KEY_FILE")
