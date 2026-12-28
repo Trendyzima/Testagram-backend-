@@ -23,18 +23,18 @@ permissions:
 
 jobs:
   node:
-    uses: Trendyzima/actions-rank/.github/workflows/reusable-fusion-check.yml@87996483c5d489eb17c1308ce62318f939f741b8
+    uses: Trendyzima/actions-rank/.github/workflows/reusable-fusion-check.yml@5e551e7c7270aceb4985aed3d37ad5da4aae302b
     with:
       node_id: video-staging
       repository: Trendyzima/Testagram-backend-
-      orchestrator_ref: 87996483c5d489eb17c1308ce62318f939f741b8
+      orchestrator_ref: 5e551e7c7270aceb4985aed3d37ad5da4aae302b
       event_payload: ${{ github.event_name == 'repository_dispatch' && toJSON(github.event.client_payload) || '{}' }}
       dispatch_action: ${{ github.event_name == 'repository_dispatch' && github.event.action || '' }}
 
   main-push-verification:
     if: github.event_name == 'pull_request'
     name: Call Main's reusable ten-node event orchestrator
-    uses: Trendyzima/blogger-and-GitHub-/.github/workflows/blueski-event-orchestrator.yml@1257450da76ade51c80f026a36865eb0d9aec3d0
+    uses: Trendyzima/blogger-and-GitHub-/.github/workflows/blueski-event-orchestrator.yml@8b538030fc67eeae9f1a29e74fb38eb448539e18
     with:
       producer: video-staging
       source_commit: ${{ github.event.pull_request.head.sha }}
