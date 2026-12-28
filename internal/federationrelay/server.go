@@ -27,7 +27,7 @@ func NewServer(spool *Spool,auth *Authenticator)(*Server,error){
 
 func (s *Server) Handler()http.Handler{
 	mux:=http.NewServeMux()
-	mux.HandleFunc("/healthz",s.handleHealth)
+	mux.HandleFunc("/v1/relay/healthz",s.handleHealth)
 	mux.HandleFunc("/v1/relay/jobs",s.handleOffer)
 	return mux
 }
