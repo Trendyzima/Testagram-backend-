@@ -12,13 +12,11 @@ import urllib.request
 API = "https://api.instabox.sh"
 
 
-def request(path: str, key: str, method: str = "GET", payload: dict | None = None, idem: str | None = None) -> dict:
+def request(path: str, key: str, method: str = "GET", payload: dict | None = None) -> dict:
     data = json.dumps(payload or {}, separators=(",", ":")).encode() if method != "GET" else None
     headers = {"Accept": "application/json", "X-API-Key": key}
     if data is not None:
         headers["Content-Type"] = "application/json"
-    if idem:
-        headers["Idempotency-Key"] = idem
     req = urllib.request.Request(API + path, data=data, headers=headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=35) as response:
@@ -40,8 +38,6 @@ def request(path: str, key: str, method: str = "GET", payload: dict | None = Non
 def main() -> int:
     key = os.environ.get("INSTABOX_API_KEY", "").strip()
     name = os.environ.get("INSTABOX_MACHINE_NAME", "lucky-tiger-0935").strip()
-    run_id = os.environ.get("GITHUB_RUN_ID", "manual")
-    attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "1")
     if not key:
         raise RuntimeError("INSTABOX_API_KEY is required")
     machine = request(f"/v1/machines/{name}", key)
@@ -82,7 +78,17 @@ def main() -> int:
             method="POST",
             payload={"argv": ["true"], "timeoutSeconds": 30},
         )
-        if response.get("exitCode") != 0 or response.get("timedOut") is True:
+        if response.get("conflict") is True:
+            concurrent_id = (response.get("operation") or {}).get("id")
+            if concurrent_id:
+                concurrent = request(f"/v1/operations/{concurrent_id}", key)
+                operation = concurrent.get("operation") or concurrent
+                operation_machine_id = operation.get("machineId") or operation.get("machine_id")
+                if operation_machine_id and operation_machine_id != machine.get("id"):
+                    raise RuntimeError("Concurrent provider operation belongs to a different machine")
+                if operation.get("state") == "failed":
+                    raise RuntimeError("Concurrent provider operation failed")
+        elif response.get("exitCode") != 0 or response.get("timedOut") is True:
             raise RuntimeError("InstaBox no-op exec did not complete; machine remains unavailable")
     elif state != "running":
         raise RuntimeError("Refusing to start or resume a machine without provider-confirmed automatic idle pause")
