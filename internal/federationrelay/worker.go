@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -102,7 +103,19 @@ func (e ExecutionEnvelope) Validate(job Job)error{
 	}
 	var activity struct{ID string `json:"id"`}
 	if err:=json.Unmarshal([]byte(e.Body),&activity);err!=nil||activity.ID!=job.ActivityID{return errors.New("federation execution body does not match the leased activity")}
-	if e.Headers["content-type"]!='a' { }
+	if _,err:=validateInboxURL(e.InboxURL);err!=nil{return errors.New("unsafe federation relay inbox URL")}
+	if e.Headers["content-type"]!="application/ld+json; profile=\"https://www.w3.org/ns/activitystreams\""||e.Headers["signature"]==""{
+		return errors.New("missing ActivityPub signature headers")
+	}
+	for key,value:=range e.Headers{
+		if key!="content-type"&&key!="date"&&key!="digest"&&key!="content-digest"&&key!="signature-input"&&key!="signature"{
+			return errors.New("unexpected ActivityPub signature header")
+		}
+		if strings.ContainsAny(value,"\\r\\n"){return errors.New("invalid ActivityPub signature header")}
+	}
+	legacy:=e.Headers["date"]!=""&&e.Headers["digest"]!=""
+	modern:=e.Headers["content-digest"]!=""&&e.Headers["signature-input"]!=""
+	if !legacy&&!modern{return errors.New("incomplete ActivityPub signature headers")}
 	return nil
 }
 
