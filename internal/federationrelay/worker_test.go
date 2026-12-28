@@ -41,6 +41,7 @@ func TestExecutionEnvelopeAcceptsFreshLeaseForDelayedSpoolJob(t *testing.T) {
 	// Main then issues a new 90-second lease, unrelated to the original offer time.
 	job := testJob("delayed_spool_job", now.Add(-10*time.Minute), now.Add(5*time.Minute))
 	envelope := envelopeFor(job)
+	envelope.Body = strings.Replace(envelope.Body, "/ack_job", "/"+job.ID, 1)
 	if err := envelope.Validate(job); err != nil {
 		t.Fatalf("fresh Main lease for delayed spool job was rejected: %v", err)
 	}
