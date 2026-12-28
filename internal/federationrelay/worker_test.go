@@ -45,6 +45,28 @@ func TestExecutionEnvelopeRejectsLeaseWithInsufficientRemainingTime(t *testing.T
 	}
 }
 
+func TestWorkerAcknowledgesExpiringEnvelopeWithoutRemotePost(t *testing.T) {
+	now := time.Now().UTC()
+	spool, err := NewSpool(t.TempDir(), 1<<20, 4)
+	if err != nil { t.Fatal(err) }
+	job := testJob("expiring_job", now.Add(-time.Second), now.Add(10*time.Minute))
+	if err := spool.Put(job, now); err != nil { t.Fatal(err) }
+	envelope := envelopeFor(job)
+	envelope.LeaseExpiresAt = now.Add(10 * time.Second)
+	main := &fakeMain{envelope: envelope}
+	deliverer := &fakeDeliverer{status: 202}
+	worker, err := NewWorker(spool, main, deliverer)
+	if err != nil { t.Fatal(err) }
+	if _, err := worker.ProcessBatch(context.Background()); err != nil { t.Fatal(err) }
+	if deliverer.calls != 0 { t.Fatalf("expired lease reached remote inbox: %d calls", deliverer.calls) }
+	if main.ackCalls != 1 || main.acks[0].Outcome != "expired" {
+		t.Fatalf("expected one durable expired acknowledgment, got %+v", main.acks)
+	}
+	entries, err := spool.List(now.Add(time.Second))
+	if err != nil { t.Fatal(err) }
+	if len(entries) != 0 { t.Fatalf("spool entry remains after durable Main acknowledgment: %+v", entries) }
+}
+
 type roundTripperFunc func(*http.Request) (*http.Response, error)
 func (f roundTripperFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
