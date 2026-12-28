@@ -34,16 +34,16 @@ func TestOptionalFederationRelayUsesSeparateHMACAndAccessCredentials(t *testing.
 	videoKey := []byte("video-ingest-secret-0123456789abcdef")
 	relayKey := []byte("federation-relay-secret-0123456789abcdef")
 	cfg := Config{
-		SpoolDir:                       t.TempDir(),
-		SpoolMaxBytes:                  1 << 20,
-		SpoolMaxFiles:                  4,
-		HMACSecret:                     videoKey,
-		FederationRelayEnabled:         true,
-		FederationRelaySpoolDir:        t.TempDir(),
-		FederationRelayHMACSecret:      relayKey,
-		FederationRelayAccessClientID:  "relay-access-id",
+		SpoolDir:                          t.TempDir(),
+		SpoolMaxBytes:                     1 << 20,
+		SpoolMaxFiles:                     4,
+		HMACSecret:                        videoKey,
+		FederationRelayEnabled:            true,
+		FederationRelaySpoolDir:           t.TempDir(),
+		FederationRelayHMACSecret:         relayKey,
+		FederationRelayAccessClientID:     "relay-access-id",
 		FederationRelayAccessClientSecret: "relay-access-secret",
-		FederationRelayMainURL:         "https://api.blueski.top",
+		FederationRelayMainURL:            "https://api.blueski.top",
 	}
 	server, err := NewServer(cfg)
 	if err != nil {
@@ -65,8 +65,8 @@ func TestOptionalFederationRelayUsesSeparateHMACAndAccessCredentials(t *testing.
 		t.Fatal(err)
 	}
 	auth := &relay.Authenticator{
-		HMACKey:           relayKey,
-		AccessClientID:    cfg.FederationRelayAccessClientID,
+		HMACKey:            relayKey,
+		AccessClientID:     cfg.FederationRelayAccessClientID,
 		AccessClientSecret: cfg.FederationRelayAccessClientSecret,
 	}
 	req := httptest.NewRequest(http.MethodPost, "https://ingest.blueski.top/v1/relay/jobs", bytes.NewReader(body))
