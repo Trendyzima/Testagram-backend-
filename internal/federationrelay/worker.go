@@ -208,7 +208,7 @@ func (e ExecutionEnvelope) Validate(job Job) error {
 	if e.LeaseExpiresAt.IsZero() || e.LeaseExpiresAt.After(job.CreatedAt.Add(95*time.Second)) {
 		return errors.New("invalid federation execution lease deadline")
 	}
-	if !e.LeaseExpiresAt.After(now.Add(20*time.Second)) {
+	if !e.LeaseExpiresAt.After(now.Add(25*time.Second)) {
 		return ErrLeaseExpiring
 	}
 	var activity map[string]any
@@ -246,7 +246,7 @@ func validActivityPubHeaders(headers map[string]string) bool {
 func (w *Worker) Run(ctx context.Context){
 	ticker:=time.NewTicker(2*time.Second);defer ticker.Stop()
 	for{
-		batchCtx,cancel:=context.WithTimeout(ctx,20*time.Second)
+		batchCtx,cancel:=context.WithTimeout(ctx,25*time.Second)
 		processed,err:=w.ProcessBatch(batchCtx)
 		cancel()
 		if err!=nil&&ctx.Err()==nil{w.logger.Warn("optional federation relay batch deferred; Main direct delivery remains authoritative")}
