@@ -37,6 +37,8 @@ class CaptureHandler(BaseHTTPRequestHandler):
                 "desiredState": "running",
                 "runtime": {"ready": True},
             })
+        if self.path == "/error":
+            return self._send(401, {"message": "provider-error-body-must-not-be-logged"})
         return self._send(404, {"message": "not found"})
 
     def do_POST(self):
@@ -128,6 +130,14 @@ class InstaBoxVideoIngestInspectionTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertNotIn("readonly-test-key", output)
         self.assertNotIn("exec-test-key", output)
+
+    def test_provider_error_body_is_not_echoed_to_logs(self):
+        error = io.StringIO()
+        with contextlib.redirect_stderr(error):
+            with self.assertRaises(SystemExit):
+                MODULE.request_json("/error", key="readonly-test-key", auth="")
+        self.assertIn("HTTP 401", error.getvalue())
+        self.assertNotIn("provider-error-body-must-not-be-logged", error.getvalue())
 
 
 if __name__ == "__main__":
