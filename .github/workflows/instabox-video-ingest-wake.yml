@@ -283,9 +283,7 @@ jobs:
               if [[ ! -e "$path" ]]; then install -m 0400 /dev/null "$path"; fi
               [[ -f "$path" && ! -L "$path" ]] || { echo "Unsafe optional federation relay secret file: $file"; exit 1; }
             done
-            if [[ "$FEDERATION_RELAY_ENABLED" == "true" ]]; then
-              chmod 0400 /data/blueski-video-ingest/federation_relay_hmac_key /data/blueski-video-ingest/federation_relay_access_client_id /data/blueski-video-ingest/federation_relay_access_client_secret
-            fi
+            chmod 0400 /data/blueski-video-ingest/federation_relay_hmac_key /data/blueski-video-ingest/federation_relay_access_client_id /data/blueski-video-ingest/federation_relay_access_client_secret
             chmod 0600 /data/blueski-video-ingest/.env /data/blueski-video-ingest/docker-compose.yml
             docker compose --env-file /data/blueski-video-ingest/.env -f /data/blueski-video-ingest/docker-compose.yml config --quiet
           '
