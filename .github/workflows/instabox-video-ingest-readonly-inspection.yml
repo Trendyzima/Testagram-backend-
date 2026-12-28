@@ -31,7 +31,7 @@ jobs:
       - name: Validate helper syntax and mocked API transport
         run: |
           python3 -m py_compile scripts/instabox-video-ingest-inspect.py
-          python3 -m unittest tests.test_instabox_video_ingest_inspect -v
+          python3 -m unittest discover -s tests -p 'test_instabox_video_ingest_inspect.py' -v
       - name: Inspect existing machine through InstaBox API
         run: python3 scripts/instabox-video-ingest-inspect.py
       - name: Record scope and safety boundary
