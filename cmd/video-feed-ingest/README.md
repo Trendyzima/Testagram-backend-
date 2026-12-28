@@ -88,9 +88,10 @@ For each accepted job the relay retrieves a one-use execution envelope from Main
 Configuration when the Main routes and D1 migration are ready:
 
 - FEDERATION_RELAY_ENABLED=true
-- FEDERATION_RELAY_HMAC_KEY: dedicated secret, at least 32 bytes, different from TESTAGRAM_INGEST_HMAC_KEY
-- FEDERATION_RELAY_ACCESS_CLIENT_ID and FEDERATION_RELAY_ACCESS_CLIENT_SECRET: dedicated Cloudflare Access service-token credentials authorized for the existing private ingress and Main API hosts
+- FEDERATION_RELAY_HMAC_KEY_FILE: mounted secret file containing a dedicated key of at least 32 bytes, different from TESTAGRAM_INGEST_HMAC_KEY_FILE
+- FEDERATION_RELAY_ACCESS_CLIENT_ID_FILE and FEDERATION_RELAY_ACCESS_CLIENT_SECRET_FILE: mounted secret files containing dedicated Cloudflare Access service-token credentials authorized for the existing private ingress and Main API hosts
+- The repository Compose deployment mounts these as file-backed Docker secrets; raw environment-variable fallback is reserved for controlled local testing.
 - FEDERATION_RELAY_MAIN_URL=https://api.blueski.top
 - FEDERATION_RELAY_SPOOL_HOST_DIR=/data/blueski-federation-relay/spool
 
-Keep the relay disabled until the Main execution/ack routes and isolated D1 lease migration are applied and verified. When the VPS is suspended, unavailable, rejects an offer or loses its relay lease, Main remains responsible for direct ActivityPub delivery. The relay never becomes a Mastodon node or the source of truth.
+Keep the relay disabled until the Main execution/ack routes and isolated D1 lease migration are applied and verified. When the VPS is suspended, unavailable, rejects an offer or loses its relay lease, Main remains responsible for direct ActivityPub delivery. The relay never becomes a Mastodon node or the source of truth. Keep FEDERATION_RELAY_ENABLED=false until Main's production D1 migration, Worker route secrets and matching Access policy are independently applied and verified.
