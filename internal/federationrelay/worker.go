@@ -151,7 +151,7 @@ func (e ExecutionEnvelope) Validate(job Job)error{
 		if key!="content-type"&&key!="date"&&key!="digest"&&key!="content-digest"&&key!="signature-input"&&key!="signature"{
 			return errors.New("unexpected ActivityPub signature header")
 		}
-		if strings.ContainsAny(value,"\\r\\n"){return errors.New("invalid ActivityPub signature header")}
+		if strings.ContainsAny(value,"\r\n"){return errors.New("invalid ActivityPub signature header")}
 	}
 	legacy:=e.Headers["date"]!=""&&e.Headers["digest"]!=""
 	modern:=e.Headers["content-digest"]!=""&&e.Headers["signature-input"]!=""
