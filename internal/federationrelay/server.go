@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-const maxOfferBytes = 16 << 10
+const maxOfferBytes = 16 << 10\nvar errBodyTooLarge = errors.New("federation relay request body too large")
 
 type Server struct {
 	spool *Spool
@@ -38,21 +38,22 @@ func relayJSON(w http.ResponseWriter,status int,value any){
 	_ = json.NewEncoder(w).Encode(value)
 }
 
-func (s *Server) readAuthenticated(r *http.Request,max int64)([]byte,bool){
+func readBoundedBody(r *http.Request,max int64)([]byte,error){
 	body,err:=io.ReadAll(io.LimitReader(r.Body,max+1))
-	if err!=nil||int64(len(body))>max{return nil,false}
-	if err:=s.auth.Verify(r,body,s.now());err!=nil{return nil,false}
-	return body,true
+	if err!=nil{return nil,err}
+	if int64(len(body))>max{return nil,errBodyTooLarge}
+	return body,nil
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter,r *http.Request){
 	if r.Method!=http.MethodGet{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
-	body,ok:=s.readAuthenticated(r,0)
-	if !ok||len(body)!=0{http.Error(w,"unauthorized",http.StatusUnauthorized);return}
+	body,err:=readBoundedBody(r,0)
+	if err!=nil{http.Error(w,"invalid health request",http.StatusBadRequest);return}
+	if len(body)!=0||s.auth.Verify(r,body,s.now())!=nil{http.Error(w,"unauthorized",http.StatusUnauthorized);return}
 	bytes,records,err:=s.spool.Usage(s.now())
 	if err!=nil{relayJSON(w,http.StatusServiceUnavailable,map[string]any{"ok":false});return}
 	relayJSON(w,http.StatusOK,map[string]any{"ok":true,"capacity":map[string]any{
-		"records_available":MaxRecords-records,"bytes_available":MaxSpoolBytes-bytes,
+		"records_available":s.spool.maxRecords-records,"bytes_available":s.spool.maxBytes-bytes,
 	}})
 }
 
@@ -60,8 +61,10 @@ func (s *Server) handleOffer(w http.ResponseWriter,r *http.Request){
 	if r.Method!=http.MethodPost{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
 	if r.URL.Path!="/v1/relay/jobs"{http.NotFound(w,r);return}
 	if r.Header.Get("Content-Type")!="application/json"{http.Error(w,"unsupported content type",http.StatusUnsupportedMediaType);return}
-	body,ok:=s.readAuthenticated(r,maxOfferBytes)
-	if !ok{http.Error(w,"unauthorized or oversized request",http.StatusUnauthorized);return}
+	body,err:=readBoundedBody(r,maxOfferBytes)
+	if errors.Is(err,errBodyTooLarge){http.Error(w,"request too large",http.StatusRequestEntityTooLarge);return}
+	if err!=nil{http.Error(w,"invalid request body",http.StatusBadRequest);return}
+	if err:=s.auth.Verify(r,body,s.now());err!=nil{http.Error(w,"unauthorized",http.StatusUnauthorized);return}
 	dec:=json.NewDecoder(bytesReader(body));dec.DisallowUnknownFields()
 	var job Job
 	if err:=dec.Decode(&job);err!=nil{http.Error(w,"invalid relay job",http.StatusBadRequest);return}
@@ -70,8 +73,14 @@ func (s *Server) handleOffer(w http.ResponseWriter,r *http.Request){
 	now:=s.now()
 	if err:=job.Validate(now);err!=nil{http.Error(w,"invalid relay job",http.StatusBadRequest);return}
 	if err:=s.spool.Put(job,now);err!=nil{
-		if err.Error()=="federation relay spool quota exceeded"{http.Error(w,"relay spool quota reached",http.StatusTooManyRequests);return}
-		relayJSON(w,http.StatusConflict,map[string]any{"accepted":false,"error":"relay job conflict or spool unavailable"})
+		switch {
+		case errors.Is(err,ErrQuotaExceeded):
+			http.Error(w,"relay spool quota reached",http.StatusTooManyRequests)
+		case errors.Is(err,ErrConflict):
+			relayJSON(w,http.StatusConflict,map[string]any{"accepted":false,"error":"relay job conflicts with an existing lease"})
+		default:
+			relayJSON(w,http.StatusServiceUnavailable,map[string]any{"accepted":false,"error":"relay spool unavailable"})
+		}
 		return
 	}
 	relayJSON(w,http.StatusAccepted,map[string]any{"accepted":true,"job_id":job.ID,"expires_at":job.ExpiresAt})
