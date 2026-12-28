@@ -8,7 +8,9 @@ import (
 	"time"
 )
 
-const maxOfferBytes = 16 << 10\nvar errBodyTooLarge = errors.New("federation relay request body too large")
+const maxOfferBytes = 16 << 10
+
+var errBodyTooLarge = errors.New("federation relay request body too large")
 
 type Server struct {
 	spool *Spool
