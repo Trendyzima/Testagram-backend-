@@ -118,6 +118,12 @@ class InstaBoxVideoIngestInspectionTests(unittest.TestCase):
         self.assertIn("/readyz", command)
         self.assertIn("hmac_key_file=absent", command)
         self.assertIn("cloudflared_binary=absent", command)
+        self.assertIn("=== WORKSPACE REPOSITORY MIRRORS (READ ONLY METADATA) ===", command)
+        self.assertIn("find /data/workspace", command)
+        self.assertIn('remote get-url', command)
+        self.assertIn("branch --show-current", command)
+        for forbidden in ("git fetch", "git pull", "git push", "git clone", "git reset --hard"):
+            self.assertNotIn(forbidden, command)
         for forbidden in ("docker compose up", "docker compose down", "docker system prune", "rm -rf", "systemctl restart"):
             self.assertNotIn(forbidden, command)
 

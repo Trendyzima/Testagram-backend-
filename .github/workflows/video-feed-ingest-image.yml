@@ -8,6 +8,7 @@ on:
       - 'go.mod'
       - 'go.sum'
       - 'cmd/video-feed-ingest/Dockerfile'
+      - 'docker-compose.yml'
       - '.github/workflows/video-feed-ingest-image.yml'
   workflow_dispatch:
     inputs:
