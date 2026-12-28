@@ -39,6 +39,7 @@ func TestWorkerPersistsRemoteResultAndRetriesOnlyMainAck(t *testing.T){
 	deliverer:=&fakeDeliverer{status:202}
 	worker,err:=NewWorker(spool,main,deliverer);if err!=nil{t.Fatal(err)}
 	if _,err:=worker.ProcessBatch(context.Background());err==nil{t.Fatal("expected durable Main ack failure")}
+	time.Sleep(5100*time.Millisecond)
 	if deliverer.calls!=1||main.executionCalls!=1||main.ackCalls!=1{t.Fatalf("unexpected first attempt: deliver=%d execution=%d ack=%d",deliverer.calls,main.executionCalls,main.ackCalls)}
 	entries,err:=spool.List(time.Now());if err!=nil||len(entries)!=1||entries[0].Result==nil||entries[0].Result.Outcome!="delivered"{t.Fatalf("remote result not durably retained: %+v %v",entries,err)}
 	if _,err:=worker.ProcessBatch(context.Background());err!=nil{t.Fatal(err)}
@@ -64,4 +65,26 @@ func TestWorkerAcknowledgesRetryableRemoteFailureToMain(t *testing.T){
 	worker,_:=NewWorker(spool,main,deliverer)
 	if _,err:=worker.ProcessBatch(context.Background());err!=nil{t.Fatal(err)}
 	if len(main.acks)!=1||main.acks[0].Outcome!="retry"||main.acks[0].HTTPStatus!=503{t.Fatalf("retryable remote failure not acknowledged: %+v",main.acks)}
+}
+
+func TestWorkerDoesNotRepeatAmbiguousPostAfterRestart(t *testing.T){
+	now:=time.Now().UTC();dir:=t.TempDir();spool,err:=NewSpool(dir,1<<20,8);if err!=nil{t.Fatal(err)}
+	job:=testJob("ambiguous_job",now.Add(-time.Second),now.Add(10*time.Minute))
+	if err:=spool.Put(job,now);err!=nil{t.Fatal(err)}
+	if err:=spool.MarkDeliveryStarted(job.ID);err!=nil{t.Fatal(err)}
+	reopened,err:=NewSpool(dir,1<<20,8);if err!=nil{t.Fatal(err)}
+	main:=&fakeMain{};deliverer:=&fakeDeliverer{status:202}
+	worker,_:=NewWorker(reopened,main,deliverer)
+	if _,err:=worker.ProcessBatch(context.Background());err!=nil{t.Fatal(err)}
+	if deliverer.calls!=0||main.executionCalls!=0||main.ackCalls!=1{t.Fatalf("ambiguous delivery was repeated: deliver=%d execution=%d ack=%d",deliverer.calls,main.executionCalls,main.ackCalls)}
+	if main.acks[0].Outcome!="retry"||main.acks[0].HTTPStatus!=0{t.Fatalf("ambiguous delivery must be acknowledged as retry: %+v",main.acks[0])}
+	entries,err:=reopened.List(time.Now());if err!=nil||len(entries)!=0{t.Fatalf("ambiguous job was not removed after durable Main ack: %+v %v",entries,err)}
+}
+
+func TestSpoolRetryBackoffIsDurableAndBounded(t *testing.T){
+	now:=time.Now().UTC();spool,err:=NewSpool(t.TempDir(),1<<20,8);if err!=nil{t.Fatal(err)}
+	job:=testJob("backoff_job",now.Add(-time.Second),now.Add(10*time.Minute));if err:=spool.Put(job,now);err!=nil{t.Fatal(err)}
+	for i:=0;i<5;i++{if err:=spool.ScheduleRetry(job.ID,now);err!=nil{t.Fatal(err)}}
+	entries,err:=spool.List(now);if err!=nil||len(entries)!=1{t.Fatalf("retry metadata missing: %+v %v",entries,err)}
+	if entries[0].RetryCount!=5||!entries[0].NextAttemptAt.Equal(job.ExpiresAt){t.Fatalf("retry schedule was not capped at expiry: %+v",entries[0])}
 }
