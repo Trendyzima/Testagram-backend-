@@ -1,11 +1,8 @@
 name: Wake InstaBox for isolated video-ingest deployment
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'scripts/instabox-video-ingest-wake.py'
-      - '.github/workflows/instabox-video-ingest-wake.yml'
+  repository_dispatch:
+    types: [blueski-video-ingest-wake]
 
 permissions:
   contents: read
@@ -23,6 +20,27 @@ jobs:
       INSTABOX_MACHINE_NAME: ${{ vars.INSTABOX_MACHINE_NAME || 'lucky-tiger-0935' }}
     steps:
       - uses: actions/checkout@v7
+      - name: Validate authenticated wake request envelope
+        env:
+          REQUEST_ID: ${{ github.event.client_payload.request_id }}
+          REQUEST_SOURCE: ${{ github.event.client_payload.source }}
+          REQUEST_REASON: ${{ github.event.client_payload.reason }}
+          REQUESTED_AT: ${{ github.event.client_payload.requested_at }}
+        run: |
+          set -euo pipefail
+          [[ "$REQUEST_ID" =~ ^wake_[A-Za-z0-9_-]{16,96}$ ]]
+          [[ "$REQUEST_SOURCE" == "main-worker" ]]
+          [[ "$REQUEST_REASON" == "video_ingest_worker_unreachable" ]]
+          python3 - "$REQUESTED_AT" <<'PY'
+          from datetime import datetime, timezone
+          import sys
+          value = datetime.fromisoformat(sys.argv[1].replace("Z", "+00:00"))
+          if value.tzinfo is None:
+              raise SystemExit("wake request timestamp must include timezone")
+          age = abs((datetime.now(timezone.utc) - value.astimezone(timezone.utc)).total_seconds())
+          if age > 900:
+              raise SystemExit("wake request timestamp is outside the 15-minute acceptance window")
+          PY
       - name: Validate wake helper
         run: python3 -m py_compile scripts/instabox-video-ingest-wake.py
       - name: Wake provider-confirmed idle-paused machine
