@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -105,6 +104,3 @@ func (e ExecutionEnvelope) ValidateInbox()error{
 	return err
 }
 
-func parsePort(value string)int{
-	port,err:=strconv.Atoi(value);if err!=nil{return 0};return port
-}
