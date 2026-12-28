@@ -19,6 +19,7 @@ jobs:
     env:
       INSTABOX_API_KEY: ${{ secrets.INSTABOX_API_KEY }}
       INSTABOX_MACHINE_NAME: ${{ vars.INSTABOX_MACHINE_NAME || 'lucky-tiger-0935' }}
+      FEDERATION_RELAY_ENABLED: ${{ vars.FEDERATION_RELAY_ENABLED || 'false' }}
       INSTABOX_NO_TELEMETRY: "1"
       DO_NOT_TRACK: "1"
     steps:
@@ -58,7 +59,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          source_sha="$(git log -1 --format=%H -- cmd/video-feed-ingest cmd/video-feed-ingest/Dockerfile go.mod go.sum docker-compose.yml .github/workflows/video-feed-ingest-image.yml)"
+          source_sha="$(git log -1 --format=%H -- cmd/video-feed-ingest internal/federationrelay cmd/video-feed-ingest/Dockerfile go.mod go.sum docker-compose.yml .github/workflows/video-feed-ingest-image.yml)"
           [[ "$source_sha" =~ ^[a-f0-9]{40}$ ]] || {
             echo "Could not identify the latest source commit that builds the metadata worker."
             exit 1
@@ -79,39 +80,64 @@ jobs:
           set -euo pipefail
           npm install --global instabox@0.8.924
           instabox --version
-      - name: Validate private-ingest provisioning and route secrets
+      - name: Validate private-ingest provisioning and optional relay secrets
         env:
           VIDEO_INGEST_HMAC_KEY: ${{ secrets.VIDEO_INGEST_HMAC_KEY }}
           CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
           VIDEO_INGEST_ACCESS_CLIENT_ID: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_ID }}
           VIDEO_INGEST_ACCESS_CLIENT_SECRET: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_SECRET }}
+          FEDERATION_RELAY_HMAC_KEY: ${{ secrets.FEDERATION_RELAY_HMAC_KEY }}
+          FEDERATION_RELAY_ACCESS_CLIENT_ID: ${{ secrets.FEDERATION_RELAY_ACCESS_CLIENT_ID }}
+          FEDERATION_RELAY_ACCESS_CLIENT_SECRET: ${{ secrets.FEDERATION_RELAY_ACCESS_CLIENT_SECRET }}
         run: |
           python3 - <<'PY'
           import os
-          required = [
-              "VIDEO_INGEST_HMAC_KEY",
-              "CLOUDFLARE_TUNNEL_TOKEN",
-              "VIDEO_INGEST_ACCESS_CLIENT_ID",
-              "VIDEO_INGEST_ACCESS_CLIENT_SECRET",
-          ]
+          required = ["VIDEO_INGEST_HMAC_KEY", "CLOUDFLARE_TUNNEL_TOKEN",
+                      "VIDEO_INGEST_ACCESS_CLIENT_ID", "VIDEO_INGEST_ACCESS_CLIENT_SECRET"]
           missing = [name for name in required if not os.environ.get(name, "").strip()]
           if missing:
               raise SystemExit("Missing backend repository secrets: " + ", ".join(missing))
           if len(os.environ["VIDEO_INGEST_HMAC_KEY"].encode("utf-8")) < 32:
               raise SystemExit("VIDEO_INGEST_HMAC_KEY must contain at least 32 UTF-8 bytes.")
-          print("PASS: all provisioning and route-verification credentials are present; values were not printed.")
+          enabled = os.environ.get("FEDERATION_RELAY_ENABLED", "false").strip().lower()
+          if enabled not in ("true", "false"):
+              raise SystemExit("FEDERATION_RELAY_ENABLED must be true or false.")
+          relay_names = ["FEDERATION_RELAY_HMAC_KEY", "FEDERATION_RELAY_ACCESS_CLIENT_ID", "FEDERATION_RELAY_ACCESS_CLIENT_SECRET"]
+          relay_values = {name: os.environ.get(name, "").strip() for name in relay_names}
+          if enabled == "true":
+              absent = [name for name, value in relay_values.items() if not value]
+              if absent:
+                  raise SystemExit("Federation relay is enabled but required backend secrets are missing: " + ", ".join(absent))
+              if len(relay_values["FEDERATION_RELAY_HMAC_KEY"].encode("utf-8")) < 32:
+                  raise SystemExit("FEDERATION_RELAY_HMAC_KEY must contain at least 32 UTF-8 bytes.")
+              if relay_values["FEDERATION_RELAY_HMAC_KEY"] == os.environ["VIDEO_INGEST_HMAC_KEY"]:
+                  raise SystemExit("Federation relay HMAC key must be distinct from the video-ingest HMAC key.")
+              if relay_values["FEDERATION_RELAY_ACCESS_CLIENT_ID"] == os.environ["VIDEO_INGEST_ACCESS_CLIENT_ID"] or relay_values["FEDERATION_RELAY_ACCESS_CLIENT_SECRET"] == os.environ["VIDEO_INGEST_ACCESS_CLIENT_SECRET"]:
+                  raise SystemExit("Federation relay Access credentials must be distinct from video-ingest Access credentials.")
+          print("PASS: required provisioning secrets and optional relay configuration are consistent; values were not printed.")
           PY
       - name: Compute expected deployment fingerprint
         id: release
         env:
           VIDEO_INGEST_HMAC_KEY: ${{ secrets.VIDEO_INGEST_HMAC_KEY }}
           CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
+          FEDERATION_RELAY_HMAC_KEY: ${{ secrets.FEDERATION_RELAY_HMAC_KEY }}
+          FEDERATION_RELAY_ACCESS_CLIENT_ID: ${{ secrets.FEDERATION_RELAY_ACCESS_CLIENT_ID }}
+          FEDERATION_RELAY_ACCESS_CLIENT_SECRET: ${{ secrets.FEDERATION_RELAY_ACCESS_CLIENT_SECRET }}
           IMAGE_REF: ${{ steps.image.outputs.image_ref }}
         run: |
           set -euo pipefail
           key_hash="$(printf '%s' "$VIDEO_INGEST_HMAC_KEY" | sha256sum | awk '{print $1}')"
           tunnel_hash="$(printf '%s' "$CLOUDFLARE_TUNNEL_TOKEN" | sha256sum | awk '{print $1}')"
-          release_hash="$({ sha256sum docker-compose.yml scripts/prepare-instabox-video-ingest-storage.sh; printf '%s\n' "$key_hash" "$tunnel_hash" "worker-image=$IMAGE_REF" "compose-cli=5.8.1"; } | sha256sum | awk '{print $1}')"
+          relay_key_hash=""
+          relay_id_hash=""
+          relay_secret_hash=""
+          if [[ "$FEDERATION_RELAY_ENABLED" == "true" ]]; then
+            relay_key_hash="$(printf '%s' "$FEDERATION_RELAY_HMAC_KEY" | sha256sum | awk '{print $1}')"
+            relay_id_hash="$(printf '%s' "$FEDERATION_RELAY_ACCESS_CLIENT_ID" | sha256sum | awk '{print $1}')"
+            relay_secret_hash="$(printf '%s' "$FEDERATION_RELAY_ACCESS_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
+          fi
+          release_hash="$({ sha256sum docker-compose.yml scripts/prepare-instabox-video-ingest-storage.sh; printf '%s\\n' "$key_hash" "$tunnel_hash" "$FEDERATION_RELAY_ENABLED" "$relay_key_hash" "$relay_id_hash" "$relay_secret_hash" "worker-image=$IMAGE_REF" "compose-cli=5.8.1"; } | sha256sum | awk '{print $1}')"
           echo "release_sha=$release_hash" >> "$GITHUB_OUTPUT"
       - name: Check whether the worker and tunnel are already healthy
         id: stack
@@ -144,6 +170,9 @@ jobs:
         env:
           VIDEO_INGEST_HMAC_KEY: ${{ secrets.VIDEO_INGEST_HMAC_KEY }}
           CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
+          FEDERATION_RELAY_HMAC_KEY: ${{ secrets.FEDERATION_RELAY_HMAC_KEY }}
+          FEDERATION_RELAY_ACCESS_CLIENT_ID: ${{ secrets.FEDERATION_RELAY_ACCESS_CLIENT_ID }}
+          FEDERATION_RELAY_ACCESS_CLIENT_SECRET: ${{ secrets.FEDERATION_RELAY_ACCESS_CLIENT_SECRET }}
           IMAGE_REF: ${{ steps.image.outputs.image_ref }}
         shell: bash
         run: |
@@ -200,8 +229,11 @@ jobs:
 
           key_file="$RUNNER_TEMP/blueski-ingest-hmac-key"
           tunnel_file="$RUNNER_TEMP/blueski-cloudflare-tunnel-token"
+          relay_key_file="$RUNNER_TEMP/blueski-federation-relay-hmac-key"
+          relay_id_file="$RUNNER_TEMP/blueski-federation-relay-access-id"
+          relay_secret_file="$RUNNER_TEMP/blueski-federation-relay-access-secret"
           env_file="$RUNNER_TEMP/blueski-video-ingest.env"
-          trap 'rm -f "$key_file" "$tunnel_file" "$env_file"' EXIT
+          trap 'rm -f "$key_file" "$tunnel_file" "$relay_key_file" "$relay_id_file" "$relay_secret_file" "$env_file"' EXIT
           python3 - <<'PY'
           import os
           from pathlib import Path
@@ -212,6 +244,14 @@ jobs:
           tunnel.write_bytes(os.environ["CLOUDFLARE_TUNNEL_TOKEN"].encode("utf-8"))
           key.chmod(0o600)
           tunnel.chmod(0o600)
+          if os.environ["FEDERATION_RELAY_ENABLED"] == "true":
+              relay_key = root / "blueski-federation-relay-hmac-key"
+              relay_id = root / "blueski-federation-relay-access-id"
+              relay_secret = root / "blueski-federation-relay-access-secret"
+              relay_key.write_bytes(os.environ["FEDERATION_RELAY_HMAC_KEY"].encode("utf-8"))
+              relay_id.write_bytes(os.environ["FEDERATION_RELAY_ACCESS_CLIENT_ID"].encode("utf-8"))
+              relay_secret.write_bytes(os.environ["FEDERATION_RELAY_ACCESS_CLIENT_SECRET"].encode("utf-8"))
+              for path in (relay_key, relay_id, relay_secret): path.chmod(0o600)
           PY
           cat > "$env_file" <<EOF
           VIDEO_INGEST_IMAGE=$IMAGE_REF
@@ -219,16 +259,33 @@ jobs:
           INGEST_GID=$gid
           TESTAGRAM_INGEST_HMAC_KEY_FILE=/data/blueski-video-ingest/ingest_hmac_key
           CLOUDFLARE_TUNNEL_TOKEN_FILE=/data/blueski-video-ingest/cloudflare_tunnel_token
+          FEDERATION_RELAY_ENABLED=$FEDERATION_RELAY_ENABLED
+          FEDERATION_RELAY_HMAC_KEY_HOST_FILE=/data/blueski-video-ingest/federation_relay_hmac_key
+          FEDERATION_RELAY_ACCESS_CLIENT_ID_HOST_FILE=/data/blueski-video-ingest/federation_relay_access_client_id
+          FEDERATION_RELAY_ACCESS_CLIENT_SECRET_HOST_FILE=/data/blueski-video-ingest/federation_relay_access_client_secret
           EOF
           chmod 0600 "$env_file"
 
           instabox cp "$key_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/ingest_hmac_key"
           instabox cp "$tunnel_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/cloudflare_tunnel_token"
+          if [[ "$FEDERATION_RELAY_ENABLED" == "true" ]]; then
+            instabox cp "$relay_key_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/federation_relay_hmac_key"
+            instabox cp "$relay_id_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/federation_relay_access_client_id"
+            instabox cp "$relay_secret_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/federation_relay_access_client_secret"
+          fi
           instabox cp "$env_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/.env"
           instabox cp docker-compose.yml "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/docker-compose.yml"
           instabox exec "$INSTABOX_MACHINE_NAME" -- bash -lc '
             set -euo pipefail
             chmod 0400 /data/blueski-video-ingest/ingest_hmac_key /data/blueski-video-ingest/cloudflare_tunnel_token
+            for file in federation_relay_hmac_key federation_relay_access_client_id federation_relay_access_client_secret; do
+              path="/data/blueski-video-ingest/$file"
+              if [[ ! -e "$path" ]]; then install -m 0400 /dev/null "$path"; fi
+              [[ -f "$path" && ! -L "$path" ]] || { echo "Unsafe optional federation relay secret file: $file"; exit 1; }
+            done
+            if [[ "$FEDERATION_RELAY_ENABLED" == "true" ]]; then
+              chmod 0400 /data/blueski-video-ingest/federation_relay_hmac_key /data/blueski-video-ingest/federation_relay_access_client_id /data/blueski-video-ingest/federation_relay_access_client_secret
+            fi
             chmod 0600 /data/blueski-video-ingest/.env /data/blueski-video-ingest/docker-compose.yml
             docker compose --env-file /data/blueski-video-ingest/.env -f /data/blueski-video-ingest/docker-compose.yml config --quiet
           '
