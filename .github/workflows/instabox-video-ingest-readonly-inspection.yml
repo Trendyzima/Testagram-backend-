@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      INSTABOX_READONLY_API_KEY: ${{ secrets.INSTABOX_READONLY_API_KEY }}
+      INSTABOX_READONLY_API_KEY: ${{ secrets.INSTABOX_READONLY_API_KEY || secrets.INSTABOX_API_KEY }}
       INSTABOX_API_KEY: ${{ secrets.INSTABOX_API_KEY }}
       INSTABOX_MACHINE_NAME: ${{ vars.INSTABOX_MACHINE_NAME || 'lucky-tiger-0935' }}
     steps:
@@ -46,7 +46,7 @@ jobs:
         run: |
           {
             echo "## InstaBox inspection boundary"
-            echo "- Inventory and machine metadata: GET only, using INSTABOX_READONLY_API_KEY."
+            echo "- Inventory and machine metadata: GET only, using the read-only key when configured, otherwise the existing INSTABOX_API_KEY."
             echo "- Remote command: fixed read-only diagnostics only, using INSTABOX_API_KEY."
             echo "- No wake, start, stop, resume, deploy, image pull, compose mutation, prune, database access or data deletion."
             echo "- No environment variables, secret values, container environment, or raw provider credentials are printed."
