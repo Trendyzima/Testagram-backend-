@@ -103,6 +103,8 @@ jobs:
               raise SystemExit("Video spool must use the persistent /data filesystem")
           if tunnel.get("read_only") is not True or tunnel.get("cap_drop") != ["ALL"]:
               raise SystemExit("Cloudflare Tunnel must use a read-only root and drop all capabilities")
+          if tunnel.get("user") != worker.get("user"):
+              raise SystemExit("Cloudflare Tunnel must run as the spool owner so it can read its mode-0400 token secret")
           if tunnel.get("ports"):
               raise SystemExit("Cloudflare Tunnel connector must not publish any host ports")
           if tunnel.get("mem_limit") not in ("100663296", 100663296):
