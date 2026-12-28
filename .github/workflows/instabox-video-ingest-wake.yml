@@ -201,9 +201,8 @@ jobs:
         run: |
           {
             echo "## InstaBox video-ingest machine lifecycle"
-            echo "- Uses InstaBox's documented auto-resume behavior: a harmless authenticated POST /v1/machines/{id}/exec command wakes an automatically paused machine."
-            echo "- Requires the provider autoSuspendedAt marker and no active cooldown."
-            echo "- Uses a harmless authenticated exec to auto-resume only a provider-confirmed idle pause; max-run cooldowns are respected."
+            echo "- Uses InstaBox's documented auto-resume behavior: a harmless authenticated POST /v1/machines/{id}/exec command wakes a provider-confirmed auto-paused machine."
+            echo "- Requires the provider autoSuspendedAt marker and respects max-run cooldowns."
             echo "- If the isolated worker or tunnel is missing/unhealthy, it provisions only the two approved Compose services using immutable image digests and protected secret files."
             echo "- Verifies the worker's local readiness and the external Cloudflare Access route at ingest.blueski.top."
             echo "- Does not stop, restart, replace, prune, or modify unrelated VPS workloads."
