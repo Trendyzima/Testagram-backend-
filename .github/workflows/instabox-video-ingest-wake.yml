@@ -1,0 +1,40 @@
+name: Wake InstaBox for isolated video-ingest deployment
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/instabox-video-ingest-wake.py'
+      - '.github/workflows/instabox-video-ingest-wake.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: instabox-video-ingest-machine-lifecycle
+  cancel-in-progress: false
+
+jobs:
+  wake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      INSTABOX_API_KEY: ${{ secrets.INSTABOX_API_KEY }}
+      INSTABOX_MACHINE_NAME: ${{ vars.INSTABOX_MACHINE_NAME || 'lucky-tiger-0935' }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Validate wake helper
+        run: python3 -m py_compile scripts/instabox-video-ingest-wake.py
+      - name: Wake provider-confirmed idle-paused machine
+        run: python3 scripts/instabox-video-ingest-wake.py
+      - name: Record lifecycle result
+        if: always()
+        run: |
+          {
+            echo "## InstaBox video-ingest machine lifecycle"
+            echo "- Uses the provider's dedicated POST /v1/machines/{id}/wake endpoint for automatic idle pause."
+            echo "- Requires the provider autoSuspendedAt marker and no active cooldown."
+            echo "- Uses an idempotency key and polls the operation and machine readiness."
+            echo "- Does not stop, restart, replace, prune, or modify unrelated VPS workloads."
+            echo "- This workflow wakes and verifies the machine; it does not claim the video worker or private tunnel is deployed."
+          } >> "$GITHUB_STEP_SUMMARY"
