@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"time"
 )
 
@@ -22,6 +24,9 @@ func NewServer(spool *Spool,auth *Authenticator)(*Server,error){
 	if spool==nil||auth==nil||len(auth.HMACKey)<32||auth.AccessClientID==""||auth.AccessClientSecret==""{
 		return nil,errors.New("federation relay server requires bounded spool and dedicated Access/HMAC credentials")
 	}
+	if auth.NonceDir == "" { auth.NonceDir = filepath.Join(spool.dir, ".nonces") }
+	if err := os.MkdirAll(auth.NonceDir, 0700); err != nil { return nil, err }
+	if err := os.Chmod(auth.NonceDir, 0700); err != nil { return nil, err }
 	return &Server{spool:spool,auth:auth,now:time.Now},nil
 }
 
