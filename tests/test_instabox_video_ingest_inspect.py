@@ -125,11 +125,13 @@ class InstaBoxVideoIngestInspectionTests(unittest.TestCase):
             self.run_main()
         self.assertEqual([call[0] for call in CaptureHandler.calls], ["GET"])
 
-    def test_requires_separate_readonly_and_exec_credentials(self):
+    def test_reuses_existing_full_access_key_when_readonly_key_is_absent(self):
         self.env["INSTABOX_READONLY_API_KEY"] = ""
-        with self.assertRaises(SystemExit):
-            self.run_main()
-        self.assertEqual(CaptureHandler.calls, [])
+        code, output = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertEqual(CaptureHandler.calls[0][2], "exec-test-key")
+        self.assertEqual(CaptureHandler.calls[1][2], "Bearer exec-test-key")
+        self.assertNotIn("exec-test-key", output)
 
     def test_never_prints_credentials(self):
         code, output = self.run_main()
