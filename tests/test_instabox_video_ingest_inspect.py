@@ -30,7 +30,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         type(self).calls.append(("GET", self.path, self.headers.get("X-API-Key")))
         if self.path == "/v1/machines?limit=100":
-            return self._send(200, {"machines": [{"id": "machine_test-123", "name": "testagramdb"}]})
+            return self._send(200, {"machines": [{"id": "machine_test-123", "name": "lucky-tiger-0935"}]})
         if self.path == "/v1/machines/machine_test-123":
             return self._send(200, {
                 "state": type(self).machine_state,
@@ -76,7 +76,7 @@ class InstaBoxVideoIngestInspectionTests(unittest.TestCase):
         self.env = {
             "INSTABOX_READONLY_API_KEY": "readonly-test-key",
             "INSTABOX_API_KEY": "exec-test-key",
-            "INSTABOX_MACHINE_NAME": "testagramdb",
+            "INSTABOX_MACHINE_NAME": "lucky-tiger-0935",
         }
 
     def run_main(self):
