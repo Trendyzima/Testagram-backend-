@@ -68,6 +68,18 @@ jobs:
           sbom: true
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Verify commit-specific tag resolves to the published manifest digest
+        env:
+          EXPECTED_DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/trendyzima/testagram-video-feed-ingest:sha-${GITHUB_SHA}"
+          actual="$(docker buildx imagetools inspect "$image" | awk '$1 == "Digest:" {print $2; exit}')"
+          [[ "$actual" == "$EXPECTED_DIGEST" ]] || {
+            echo "Commit-specific image tag does not resolve to the BuildKit-published digest."
+            exit 1
+          }
+          echo "PASS: commit-specific worker image tag resolves to $actual"
       - name: Report immutable image reference
         env:
           DIGEST: ${{ steps.image.outputs.digest }}

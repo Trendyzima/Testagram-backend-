@@ -23,6 +23,8 @@ jobs:
       DO_NOT_TRACK: "1"
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - name: Validate authenticated wake request envelope
         env:
           REQUEST_ID: ${{ github.event.client_payload.request_id }}
@@ -44,6 +46,30 @@ jobs:
           if age > 900:
               raise SystemExit("wake request timestamp is outside the 15-minute acceptance window")
           PY
+      - uses: docker/setup-buildx-action@v4
+      - name: Authenticate to GHCR for immutable image resolution
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Resolve the image published for this exact backend commit
+        id: image
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_sha="$(git log -1 --format=%H -- cmd/video-feed-ingest cmd/video-feed-ingest/Dockerfile go.mod go.sum docker-compose.yml .github/workflows/video-feed-ingest-image.yml)"
+          [[ "$source_sha" =~ ^[a-f0-9]{40}$ ]] || {
+            echo "Could not identify the latest source commit that builds the metadata worker."
+            exit 1
+          }
+          image="ghcr.io/trendyzima/testagram-video-feed-ingest:sha-$source_sha"
+          echo "Worker source commit: $source_sha"
+          digest="$(docker buildx imagetools inspect "$image" | awk '$1 == "Digest:" {print $2; exit}')"
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          image_ref="ghcr.io/trendyzima/testagram-video-feed-ingest@$digest"
+          echo "image_ref=$image_ref" >> "$GITHUB_OUTPUT"
+          echo "Resolved immutable worker image: $image_ref"
       - name: Validate wake helper
         run: python3 -m py_compile scripts/instabox-video-ingest-wake.py
       - name: Wake provider-confirmed idle-paused machine
@@ -80,11 +106,12 @@ jobs:
         env:
           VIDEO_INGEST_HMAC_KEY: ${{ secrets.VIDEO_INGEST_HMAC_KEY }}
           CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
+          IMAGE_REF: ${{ steps.image.outputs.image_ref }}
         run: |
           set -euo pipefail
           key_hash="$(printf '%s' "$VIDEO_INGEST_HMAC_KEY" | sha256sum | awk '{print $1}')"
           tunnel_hash="$(printf '%s' "$CLOUDFLARE_TUNNEL_TOKEN" | sha256sum | awk '{print $1}')"
-          release_hash="$({ sha256sum docker-compose.yml scripts/prepare-instabox-video-ingest-storage.sh; printf '%s\n' "$key_hash" "$tunnel_hash" "worker-image=ghcr.io/trendyzima/testagram-video-feed-ingest@sha256:09a7be7185933e4b32a46abd88d3dfa4d350212daebfe6e81248186123dbdb49" "compose-cli=5.8.1"; } | sha256sum | awk '{print $1}')"
+          release_hash="$({ sha256sum docker-compose.yml scripts/prepare-instabox-video-ingest-storage.sh; printf '%s\n' "$key_hash" "$tunnel_hash" "worker-image=$IMAGE_REF" "compose-cli=5.8.1"; } | sha256sum | awk '{print $1}')"
           echo "release_sha=$release_hash" >> "$GITHUB_OUTPUT"
       - name: Check whether the worker and tunnel are already healthy
         id: stack
@@ -117,14 +144,27 @@ jobs:
         env:
           VIDEO_INGEST_HMAC_KEY: ${{ secrets.VIDEO_INGEST_HMAC_KEY }}
           CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
+          IMAGE_REF: ${{ steps.image.outputs.image_ref }}
         shell: bash
         run: |
           set -euo pipefail
           remote_ids="$(instabox exec "$INSTABOX_MACHINE_NAME" -- bash -lc '
             set -euo pipefail
             mountpoint -q /data
-            test ! -L /data/blueski-video-ingest
-            install -d -m 0700 /data/blueski-video-ingest
+            root=/data/blueski-video-ingest
+            if [[ -L "$root" ]]; then
+              echo "Refusing symlinked worker storage root."
+              exit 1
+            fi
+            if [[ -e "$root" ]]; then
+              [[ -d "$root" ]] || { echo "Worker storage root is not a directory."; exit 1; }
+              [[ "$(stat -c '%u:%g' "$root")" == "$(id -u):$(id -g)" ]] || {
+                echo "Existing worker storage root has unexpected ownership; refusing to modify it."
+                exit 1
+              }
+            else
+              install -d -m 0700 "$root"
+            fi
             printf "%s:%s\n" "$(id -u)" "$(id -g)"
           ')"
           ids="$(printf '%s\n' "$remote_ids" | grep -Eo '[0-9]+:[0-9]+' | tail -n 1)"
@@ -174,7 +214,7 @@ jobs:
           tunnel.chmod(0o600)
           PY
           cat > "$env_file" <<EOF
-          VIDEO_INGEST_IMAGE=ghcr.io/trendyzima/testagram-video-feed-ingest@sha256:09a7be7185933e4b32a46abd88d3dfa4d350212daebfe6e81248186123dbdb49
+          VIDEO_INGEST_IMAGE=$IMAGE_REF
           INGEST_UID=$uid
           INGEST_GID=$gid
           TESTAGRAM_INGEST_HMAC_KEY_FILE=/data/blueski-video-ingest/ingest_hmac_key
