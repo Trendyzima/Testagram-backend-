@@ -406,12 +406,12 @@ jobs:
           print("SIGNATURE=" + signature)
           PY
           source wake-ack-headers.env
-          curl --fail --silent --show-error --max-time 12 \\
-            --request POST "https://api.blueski.top/api/internal/instabox/wake/ack" \\
-            --header "Content-Type: application/json" \\
-            --header "X-Testagram-Timestamp: $TIMESTAMP" \\
-            --header "X-Testagram-Nonce: $NONCE" \\
-            --header "X-Testagram-Signature: $SIGNATURE" \\
+          curl --fail --silent --show-error --max-time 12 \
+            --request POST "https://api.blueski.top/api/internal/instabox/wake/ack" \
+            --header "Content-Type: application/json" \
+            --header "X-Testagram-Timestamp: $TIMESTAMP" \
+            --header "X-Testagram-Nonce: $NONCE" \
+            --header "X-Testagram-Signature: $SIGNATURE" \
             --data-binary @wake-ack.json
           echo "Main D1 acknowledged the completed Instabox wake request."
       - name: Record lifecycle result
