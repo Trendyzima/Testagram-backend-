@@ -165,7 +165,7 @@ func (s *Spool) List(now time.Time)([]Entry,error){
 }
 
 func (s *Spool) SetResult(id string,result Result,now time.Time)error{
-	if !jobIDPattern.MatchString(id)||!now.Before(result.AcknowledgedAt.Add(time.Second)) ||
+	if !jobIDPattern.MatchString(id)||result.AcknowledgedAt.IsZero()||result.AcknowledgedAt.After(now.Add(time.Minute)) ||
 		(result.Outcome!="delivered"&&result.Outcome!="retry"&&result.Outcome!="dead"&&result.Outcome!="expired") ||
 		(result.Outcome=="delivered"&&(result.HTTPStatus<200||result.HTTPStatus>299)) {
 		return errors.New("invalid federation relay result")
