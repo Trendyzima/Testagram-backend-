@@ -179,11 +179,22 @@ jobs:
           VIDEO_INGEST_ACCESS_CLIENT_SECRET: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_SECRET }}
         run: |
           set -euo pipefail
-          response="$(curl --fail --silent --show-error --max-time 20 \
-            -H "CF-Access-Client-Id: $VIDEO_INGEST_ACCESS_CLIENT_ID" \
-            -H "CF-Access-Client-Secret: $VIDEO_INGEST_ACCESS_CLIENT_SECRET" \
-            https://ingest.blueski.top/readyz)"
-          printf '%s' "$response" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("ready") is True and d.get("role")=="metadata-ingest" else 1)'
+          verified=false
+          for attempt in $(seq 1 12); do
+            if response="$(curl --fail --silent --show-error --max-time 10 \
+              -H "CF-Access-Client-Id: $VIDEO_INGEST_ACCESS_CLIENT_ID" \
+              -H "CF-Access-Client-Secret: $VIDEO_INGEST_ACCESS_CLIENT_SECRET" \
+              https://ingest.blueski.top/readyz 2>/dev/null)" &&
+              printf '%s' "$response" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("ready") is True and d.get("role")=="metadata-ingest" else 1)'; then
+              verified=true
+              break
+            fi
+            sleep 5
+          done
+          [[ "$verified" == "true" ]] || {
+            echo "Cloudflare Access probe failed. Confirm the tunnel's remote ingress route is http://video-feed-ingest:8788 and the service-token policy matches the supplied credentials."
+            exit 1
+          }
           echo "PASS: private Cloudflare Access route reaches the ready metadata-only VPS worker."
       - name: Record lifecycle result
         if: always()
