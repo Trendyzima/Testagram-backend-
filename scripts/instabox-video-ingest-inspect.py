@@ -21,9 +21,19 @@ hostname
 date -u +'%Y-%m-%dT%H:%M:%SZ'
 uname -srmo
 uptime
-printf '%s\\n' '=== CAPACITY ==='
-df -h / /var/lib/testagram-video-ingest/spool 2>&1
+printf '%s\\n' '=== CAPACITY AND /data ==='
+df -hT / /data /var/lib/testagram-video-ingest/spool 2>&1
 free -h 2>&1
+if test -d /data; then
+  du -x -h --max-depth=1 /data 2>&1 | head -n 40
+  find /data -mindepth 1 -maxdepth 2 -type d -printf 'data_dir=%u:%g mode=%m path=%p\\n' 2>/dev/null | head -n 80
+else
+  printf '%s\\n' 'data_mount=absent'
+fi
+printf '%s\\n' '=== PROCESSES (NO COMMAND-LINE ARGUMENTS) ==='
+ps -eo pid,ppid,user,stat,comm --sort=pid | head -n 100
+printf '%s\\n' '=== PORT 3000 LISTENER ==='
+ss -ltnp 'sport = :3000' 2>&1
 printf '%s\\n' '=== DOCKER ==='
 docker version --format 'server={{.Server.Version}}' 2>&1
 docker ps -a --no-trunc --format 'container={{.Names}} image={{.Image}} status={{.Status}} ports={{.Ports}}' 2>&1
