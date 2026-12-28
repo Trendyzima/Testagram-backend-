@@ -85,7 +85,7 @@ jobs:
           value = datetime.fromisoformat(sys.argv[1].replace("Z", "+00:00"))
           if value.tzinfo is None:
               raise SystemExit("wake request timestamp must include timezone")
-          age = abs((datetime.now(timezone.utc) - value.astimezone(timezone.utc)).total_seconds())
+          age = (datetime.now(timezone.utc) - value.astimezone(timezone.utc)).total_seconds()
           if age < -60 or age > 86400:
               raise SystemExit("wake request timestamp is outside the 24-hour retry window")
           PY
