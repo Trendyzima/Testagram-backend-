@@ -26,8 +26,8 @@ df -hT / /data /var/lib/testagram-video-ingest/spool 2>&1
 free -h 2>&1
 if test -d /data; then
   du -x -h --max-depth=1 /data 2>&1 | head -n 40
-  printf '%s\\n' '=== /data TOP-LEVEL ENTRIES (METADATA ONLY) ==='
-  find /data -mindepth 1 -maxdepth 1 -printf 'entry_type=%y owner=%u:%g mode=%m bytes=%s path=%p\\n' 2>/dev/null | head -n 100
+  printf '%s\n' '=== /data TOP-LEVEL ENTRIES (METADATA ONLY) ==='
+  find /data -mindepth 1 -maxdepth 1 -printf 'entry_type=%y owner=%u:%g mode=%m bytes=%s path=%p\n' 2>/dev/null | head -n 100
   find /data -mindepth 1 -maxdepth 2 -type d -printf 'data_dir=%u:%g mode=%m path=%p\n' 2>/dev/null | head -n 80
 else
   printf '%s\n' 'data_mount=absent'
