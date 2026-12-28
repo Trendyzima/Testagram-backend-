@@ -68,20 +68,58 @@ func TestSpoolExpiresAndRemovesManifest(t *testing.T) {
 	}
 }
 
-func TestSpoolEnforcesFileAndByteQuotas(t *testing.T) {
+func TestSpoolEvictsOldestManifestFirstWhenQuotaIsReached(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "spool")
-	s, err := NewSpool(dir, maxManifest, 1)
+	s, err := NewSpool(dir, maxManifest, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	now := time.Now()
-	m := Manifest{JobID: "job_1234567890123456", BlogID: "123456789012345", CreatedAt: now, ExpiresAt: now.Add(time.Hour), Candidates: []Candidate{}}
-	if err := s.Put(m, now); err != nil {
+	now := time.Now().UTC()
+	oldest := Manifest{JobID: "job_1234567890123456", BlogID: "123456789012345", CreatedAt: now, ExpiresAt: now.Add(time.Hour)}
+	newer := Manifest{JobID: "job_2234567890123456", BlogID: "123456789012345", CreatedAt: now.Add(time.Minute), ExpiresAt: now.Add(time.Hour)}
+	newest := Manifest{JobID: "job_3234567890123456", BlogID: "123456789012345", CreatedAt: now.Add(2*time.Minute), ExpiresAt: now.Add(time.Hour)}
+	for _, manifest := range []Manifest{oldest, newer} {
+		if err := s.Put(manifest, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Put(newest, now); err != nil {
+		t.Fatalf("newest manifest should be admitted after FIFO eviction: %v", err)
+	}
+	if _, err := os.Stat(s.path(oldest.JobID)); !os.IsNotExist(err) {
+		t.Fatalf("oldest manifest should be evicted first: %v", err)
+	}
+	for _, id := range []string{newer.JobID, newest.JobID} {
+		if _, err := os.Stat(s.path(id)); err != nil {
+			t.Fatalf("newer manifest %s should remain: %v", id, err)
+		}
+	}
+	_, files, err := s.Usage()
+	if err != nil || files != 2 {
+		t.Fatalf("expected two retained manifests, files=%d err=%v", files, err)
+	}
+}
+
+func TestSpoolEvictsOldestUntilByteQuotaFits(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "spool")
+	s, err := NewSpool(dir, maxManifest, 10)
+	if err != nil {
 		t.Fatal(err)
 	}
-	m.JobID = "job_2234567890123456"
-	if err := s.Put(m, now); err == nil || !strings.Contains(err.Error(), "quota") {
-		t.Fatalf("expected quota error, got %v", err)
+	now := time.Now().UTC()
+	oldest := Manifest{JobID: "job_4234567890123456", BlogID: "123456789012345", CreatedAt: now, ExpiresAt: now.Add(time.Hour), Candidates: []Candidate{{Title: strings.Repeat("a", 1000)}}}
+	newer := Manifest{JobID: "job_5234567890123456", BlogID: "123456789012345", CreatedAt: now.Add(time.Minute), ExpiresAt: now.Add(time.Hour)}
+	if err := s.Put(oldest, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Put(newer, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(s.path(oldest.JobID)); !os.IsNotExist(err) {
+		t.Fatalf("oldest manifest should be evicted to satisfy byte quota: %v", err)
+	}
+	if _, err := os.Stat(s.path(newer.JobID)); err != nil {
+		t.Fatalf("newer manifest should remain: %v", err)
 	}
 }
 
