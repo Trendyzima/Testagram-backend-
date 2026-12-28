@@ -74,6 +74,7 @@ func (s *Server) handleOffer(w http.ResponseWriter,r *http.Request){
 	if err:=dec.Decode(&extra);err!=io.EOF{http.Error(w,"invalid relay job document",http.StatusBadRequest);return}
 	now:=s.now()
 	if err:=job.Validate(now);err!=nil{http.Error(w,"invalid relay job",http.StatusBadRequest);return}
+	if existing,err:=s.spool.List(now);err!=nil{relayJSON(w,http.StatusServiceUnavailable,map[string]any{"accepted":false,"error":"relay spool unavailable"});return}else{for _,entry:=range existing{if entry.Job.ID==job.ID&&entry.Job==job{relayJSON(w,http.StatusOK,map[string]any{"accepted":true,"job_id":job.ID,"expires_at":job.ExpiresAt});return}}}
 	if err:=s.spool.Put(job,now);err!=nil{
 		switch {
 		case errors.Is(err,ErrQuotaExceeded):
