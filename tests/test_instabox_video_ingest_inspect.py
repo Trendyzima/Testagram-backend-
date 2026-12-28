@@ -96,12 +96,12 @@ class InstaBoxVideoIngestInspectionTests(unittest.TestCase):
                 else:
                     os.environ[key] = value
 
-    def test_uses_readonly_inventory_then_fixed_readonly_exec(self):
+    def test_uses_scoped_machine_read_then_fixed_exec(self):
         code, output = self.run_main()
         self.assertEqual(code, 0)
         self.assertIn("video_worker_container=absent", output)
         self.assertEqual([call[0] for call in CaptureHandler.calls], ["GET", "POST"])
-        self.assertEqual(CaptureHandler.calls[0][2], "readonly-test-key")
+        self.assertEqual(CaptureHandler.calls[0][1], "/v1/machines/lucky-tiger-0935")
         self.assertEqual(CaptureHandler.calls[0][2], "readonly-test-key")
         method, path, auth, body = CaptureHandler.calls[1]
         self.assertEqual(method, "POST")
