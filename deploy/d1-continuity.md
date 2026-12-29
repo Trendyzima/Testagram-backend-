@@ -48,3 +48,19 @@ Only after the ingress path, journal readiness, HMAC agreement and durable resta
 - The VPS accepts authenticated quota signals and persists resource-specific takeover state. A remotely callable recovery/failback workflow is not yet wired.
 - Replay still runs from the Worker scheduled replay path; full failure-injection and end-to-end VPS restart/replay verification remain required.
 - This document describes staged deployment instructions. It is not evidence that the VPS has been changed or that the new services are already running.
+
+## Free-tier capacity governor
+
+The VPS is a bounded shock absorber, not extra free database capacity. Keep provider budgets and local container/storage limits separate:
+
+- **D1:** the Worker classifies exact daily row-read and row-write exhaustion independently. Read and write lifecycle states remain isolated. The quota controller uses warning/critical policy thresholds (70%/90%) only when supplied with fresh usage evidence; estimated or stale counters are advisory/unknown and cannot authorize takeover or failback. A hard-limit error can activate only the exact named resource.
+- **At warning (70%):** defer optional Blogger/YouTube discovery, metadata backfills and nonessential refreshes; coalesce duplicate jobs and avoid increasing concurrency.
+- **At critical (90%):** pause nonessential background writes and scans, reduce scheduled batches, lengthen refresh cadence and preserve capacity for interactive, security and account-critical primary operations.
+- **At hard exhaustion:** do not retry the exhausted D1 resource in a loop. Only the explicitly allowlisted reaction journal operation is accepted on VPS for row-write exhaustion. Read exhaustion is currently signalled and recorded, but there is no public-read snapshot fallback yet; public feed requests therefore fail closed rather than being served from unverified or private data.
+- **VPS storage:** the video spool is byte/file bounded and expires candidates after four hours. The journal is capped at 1,000 commands and a 1 MiB state file; nonces expire after ten minutes and terminal commands after seven days. Pending accepted commands are never evicted to free space. When full, the journal rejects new work instead of silently losing accepted commands.
+- **Container resources:** video staging is capped at 256 MiB/32 PIDs/0.50 CPU; journal at 128 MiB/16 PIDs/0.25 CPU; gateway at 96 MiB/16 PIDs/0.25 CPU; tunnel at 96 MiB/32 PIDs/0.25 CPU. All remain non-root, read-only, capability-dropped and restart-bounded, with bounded container logs. These are hard ceilings, not quotas to consume routinely.
+- **Blogger and Google:** keep scheduled due-work caps, per-account concurrency and retry backoff. Publishing continues through each member's own Blogger blog; the VPS does not take ownership of media or publishing.
+- **GitHub Actions:** repository events and CI only. No per-member activity is sent to Actions.
+
+Do not claim proactive provider quota monitoring is deployed until a trustworthy provider usage source is connected and its freshness/limits are verified. The Worker currently has no authoritative live account-wide D1 usage feed. Do not calculate fake percentage values from request counts. Free-tier limits and pricing can change; alert on measured usage and preserve an explicit operational headroom margin.
+
