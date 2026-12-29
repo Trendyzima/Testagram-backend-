@@ -31,7 +31,7 @@ func proxyFor(target *url.URL) *httputil.ReverseProxy {
 		MaxIdleConns: 32,
 		MaxIdleConnsPerHost: 8,
 		IdleConnTimeout: 30 * time.Second,
-		ResponseHeaderTimeout: 8 * time.Second,
+		ResponseHeaderTimeout: 30 * time.Second,
 	}
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -72,8 +72,7 @@ func run() error {
 	if err != nil { return err }
 	server := &http.Server{
 		Addr: addr, Handler: handlers(journal, ingest),
-		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 12 * time.Second,
-		WriteTimeout: 12 * time.Second, IdleTimeout: 30 * time.Second,
+		ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second,
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
