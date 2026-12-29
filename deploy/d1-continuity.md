@@ -13,6 +13,25 @@ This is a bounded continuity sidecar, not a replacement database or a general AP
 
 The journal currently has a 1,000-command bound, a 1 MiB state-file bound, a 24-hour command lifetime and seven-day terminal-record retention. Capacity exhaustion returns an error; it must never evict pending accepted commands.
 
+## Required credentials and secret ownership
+
+Provision these through each provider's secret manager; never paste secret values into a PR, issue, workflow log or chat.
+
+| Owner | Secret / setting | Purpose |
+|---|---|---|
+| Main Worker | `BLUESKI_ACTIONS_WEBHOOK_TOKEN` | GitHub repository-dispatch authentication to this Backend repository. Use a narrowly scoped token with repository Contents: write permission, and an expiry/rotation policy. |
+| Main Worker + Backend Actions | `D1_JOURNAL_HMAC_KEY` | Identical random HMAC key for Worker-to-journal request signing and journal verification; at least 32 bytes. |
+| Main Worker + Backend Actions | `VIDEO_INGEST_HMAC_KEY` | Existing video-ingest and wake-ack signing key; preserve the existing value. |
+| Backend Actions | `INSTABOX_API_KEY` | Provider machine wake and lifecycle API authentication. |
+| Backend Actions + VPS | `CLOUDFLARE_TUNNEL_TOKEN` | Existing outbound tunnel identity; preserve the current tunnel and hostname. |
+| Main Worker + Backend Actions | `VIDEO_INGEST_ACCESS_CLIENT_ID`, `VIDEO_INGEST_ACCESS_CLIENT_SECRET` | Existing Access service-token pair for private ingress. |
+| Main Worker | `D1_JOURNAL_ACCESS_CLIENT_ID`, `D1_JOURNAL_ACCESS_CLIENT_SECRET` | Access service-token pair for the journal endpoint. |
+| Backend Actions (only when relay is explicitly enabled) | `FEDERATION_RELAY_HMAC_KEY`, `FEDERATION_RELAY_ACCESS_CLIENT_ID`, `FEDERATION_RELAY_ACCESS_CLIENT_SECRET` | Separate relay credentials; never reuse video-ingest or journal keys. |
+
+The Backend wake workflow also uses `vars.INSTABOX_MACHINE_NAME` (defaults to `lucky-tiger-0935`) and `vars.FEDERATION_RELAY_ENABLED` (defaults to false). GHCR image pulls use the workflow's read-only `GITHUB_TOKEN`.
+
+The Worker dispatch token is not the D1 journal HMAC key. Keep them distinct. Do not overwrite existing credentials or rotate an existing encryption root as part of this deployment. The GitHub integration used for repository code and CI cannot create or inspect Actions secret values; provisioning must happen through the repository's approved secret-management path. Only secret names and configuration status should be reported.
+
 ## Required VPS preparation
 
 1. Set `VIDEO_INGEST_IMAGE` to the already-approved immutable GHCR image reference.
