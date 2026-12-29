@@ -19,7 +19,7 @@ Provision these through each provider's secret manager; never paste secret value
 
 | Owner | Secret / setting | Purpose |
 |---|---|---|
-| Main Worker | `BLUESKI_ACTIONS_WEBHOOK_TOKEN` | GitHub repository-dispatch authentication to this Backend repository. Use a narrowly scoped token with repository Contents: write permission, and an expiry/rotation policy. |
+| Main repository Actions secret, staged to Main Worker | `BLUESKI_ACTIONS_WEBHOOK_TOKEN` | GitHub repository-dispatch authentication to this Backend repository. Use a narrowly scoped token with repository Contents: write permission, and an expiry/rotation policy. The Worker deploy workflow preserves the existing value and only stages a missing binding during explicitly approved secret sync. |
 | Main Worker + Backend Actions | `D1_JOURNAL_HMAC_KEY` | Identical random HMAC key for Worker-to-journal request signing and journal verification; at least 32 bytes. |
 | Main Worker + Backend Actions | `VIDEO_INGEST_HMAC_KEY` | Existing video-ingest and wake-ack signing key; preserve the existing value. |
 | Backend Actions | `INSTABOX_API_KEY` | Provider machine wake and lifecycle API authentication. |
