@@ -30,7 +30,7 @@ Provision these through each provider's secret manager; never paste secret value
 
 The Backend wake workflow also uses `vars.INSTABOX_MACHINE_NAME` (defaults to `lucky-tiger-0935`) and `vars.FEDERATION_RELAY_ENABLED` (defaults to false). GHCR image pulls use the workflow's read-only `GITHUB_TOKEN`.
 
-The Worker dispatch token is not the D1 journal HMAC key. Keep them distinct. Do not overwrite existing credentials or rotate an existing encryption root as part of this deployment. The GitHub integration used for repository code and CI cannot create or inspect Actions secret values; provisioning must happen through the repository's approved secret-management path. Only secret names and configuration status should be reported.
+The Worker dispatch token is not the D1 journal HMAC key. Keep them distinct. The D1 journal and video-ingest HMAC keys must also be distinct. Do not overwrite existing credentials or rotate an existing encryption root as part of this deployment. The GitHub integration used for repository code and CI cannot create or inspect Actions secret values; provisioning must happen through the repository's approved secret-management path. Only secret names and configuration status should be reported.
 
 ## Required VPS preparation
 
