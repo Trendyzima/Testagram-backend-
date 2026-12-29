@@ -64,3 +64,11 @@ The VPS is a bounded shock absorber, not extra free database capacity. Keep prov
 
 Do not claim proactive provider quota monitoring is deployed until a trustworthy provider usage source is connected and its freshness/limits are verified. The Worker currently has no authoritative live account-wide D1 usage feed. Do not calculate fake percentage values from request counts. Free-tier limits and pricing can change; alert on measured usage and preserve an explicit operational headroom margin.
 
+
+## Full-capacity disposal and Blogger ownership
+
+Do not implement a generic "delete oldest file" routine across VPS storage. The journal is essential continuity state: pending and leased accepted commands are never eviction candidates. When its hard cap is reached, prune only expired nonces and terminal metadata within retention, then reject new commands safely. The video spool may reclaim expired temporary files and already acknowledged staging copies; it must retain any unacknowledged item until a successful destination commit is verified. If no safe candidate remains, reject new ingest rather than deleting creator data.
+
+A future public-feed snapshot store must be separate from the journal state file and use its own hard entry/byte caps, short TTL, schema validation, digest verification and atomic persistence. On pressure, expire first and evict only disposable snapshots by LRU/age. If still full, reject the new snapshot. Never delete journal commands, sequence/idempotency state, quota lifecycle state, or creator originals to make room.
+
+Blogger offload applies only to a creator's own content after the creator has authorized publishing to their own connected Blogger blog. Upload/stream directly to that blog, verify the successful Blogger response and canonical reference, reconcile ambiguous outcomes, then reclaim only the temporary VPS staging copy. Do not use Blogger to store public feed snapshots, internal journals, quota telemetry, sessions, reactions or shared platform state. Never move one member's content to another member's blog or the platform Blogger account. This preserves decentralized per-member publishing.
