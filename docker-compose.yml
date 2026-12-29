@@ -63,7 +63,7 @@ services:
       dockerfile: cmd/d1-journal/Dockerfile
     container_name: blueski-d1-journal
     init: true
-    user: "10002:10002"
+    user: "${D1_JOURNAL_UID:?Set D1_JOURNAL_UID}:${D1_JOURNAL_GID:?Set D1_JOURNAL_GID}"
     environment:
       D1_JOURNAL_LISTEN_ADDR: "0.0.0.0:8791"
       D1_JOURNAL_STATE_PATH: "/var/lib/blueski-d1-journal/state.json"
