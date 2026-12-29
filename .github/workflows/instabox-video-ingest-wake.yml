@@ -268,7 +268,9 @@ jobs:
           FEDERATION_RELAY_HMAC_KEY: ${{ secrets.FEDERATION_RELAY_HMAC_KEY }}
           FEDERATION_RELAY_ACCESS_CLIENT_ID: ${{ secrets.FEDERATION_RELAY_ACCESS_CLIENT_ID }}
           FEDERATION_RELAY_ACCESS_CLIENT_SECRET: ${{ secrets.FEDERATION_RELAY_ACCESS_CLIENT_SECRET }}
-          IMAGE_REF: ${{ steps.image.outputs.image_ref }}
+          VIDEO_IMAGE_REF: ${{ steps.image.outputs.video_image_ref }}
+          JOURNAL_IMAGE_REF: ${{ steps.image.outputs.journal_image_ref }}
+          GATEWAY_IMAGE_REF: ${{ steps.image.outputs.gateway_image_ref }}
         shell: bash
         run: |
           set -euo pipefail
