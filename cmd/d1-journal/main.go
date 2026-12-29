@@ -699,6 +699,13 @@ func run() error {
 	path := strings.TrimSpace(os.Getenv("D1_JOURNAL_STATE_PATH"))
 	quotaPath := strings.TrimSpace(os.Getenv("D1_QUOTA_STATE_PATH"))
 	secret := strings.TrimSpace(os.Getenv("D1_JOURNAL_HMAC_KEY"))
+	if secret == "" {
+		if keyPath := strings.TrimSpace(os.Getenv("D1_JOURNAL_HMAC_KEY_FILE")); keyPath != "" {
+			keyBytes, err := os.ReadFile(keyPath)
+			if err != nil { return errors.New("read D1 journal HMAC secret file failed") }
+			secret = strings.TrimSpace(string(keyBytes))
+		}
+	}
 	addr := strings.TrimSpace(os.Getenv("D1_JOURNAL_LISTEN_ADDR"))
 	if addr == "" {
 		addr = "127.0.0.1:8791"
