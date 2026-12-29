@@ -23,6 +23,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/Trendyzima/Testagram-backend-/internal/quota"
 )
 
 const (
@@ -523,7 +525,7 @@ func authorizeRequest(r *http.Request, body []byte, secret string, store *journa
 	return store.consumeNonce(nonce, now)
 }
 
-func handlers(store *journalStore, secret string) http.Handler {
+func handlers(store *journalStore, secret string, lifecycle *quota.LifecycleController) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
@@ -542,6 +544,40 @@ func handlers(store *journalStore, secret string) http.Handler {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
+	})
+	mux.HandleFunc("/v1/continuity/quota-signal", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method_not_allowed"})
+			return
+		}
+		if lifecycle == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "continuity_lifecycle_not_configured"})
+			return
+		}
+		body, err := readBody(r)
+		if err != nil {
+			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "body_too_large"})
+			return
+		}
+		now := time.Now().UTC()
+		if err := authorizeRequest(r, body, secret, store, now); err != nil {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+			return
+		}
+		var input struct {
+			Resource   string `json:"resource"`
+			Window     string `json:"window"`
+			ObservedAt int64  `json:"observed_at"`
+		}
+		if err := decodeStrict(body, &input); err != nil || input.ObservedAt <= 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_quota_signal"})
+			return
+		}
+		if err := lifecycle.Activate(input.Resource, quota.QuotaWindow(input.Window), "worker.d1-error-classifier", time.Unix(input.ObservedAt, 0).UTC()); err != nil {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "quota_signal_rejected"})
+			return
+		}
+		writeJSON(w, http.StatusAccepted, map[string]any{"resource": input.Resource, "state": quota.QuotaTakeover, "accepted": true})
 	})
 	mux.HandleFunc("/v1/journal/commands", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -661,6 +697,7 @@ func loopbackAddress(value string) bool {
 
 func run() error {
 	path := strings.TrimSpace(os.Getenv("D1_JOURNAL_STATE_PATH"))
+	quotaPath := strings.TrimSpace(os.Getenv("D1_QUOTA_STATE_PATH"))
 	secret := strings.TrimSpace(os.Getenv("D1_JOURNAL_HMAC_KEY"))
 	addr := strings.TrimSpace(os.Getenv("D1_JOURNAL_LISTEN_ADDR"))
 	if addr == "" {
@@ -674,7 +711,14 @@ func run() error {
 		return fmt.Errorf("open journal: %w", err)
 	}
 	defer store.Close()
-	server := &http.Server{Addr: addr, Handler: handlers(store, secret), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second}
+	var lifecycle *quota.LifecycleController
+	if quotaPath != "" {
+		if !filepath.IsAbs(quotaPath) { return errors.New("D1 quota state path must be absolute") }
+		quotaStore := &quota.QuotaStateStore{Path: quotaPath}
+		if _, err := quotaStore.Load(); err != nil { return fmt.Errorf("open D1 quota state: %w", err) }
+		lifecycle = &quota.LifecycleController{Store: quotaStore, Policy: quota.QuotaPolicy{WarningFraction: 0.70, CriticalFraction: 0.90, MaxSampleAge: 20 * time.Minute}}
+	}
+	server := &http.Server{Addr: addr, Handler: handlers(store, secret, lifecycle), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	errCh := make(chan error, 1)
