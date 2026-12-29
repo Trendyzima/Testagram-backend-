@@ -120,6 +120,9 @@ jobs:
               raise SystemExit("D1 journal must be private and bounded to 128 MiB and 16 PIDs")
           if not any(v.get("source") == "/data/blueski-d1-journal" for v in journal.get("volumes", [])):
               raise SystemExit("D1 journal state must use its dedicated persistent /data volume")
+          journal_env=journal.get("environment", {})
+          if journal_env.get("D1_PUBLIC_SNAPSHOT_STATE_PATH") != "/var/lib/blueski-d1-journal/public-snapshots.json" or journal_env.get("D1_PUBLIC_SNAPSHOT_STATE_PATH") == journal_env.get("D1_JOURNAL_STATE_PATH"):
+              raise SystemExit("Public snapshots must use a separate bounded state file, never the journal command state file")
           if "d1_journal_hmac_key" not in journal.get("secrets", []):
               raise SystemExit("D1 journal must receive its HMAC key only through a mounted secret")
           if gateway.get("read_only") is not True or gateway.get("cap_drop") != ["ALL"] or gateway.get("user") != "10003:10003":
