@@ -109,7 +109,7 @@ services:
       VIDEO_INGEST_UPSTREAM: "http://video-feed-ingest-app:8789"
     depends_on:
       d1-journal:
-        condition: service_started
+        condition: service_healthy
       video-feed-ingest-app:
         condition: service_started
     expose:
@@ -148,7 +148,7 @@ services:
       - /run/secrets/cloudflare_tunnel_token
     depends_on:
       video-feed-ingest:
-        condition: service_started
+        condition: service_healthy
     secrets:
       - cloudflare_tunnel_token
     read_only: true
