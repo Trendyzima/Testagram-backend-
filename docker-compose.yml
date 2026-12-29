@@ -58,9 +58,7 @@ services:
         max-file: "2"
 
   d1-journal:
-    build:
-      context: .
-      dockerfile: cmd/d1-journal/Dockerfile
+    image: ${D1_JOURNAL_IMAGE:?Set D1_JOURNAL_IMAGE to an immutable GHCR digest}
     container_name: blueski-d1-journal
     init: true
     user: "${D1_JOURNAL_UID:?Set D1_JOURNAL_UID}:${D1_JOURNAL_GID:?Set D1_JOURNAL_GID}"
@@ -97,9 +95,7 @@ services:
   # Keep this Compose service name and port stable for the existing tunnel
   # hostname. Only the two approved continuity path families reach the journal.
   video-feed-ingest:
-    build:
-      context: .
-      dockerfile: cmd/continuity-gateway/Dockerfile
+    image: ${CONTINUITY_GATEWAY_IMAGE:?Set CONTINUITY_GATEWAY_IMAGE to an immutable GHCR digest}
     container_name: testagram-video-feed-ingest
     init: true
     user: "10003:10003"
