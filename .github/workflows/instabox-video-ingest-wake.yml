@@ -129,23 +129,33 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Resolve the image published for this exact backend commit
+      - name: Resolve all images published for this exact backend commit
         id: image
         shell: bash
         run: |
           set -euo pipefail
-          source_sha="$(git log -1 --format=%H -- cmd/video-feed-ingest internal/federationrelay cmd/video-feed-ingest/Dockerfile go.mod go.sum docker-compose.yml .github/workflows/video-feed-ingest-image.yml)"
+          source_sha="$(git log -1 --format=%H -- cmd/video-feed-ingest cmd/d1-journal cmd/continuity-gateway internal/federationrelay internal/quota cmd/video-feed-ingest/Dockerfile cmd/d1-journal/Dockerfile cmd/continuity-gateway/Dockerfile go.mod go.sum docker-compose.yml .github/workflows/video-feed-ingest-image.yml)"
           [[ "$source_sha" =~ ^[a-f0-9]{40}$ ]] || {
-            echo "Could not identify the latest source commit that builds the metadata worker."
+            echo "Could not identify the latest source commit that builds the complete VPS continuity stack."
             exit 1
           }
-          image="ghcr.io/trendyzima/testagram-video-feed-ingest:sha-$source_sha"
-          echo "Worker source commit: $source_sha"
-          digest="$(docker buildx imagetools inspect "$image" | awk '$1 == "Digest:" {print $2; exit}')"
-          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
-          image_ref="ghcr.io/trendyzima/testagram-video-feed-ingest@$digest"
-          echo "image_ref=$image_ref" >> "$GITHUB_OUTPUT"
-          echo "Resolved immutable worker image: $image_ref"
+          resolve() {
+            local image="$1"
+            local digest
+            digest="$(docker buildx imagetools inspect "$image" | awk '$1 == "Digest:" {print $2; exit}')"
+            [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] || {
+              echo "Published image is missing or does not resolve to an immutable digest: $image"
+              exit 1
+            }
+            printf '%s@%s' "${image%%:*}" "$digest"
+          }
+          video_ref="$(resolve "ghcr.io/trendyzima/testagram-video-feed-ingest:sha-$source_sha")"
+          journal_ref="$(resolve "ghcr.io/trendyzima/blueski-d1-journal:sha-$source_sha")"
+          gateway_ref="$(resolve "ghcr.io/trendyzima/blueski-continuity-gateway:sha-$source_sha")"
+          echo "video_image_ref=$video_ref" >> "$GITHUB_OUTPUT"
+          echo "journal_image_ref=$journal_ref" >> "$GITHUB_OUTPUT"
+          echo "gateway_image_ref=$gateway_ref" >> "$GITHUB_OUTPUT"
+          echo "Resolved all three immutable VPS image digests from source commit $source_sha."
       - name: Validate wake helper
         run: python3 -m py_compile scripts/instabox-video-ingest-wake.py
       - name: Wake provider-confirmed idle-paused machine
@@ -203,7 +213,9 @@ jobs:
           FEDERATION_RELAY_HMAC_KEY: ${{ secrets.FEDERATION_RELAY_HMAC_KEY }}
           FEDERATION_RELAY_ACCESS_CLIENT_ID: ${{ secrets.FEDERATION_RELAY_ACCESS_CLIENT_ID }}
           FEDERATION_RELAY_ACCESS_CLIENT_SECRET: ${{ secrets.FEDERATION_RELAY_ACCESS_CLIENT_SECRET }}
-          IMAGE_REF: ${{ steps.image.outputs.image_ref }}
+          VIDEO_IMAGE_REF: ${{ steps.image.outputs.video_image_ref }}
+          JOURNAL_IMAGE_REF: ${{ steps.image.outputs.journal_image_ref }}
+          GATEWAY_IMAGE_REF: ${{ steps.image.outputs.gateway_image_ref }}
         run: |
           set -euo pipefail
           key_hash="$(printf '%s' "$VIDEO_INGEST_HMAC_KEY" | sha256sum | awk '{print $1}')"
@@ -217,7 +229,7 @@ jobs:
             relay_id_hash="$(printf '%s' "$FEDERATION_RELAY_ACCESS_CLIENT_ID" | sha256sum | awk '{print $1}')"
             relay_secret_hash="$(printf '%s' "$FEDERATION_RELAY_ACCESS_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
           fi
-          release_hash="$({ sha256sum docker-compose.yml scripts/prepare-instabox-video-ingest-storage.sh; printf '%s\\n' "$key_hash" "$journal_key_hash" "$tunnel_hash" "$FEDERATION_RELAY_ENABLED" "$relay_key_hash" "$relay_id_hash" "$relay_secret_hash" "worker-image=$IMAGE_REF" "compose-cli=5.8.1"; } | sha256sum | awk '{print $1}')"
+          release_hash="$({ sha256sum docker-compose.yml scripts/prepare-instabox-video-ingest-storage.sh; printf '%s\\n' "$key_hash" "$journal_key_hash" "$tunnel_hash" "$FEDERATION_RELAY_ENABLED" "$relay_key_hash" "$relay_id_hash" "$relay_secret_hash" "video-image=$VIDEO_IMAGE_REF" "journal-image=$JOURNAL_IMAGE_REF" "gateway-image=$GATEWAY_IMAGE_REF" "compose-cli=5.8.1"; } | sha256sum | awk '{print $1}')"
           echo "release_sha=$release_hash" >> "$GITHUB_OUTPUT"
       - name: Check whether the complete continuity stack and tunnel are already healthy
         id: stack
@@ -341,7 +353,9 @@ jobs:
               for path in (relay_key, relay_id, relay_secret): path.chmod(0o600)
           PY
           cat > "$env_file" <<EOF
-          VIDEO_INGEST_IMAGE=$IMAGE_REF
+          VIDEO_INGEST_IMAGE=$VIDEO_IMAGE_REF
+          D1_JOURNAL_IMAGE=$JOURNAL_IMAGE_REF
+          CONTINUITY_GATEWAY_IMAGE=$GATEWAY_IMAGE_REF
           INGEST_UID=$uid
           INGEST_GID=$gid
           D1_JOURNAL_UID=$uid
