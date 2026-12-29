@@ -62,7 +62,7 @@ Only after the ingress path, journal readiness, HMAC agreement and durable resta
 
 ## Current limitations
 
-- Public-read snapshots and D1 read fallback are not implemented.
+- The Worker now stores short-lived, public-only feed snapshots after successful public-feed reads and attempts an exact-page snapshot lookup after a classified D1 daily read-limit failure. The VPS snapshot store is separate from the journal file, capped at 32 entries and 7 MiB of payload, with a five-minute maximum TTL and LRU eviction among disposable snapshots only. A page is snapshot-eligible only when it has at most 100 entries and fits the 256 KiB payload bound. A cache miss or unavailable VPS still fails closed; this path requires production credential provisioning and end-to-end verification.
 - Only reaction writes use the journal; other write operations fail closed.
 - The VPS accepts authenticated quota signals and persists resource-specific takeover state. A remotely callable recovery/failback workflow is not yet wired.
 - Replay still runs from the Worker scheduled replay path; full failure-injection and end-to-end VPS restart/replay verification remain required.
@@ -88,6 +88,6 @@ Do not claim proactive provider quota monitoring is deployed until a trustworthy
 
 Do not implement a generic "delete oldest file" routine across VPS storage. The journal is essential continuity state: pending and leased accepted commands are never eviction candidates. When its hard cap is reached, prune only expired nonces and terminal metadata within retention, then reject new commands safely. The video spool may reclaim expired temporary files and already acknowledged staging copies; it must retain any unacknowledged item until a successful destination commit is verified. If no safe candidate remains, reject new ingest rather than deleting creator data.
 
-A future public-feed snapshot store must be separate from the journal state file and use its own hard entry/byte caps, short TTL, schema validation, digest verification and atomic persistence. On pressure, expire first and evict only disposable snapshots by LRU/age. If still full, reject the new snapshot. Never delete journal commands, sequence/idempotency state, quota lifecycle state, or creator originals to make room.
+The public-feed snapshot store is separate from the journal state file and uses its own hard entry/byte caps, five-minute TTL, strict feed schema validation and atomic persistence. On pressure, expire first and evict only disposable snapshots by LRU/age. If still full, reject the new snapshot. Never delete journal commands, sequence/idempotency state, quota lifecycle state, or creator originals to make room.
 
 Blogger offload applies only to a creator's own content after the creator has authorized publishing to their own connected Blogger blog. Upload/stream directly to that blog, verify the successful Blogger response and canonical reference, reconcile ambiguous outcomes, then reclaim only the temporary VPS staging copy. Do not use Blogger to store public feed snapshots, internal journals, quota telemetry, sessions, reactions or shared platform state. Never move one member's content to another member's blog or the platform Blogger account. This preserves decentralized per-member publishing.
