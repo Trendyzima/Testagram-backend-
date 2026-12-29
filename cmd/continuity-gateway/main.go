@@ -17,7 +17,7 @@ import (
 
 func internalUpstream(raw, expected string) (*url.URL, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || u.Scheme != "http" || u.Host != expected || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+	if err != nil || u.Scheme != "http" || u.Host != expected || u.User != nil || u.Path != "" || u.RawPath != "" || u.RawQuery != "" || u.Fragment != "" {
 		return nil, errors.New("gateway upstream is not the approved internal service")
 	}
 	return u, nil
