@@ -8,6 +8,7 @@ WORKER_ROOT="/data/blueski-video-ingest"
 SPOOL_DIR="/data/blueski-video-ingest/spool"
 FEDERATION_ROOT="/data/blueski-federation-relay"
 FEDERATION_SPOOL_DIR="/data/blueski-federation-relay/spool"
+JOURNAL_ROOT="/data/blueski-d1-journal"
 OWNER_UID="$(id -u)"
 OWNER_GID="$(id -g)"
 MIN_FREE_KIB="262144"
@@ -16,7 +17,7 @@ if ! mountpoint -q "$DATA_ROOT"; then
   echo "/data is not a mounted persistent filesystem; refusing to create spool." >&2
   exit 3
 fi
-for path in "$WORKER_ROOT" "$SPOOL_DIR" "$FEDERATION_ROOT" "$FEDERATION_SPOOL_DIR"; do
+for path in "$WORKER_ROOT" "$SPOOL_DIR" "$FEDERATION_ROOT" "$FEDERATION_SPOOL_DIR" "$JOURNAL_ROOT" "$JOURNAL_ROOT"; do
   if [[ -L "$path" ]]; then
     echo "Refusing symlinked spool path: $path" >&2
     exit 4
@@ -83,6 +84,20 @@ fi
   echo "Federation relay spool ownership or permissions are not secure." >&2
   exit 17
 }
-printf 'PASS: persistent /data mount verified; isolated video and federation relay spools prepared; '
-stat -c 'owner=%u:%g mode=%a path=%n' "$WORKER_ROOT" "$SPOOL_DIR" "$FEDERATION_ROOT" "$FEDERATION_SPOOL_DIR"
+if [[ -e "$JOURNAL_ROOT" ]]; then
+  [[ -d "$JOURNAL_ROOT" ]] || { echo "D1 journal root is not a directory." >&2; exit 18; }
+  [[ "$(stat -c '%u:%g' "$JOURNAL_ROOT")" == "$OWNER_UID:$OWNER_GID" ]] || {
+    echo "Existing D1 journal root has unexpected ownership; refusing to alter durable state." >&2
+    exit 19
+  }
+  chmod 0700 "$JOURNAL_ROOT"
+else
+  install -d -m 0700 "$JOURNAL_ROOT"
+fi
+[[ "$(stat -c '%a:%u:%g' "$JOURNAL_ROOT")" == "700:$OWNER_UID:$OWNER_GID" ]] || {
+  echo "D1 journal state directory ownership or permissions are not secure." >&2
+  exit 20
+}
+printf 'PASS: persistent /data mount verified; isolated video/federation spools and separate D1 journal state directory prepared; '
+stat -c 'owner=%u:%g mode=%a path=%n' "$WORKER_ROOT" "$SPOOL_DIR" "$FEDERATION_ROOT" "$FEDERATION_SPOOL_DIR" "$JOURNAL_ROOT"
 df -h "$DATA_ROOT" | tail -n 1

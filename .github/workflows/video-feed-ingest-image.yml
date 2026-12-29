@@ -1,15 +1,31 @@
-name: Publish isolated video-feed ingestion image
+name: Publish immutable Blueski VPS continuity images
 
 on:
   push:
     branches: [main]
     paths:
       - 'cmd/video-feed-ingest/**'
+      - 'cmd/d1-journal/**'
+      - 'cmd/continuity-gateway/**'
       - 'internal/federationrelay/**'
+      - 'internal/quota/**'
       - 'go.mod'
       - 'go.sum'
-      - 'cmd/video-feed-ingest/Dockerfile'
       - 'docker-compose.yml'
+      - 'scripts/prepare-instabox-video-ingest-storage.sh'
+      - '.github/workflows/video-feed-ingest-image.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'cmd/video-feed-ingest/**'
+      - 'cmd/d1-journal/**'
+      - 'cmd/continuity-gateway/**'
+      - 'internal/federationrelay/**'
+      - 'internal/quota/**'
+      - 'go.mod'
+      - 'go.sum'
+      - 'docker-compose.yml'
+      - 'scripts/prepare-instabox-video-ingest-storage.sh'
       - '.github/workflows/video-feed-ingest-image.yml'
   workflow_dispatch:
     inputs:
@@ -23,21 +39,59 @@ permissions:
   packages: write
 
 concurrency:
-  group: video-feed-ingest-image-release
+  group: blueski-vps-continuity-images-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  publish:
-    if: github.ref == 'refs/heads/main'
+  validate:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v4
+      - name: Build video-ingest image without publishing
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: cmd/video-feed-ingest/Dockerfile
+          push: false
+          platforms: linux/amd64,linux/arm64
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Build D1 journal image without publishing
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: cmd/d1-journal/Dockerfile
+          push: false
+          platforms: linux/amd64,linux/arm64
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Build continuity gateway image without publishing
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: cmd/continuity-gateway/Dockerfile
+          push: false
+          platforms: linux/amd64,linux/arm64
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-qemu-action@v3
       - name: Select immutable release tag
         id: release
         env:
           REQUESTED_TAG: ${{ inputs.release_tag }}
         run: |
+          set -euo pipefail
           RELEASE_TAG="$REQUESTED_TAG"
           if [[ -z "$RELEASE_TAG" ]]; then
             RELEASE_TAG="$(date -u +%Y.%m.%d)-${GITHUB_RUN_NUMBER}"
@@ -54,14 +108,14 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and publish the metadata-only worker
-        id: image
+      - name: Build and publish metadata-only video-ingest worker
+        id: video
         uses: docker/build-push-action@v7
         with:
           context: .
           file: cmd/video-feed-ingest/Dockerfile
           push: true
-          platforms: linux/amd64
+          platforms: linux/amd64,linux/arm64
           tags: |
             ghcr.io/trendyzima/testagram-video-feed-ingest:${{ steps.release.outputs.tag }}
             ghcr.io/trendyzima/testagram-video-feed-ingest:sha-${{ github.sha }}
@@ -69,23 +123,65 @@ jobs:
           sbom: true
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Verify commit-specific tag resolves to the published manifest digest
+      - name: Build and publish bounded D1 journal
+        id: journal
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: cmd/d1-journal/Dockerfile
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: |
+            ghcr.io/trendyzima/blueski-d1-journal:${{ steps.release.outputs.tag }}
+            ghcr.io/trendyzima/blueski-d1-journal:sha-${{ github.sha }}
+          provenance: true
+          sbom: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Build and publish continuity gateway
+        id: gateway
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: cmd/continuity-gateway/Dockerfile
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: |
+            ghcr.io/trendyzima/blueski-continuity-gateway:${{ steps.release.outputs.tag }}
+            ghcr.io/trendyzima/blueski-continuity-gateway:sha-${{ github.sha }}
+          provenance: true
+          sbom: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Verify all commit-specific image tags resolve to published digests
         env:
-          EXPECTED_DIGEST: ${{ steps.image.outputs.digest }}
+          VIDEO_DIGEST: ${{ steps.video.outputs.digest }}
+          JOURNAL_DIGEST: ${{ steps.journal.outputs.digest }}
+          GATEWAY_DIGEST: ${{ steps.gateway.outputs.digest }}
         run: |
           set -euo pipefail
-          image="ghcr.io/trendyzima/testagram-video-feed-ingest:sha-${GITHUB_SHA}"
-          actual="$(docker buildx imagetools inspect "$image" | awk '$1 == "Digest:" {print $2; exit}')"
-          [[ "$actual" == "$EXPECTED_DIGEST" ]] || {
-            echo "Commit-specific image tag does not resolve to the BuildKit-published digest."
-            exit 1
+          verify() {
+            local image="$1" expected="$2"
+            local actual
+            actual="$(docker buildx imagetools inspect "$image" | awk '$1 == "Digest:" {print $2; exit}')"
+            [[ "$actual" == "$expected" ]] || {
+              echo "Commit-specific image tag does not resolve to its BuildKit-published digest: $image"
+              exit 1
+            }
+            echo "PASS: $image resolves to $actual"
           }
-          echo "PASS: commit-specific worker image tag resolves to $actual"
-      - name: Report immutable image reference
+          verify "ghcr.io/trendyzima/testagram-video-feed-ingest:sha-${GITHUB_SHA}" "$VIDEO_DIGEST"
+          verify "ghcr.io/trendyzima/blueski-d1-journal:sha-${GITHUB_SHA}" "$JOURNAL_DIGEST"
+          verify "ghcr.io/trendyzima/blueski-continuity-gateway:sha-${GITHUB_SHA}" "$GATEWAY_DIGEST"
+      - name: Report immutable image references
         env:
-          DIGEST: ${{ steps.image.outputs.digest }}
-          OWNER: trendyzima
+          VIDEO_DIGEST: ${{ steps.video.outputs.digest }}
+          JOURNAL_DIGEST: ${{ steps.journal.outputs.digest }}
+          GATEWAY_DIGEST: ${{ steps.gateway.outputs.digest }}
         run: |
-          test -n "$DIGEST"
-          echo "Published worker image digest: ghcr.io/$OWNER/testagram-video-feed-ingest@$DIGEST"
-          echo "Use this digest as VIDEO_INGEST_IMAGE on the VPS; do not deploy the mutable latest tag."
+          set -euo pipefail
+          for digest in "$VIDEO_DIGEST" "$JOURNAL_DIGEST" "$GATEWAY_DIGEST"; do
+            [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          done
+          echo "Published three immutable, multi-architecture Blueski VPS images."
+          echo "The wake workflow resolves and pins these commit-specific digests; mutable tags are never deployed."
