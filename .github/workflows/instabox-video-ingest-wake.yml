@@ -31,9 +31,9 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == "repository_dispatch" ]]; then
-            request_id="\${{ github.event.client_payload.request_id }}"
-            requested_at="\${{ github.event.client_payload.requested_at }}"
-            resource="\${{ github.event.client_payload.resource }}"
+            request_id="${{ github.event.client_payload.request_id }}"
+            requested_at="${{ github.event.client_payload.requested_at }}"
+            resource="${{ github.event.client_payload.resource }}"
             [[ "$request_id" =~ ^wake_[0-9]{10}$ ]] || { echo "::error::Invalid VPS wake request ID."; exit 1; }
             [[ "$resource" == "d1.rows_read" || "$resource" == "d1.rows_written" ]] || { echo "::error::Unsupported VPS wake resource."; exit 1; }
             python3 - "$requested_at" <<'PY'
@@ -49,7 +49,6 @@ jobs:
             echo "pending=true" >> "$GITHUB_OUTPUT"
             echo "request_id=$request_id" >> "$GITHUB_OUTPUT"
             echo "requested_at=$requested_at" >> "$GITHUB_OUTPUT"
-          echo "source=queue" >> "$GITHUB_OUTPUT"
             echo "source=dispatch" >> "$GITHUB_OUTPUT"
             echo "Accepted Main Worker D1 quota wake event for $resource."
             exit 0
@@ -85,6 +84,7 @@ jobs:
           echo "pending=true" >> "$GITHUB_OUTPUT"
           echo "request_id=$request_id" >> "$GITHUB_OUTPUT"
           echo "requested_at=$requested_at" >> "$GITHUB_OUTPUT"
+          echo "source=queue" >> "$GITHUB_OUTPUT"
 
   wake:
     needs: check
