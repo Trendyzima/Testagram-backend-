@@ -8,7 +8,7 @@ import (
 
 func lifecycleFixture(t *testing.T) (*LifecycleController, time.Time) {
 	t.Helper()
-	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	now := time.Now().UTC().Truncate(time.Minute)
 	store := &QuotaStateStore{Path: filepath.Join(t.TempDir(), "continuity", "quota-state.json")}
 	return &LifecycleController{Store: store, Policy: QuotaPolicy{WarningFraction: .70, CriticalFraction: .90, MaxSampleAge: 20*time.Minute}}, now
 }
@@ -33,18 +33,19 @@ func TestLifecycleRejectsStaleOrUnscopedHardLimit(t *testing.T) {
 func TestLifecycleRestoreRequiresAuthoritativeNewWindowProbesAndReplay(t *testing.T) {
 	controller, now := lifecycleFixture(t)
 	if err := controller.Activate("d1.rows_written", QuotaWindowDaily, "worker.error_classifier", now); err != nil { t.Fatal(err) }
-	previousWindow := now.Add(-24*time.Hour).Truncate(24*time.Hour)
-	newWindow := now.Truncate(24*time.Hour).Add(24*time.Hour)
+	recoveryNow := now.Add(24*time.Hour + 5*time.Minute)
+	previousWindow := now.Truncate(24*time.Hour)
+	newWindow := previousWindow.Add(24*time.Hour)
 	evidence := QuotaEvidence{
 		Resource: "d1.rows_written", Window: QuotaWindowDaily, Used: 10, Limit: 100,
-		ObservedAt: now.Add(-time.Minute), WindowStart: newWindow, ResetAt: newWindow.Add(24*time.Hour),
+		ObservedAt: recoveryNow.Add(-time.Minute), WindowStart: newWindow, ResetAt: newWindow.Add(24*time.Hour),
 		Source: "verified-primary-probe", Exact: true, AuthoritativeForLimit: true,
 	}
-	if restored, err := controller.Restore("d1.rows_written", evidence, previousWindow, now, 3, false); err != nil || restored { t.Fatalf("replay-incomplete recovery accepted: restored=%v err=%v", restored, err) }
-	if restored, err := controller.Restore("d1.rows_written", evidence, previousWindow, now, 2, true); err != nil || restored { t.Fatalf("insufficient probes accepted: restored=%v err=%v", restored, err) }
+	if restored, err := controller.Restore("d1.rows_written", evidence, previousWindow, recoveryNow, 3, false); err != nil || restored { t.Fatalf("replay-incomplete recovery accepted: restored=%v err=%v", restored, err) }
+	if restored, err := controller.Restore("d1.rows_written", evidence, previousWindow, recoveryNow, 2, true); err != nil || restored { t.Fatalf("insufficient probes accepted: restored=%v err=%v", restored, err) }
 	estimated := evidence
 	estimated.AuthoritativeForLimit = false
-	if restored, err := controller.Restore("d1.rows_written", estimated, previousWindow, now, 3, true); err != nil || restored { t.Fatalf("non-authoritative evidence accepted: restored=%v err=%v", restored, err) }
+	if restored, err := controller.Restore("d1.rows_written", estimated, previousWindow, recoveryNow, 3, true); err != nil || restored { t.Fatalf("non-authoritative evidence accepted: restored=%v err=%v", restored, err) }
 	restored, err := controller.Restore("d1.rows_written", evidence, previousWindow, now, 3, true)
 	if err != nil || !restored { t.Fatalf("verified recovery rejected: restored=%v err=%v", restored, err) }
 	doc, err := controller.Store.Load()
