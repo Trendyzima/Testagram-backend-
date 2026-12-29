@@ -180,15 +180,9 @@ jobs:
           echo "Resolved all three immutable VPS image digests from source commit $source_sha."
       - name: Validate wake helper
         run: python3 -m py_compile scripts/instabox-video-ingest-wake.py
-      - name: Wake provider-confirmed idle-paused machine
-        run: python3 scripts/instabox-video-ingest-wake.py
-      - name: Install pinned InstaBox CLI
-        run: |
-          set -euo pipefail
-          npm install --global instabox@0.8.924
-          instabox --version
       - name: Validate continuity, ingest and optional relay provisioning secrets
         env:
+          INSTABOX_API_KEY: ${{ secrets.INSTABOX_API_KEY }}
           VIDEO_INGEST_HMAC_KEY: ${{ secrets.VIDEO_INGEST_HMAC_KEY }}
           D1_JOURNAL_HMAC_KEY: ${{ secrets.D1_JOURNAL_HMAC_KEY }}
           CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
@@ -200,7 +194,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import os
-          required = ["VIDEO_INGEST_HMAC_KEY", "D1_JOURNAL_HMAC_KEY", "CLOUDFLARE_TUNNEL_TOKEN",
+          required = ["INSTABOX_API_KEY", "VIDEO_INGEST_HMAC_KEY", "D1_JOURNAL_HMAC_KEY", "CLOUDFLARE_TUNNEL_TOKEN",
                       "VIDEO_INGEST_ACCESS_CLIENT_ID", "VIDEO_INGEST_ACCESS_CLIENT_SECRET"]
           missing = [name for name in required if not os.environ.get(name, "").strip()]
           if missing:
@@ -226,6 +220,13 @@ jobs:
                   raise SystemExit("Federation relay Access credentials must be distinct from video-ingest Access credentials.")
           print("PASS: required provisioning secrets and optional relay configuration are consistent; values were not printed.")
           PY
+      - name: Wake provider-confirmed idle-paused machine
+        run: python3 scripts/instabox-video-ingest-wake.py
+      - name: Install pinned InstaBox CLI
+        run: |
+          set -euo pipefail
+          npm install --global instabox@0.8.924
+          instabox --version
       - name: Compute expected deployment fingerprint
         id: release
         env:
