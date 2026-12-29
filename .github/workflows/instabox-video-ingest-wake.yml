@@ -139,19 +139,29 @@ jobs:
             echo "Could not identify the latest source commit that builds the complete VPS continuity stack."
             exit 1
           }
-          resolve() {
-            local image="$1"
-            local digest
-            digest="$(docker buildx imagetools inspect "$image" | awk '$1 == "Digest:" {print $2; exit}')"
-            [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] || {
-              echo "Published image is missing or does not resolve to an immutable digest: $image"
-              exit 1
-            }
-            printf '%s@%s' "${image%%:*}" "$digest"
+          video_tag="ghcr.io/trendyzima/testagram-video-feed-ingest:sha-$source_sha"
+          journal_tag="ghcr.io/trendyzima/blueski-d1-journal:sha-$source_sha"
+          gateway_tag="ghcr.io/trendyzima/blueski-continuity-gateway:sha-$source_sha"
+          video_digest=""
+          journal_digest=""
+          gateway_digest=""
+          for attempt in $(seq 1 45); do
+            video_digest="$(docker buildx imagetools inspect "$video_tag" 2>/dev/null | awk '$1 == "Digest:" {print $2; exit}' || true)"
+            journal_digest="$(docker buildx imagetools inspect "$journal_tag" 2>/dev/null | awk '$1 == "Digest:" {print $2; exit}' || true)"
+            gateway_digest="$(docker buildx imagetools inspect "$gateway_tag" 2>/dev/null | awk '$1 == "Digest:" {print $2; exit}' || true)"
+            if [[ "$video_digest" =~ ^sha256:[a-f0-9]{64}$ && "$journal_digest" =~ ^sha256:[a-f0-9]{64}$ && "$gateway_digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+              break
+            fi
+            echo "Waiting for CI to publish all three immutable VPS images (attempt $attempt/45)."
+            sleep 10
+          done
+          [[ "$video_digest" =~ ^sha256:[a-f0-9]{64}$ && "$journal_digest" =~ ^sha256:[a-f0-9]{64}$ && "$gateway_digest" =~ ^sha256:[a-f0-9]{64}$ ]] || {
+            echo "The complete immutable VPS image set was not published for source commit $source_sha."
+            exit 1
           }
-          video_ref="$(resolve "ghcr.io/trendyzima/testagram-video-feed-ingest:sha-$source_sha")"
-          journal_ref="$(resolve "ghcr.io/trendyzima/blueski-d1-journal:sha-$source_sha")"
-          gateway_ref="$(resolve "ghcr.io/trendyzima/blueski-continuity-gateway:sha-$source_sha")"
+          video_ref="ghcr.io/trendyzima/testagram-video-feed-ingest@$video_digest"
+          journal_ref="ghcr.io/trendyzima/blueski-d1-journal@$journal_digest"
+          gateway_ref="ghcr.io/trendyzima/blueski-continuity-gateway@$gateway_digest"
           echo "video_image_ref=$video_ref" >> "$GITHUB_OUTPUT"
           echo "journal_image_ref=$journal_ref" >> "$GITHUB_OUTPUT"
           echo "gateway_image_ref=$gateway_ref" >> "$GITHUB_OUTPUT"
