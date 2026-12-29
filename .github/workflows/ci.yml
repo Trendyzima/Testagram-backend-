@@ -123,7 +123,8 @@ jobs:
           journal_env=journal.get("environment", {})
           if journal_env.get("D1_PUBLIC_SNAPSHOT_STATE_PATH") != "/var/lib/blueski-d1-journal/public-snapshots.json" or journal_env.get("D1_PUBLIC_SNAPSHOT_STATE_PATH") == journal_env.get("D1_JOURNAL_STATE_PATH"):
               raise SystemExit("Public snapshots must use a separate bounded state file, never the journal command state file")
-          if "d1_journal_hmac_key" not in journal.get("secrets", []):
+          journal_secrets=journal.get("secrets", [])
+          if not any((s == "d1_journal_hmac_key") or (isinstance(s, dict) and s.get("source") == "d1_journal_hmac_key") for s in journal_secrets):
               raise SystemExit("D1 journal must receive its HMAC key only through a mounted secret")
           if gateway.get("read_only") is not True or gateway.get("cap_drop") != ["ALL"] or gateway.get("user") != "10003:10003":
               raise SystemExit("Continuity gateway must be non-root, read-only and drop all capabilities")
