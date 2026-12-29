@@ -528,7 +528,9 @@ func authorizeRequest(r *http.Request, body []byte, secret string, store *journa
 func handlers(store *journalStore, secret string, lifecycle *quota.LifecycleController, snapshotStores ...*publicSnapshotStore) http.Handler {
 	mux := http.NewServeMux()
 	var snapshots *publicSnapshotStore
-	if len(snapshotStores) > 0 { snapshots = snapshotStores[0] }
+	if len(snapshotStores) > 0 {
+		snapshots = snapshotStores[0]
+	}
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method_not_allowed"})
@@ -548,33 +550,73 @@ func handlers(store *journalStore, secret string, lifecycle *quota.LifecycleCont
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
 	})
 	mux.HandleFunc("/v1/continuity/public-snapshots/put", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost { writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error":"method_not_allowed"}); return }
-		if snapshots == nil { writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error":"public_snapshot_store_not_configured"}); return }
-		body, err := readSnapshotBody(r.Body)
-		if err != nil { writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error":"snapshot_body_too_large"}); return }
-		now := time.Now().UTC()
-		if err := authorizeRequest(r, body, secret, store, now); err != nil { writeJSON(w, http.StatusUnauthorized, map[string]string{"error":"unauthorized"}); return }
-		var input publicSnapshotPutInput
-		if err := decodeStrict(body, &input); err != nil { writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_public_snapshot"}); return }
-		if err := snapshots.put(input, now); err != nil {
-			if strings.Contains(err.Error(), "capacity") { writeJSON(w, http.StatusInsufficientStorage, map[string]string{"error":"public_snapshot_capacity_reached"}); return }
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_public_snapshot"}); return
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method_not_allowed"})
+			return
 		}
-		writeJSON(w, http.StatusAccepted, map[string]any{"stored":true,"key":input.Key,"scope":"public-posts"})
+		if snapshots == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "public_snapshot_store_not_configured"})
+			return
+		}
+		body, err := readSnapshotBody(r.Body)
+		if err != nil {
+			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "snapshot_body_too_large"})
+			return
+		}
+		now := time.Now().UTC()
+		if err := authorizeRequest(r, body, secret, store, now); err != nil {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+			return
+		}
+		var input publicSnapshotPutInput
+		if err := decodeStrict(body, &input); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_public_snapshot"})
+			return
+		}
+		if err := snapshots.put(input, now); err != nil {
+			if strings.Contains(err.Error(), "capacity") {
+				writeJSON(w, http.StatusInsufficientStorage, map[string]string{"error": "public_snapshot_capacity_reached"})
+				return
+			}
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_public_snapshot"})
+			return
+		}
+		writeJSON(w, http.StatusAccepted, map[string]any{"stored": true, "key": input.Key, "scope": "public-posts"})
 	})
 	mux.HandleFunc("/v1/continuity/public-snapshots/get", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost { writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error":"method_not_allowed"}); return }
-		if snapshots == nil { writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error":"public_snapshot_store_not_configured"}); return }
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method_not_allowed"})
+			return
+		}
+		if snapshots == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "public_snapshot_store_not_configured"})
+			return
+		}
 		body, err := readBody(r)
-		if err != nil { writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error":"body_too_large"}); return }
+		if err != nil {
+			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "body_too_large"})
+			return
+		}
 		now := time.Now().UTC()
-		if err := authorizeRequest(r, body, secret, store, now); err != nil { writeJSON(w, http.StatusUnauthorized, map[string]string{"error":"unauthorized"}); return }
+		if err := authorizeRequest(r, body, secret, store, now); err != nil {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+			return
+		}
 		var input publicSnapshotGetInput
-		if err := decodeStrict(body, &input); err != nil { writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_public_snapshot_lookup"}); return }
+		if err := decodeStrict(body, &input); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_public_snapshot_lookup"})
+			return
+		}
 		record, found, err := snapshots.get(input, now)
-		if err != nil { writeJSON(w, http.StatusBadRequest, map[string]string{"error":"invalid_public_snapshot_lookup"}); return }
-		if !found { writeJSON(w, http.StatusNotFound, map[string]string{"error":"public_snapshot_not_found"}); return }
-		writeJSON(w, http.StatusOK, map[string]any{"scope":"public-posts","key":record.Key,"created_at":record.CreatedAt,"expires_at":record.ExpiresAt,"payload":record.Payload})
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_public_snapshot_lookup"})
+			return
+		}
+		if !found {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "public_snapshot_not_found"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"scope": "public-posts", "key": record.Key, "created_at": record.CreatedAt, "expires_at": record.ExpiresAt, "payload": record.Payload})
 	})
 	mux.HandleFunc("/v1/continuity/quota-signal", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -733,7 +775,9 @@ func run() error {
 	if secret == "" {
 		if keyPath := strings.TrimSpace(os.Getenv("D1_JOURNAL_HMAC_KEY_FILE")); keyPath != "" {
 			keyBytes, err := os.ReadFile(keyPath)
-			if err != nil { return errors.New("read D1 journal HMAC secret file failed") }
+			if err != nil {
+				return errors.New("read D1 journal HMAC secret file failed")
+			}
 			secret = strings.TrimSpace(string(keyBytes))
 		}
 	}
@@ -750,7 +794,9 @@ func run() error {
 	}
 	defer store.Close()
 	snapshotPath := strings.TrimSpace(os.Getenv("D1_PUBLIC_SNAPSHOT_STATE_PATH"))
-	if snapshotPath == "" { snapshotPath = filepath.Join(filepath.Dir(path), "public-snapshots.json") }
+	if snapshotPath == "" {
+		snapshotPath = filepath.Join(filepath.Dir(path), "public-snapshots.json")
+	}
 	if filepath.Clean(snapshotPath) == filepath.Clean(path) {
 		return errors.New("public snapshot state must be separate from journal command state")
 	}
@@ -758,12 +804,18 @@ func run() error {
 		return errors.New("D1 quota state must be separate from journal and public snapshot state")
 	}
 	snapshots, err := openPublicSnapshotStore(snapshotPath)
-	if err != nil { return fmt.Errorf("open public snapshot store: %w", err) }
+	if err != nil {
+		return fmt.Errorf("open public snapshot store: %w", err)
+	}
 	var lifecycle *quota.LifecycleController
 	if quotaPath != "" {
-		if !filepath.IsAbs(quotaPath) { return errors.New("D1 quota state path must be absolute") }
+		if !filepath.IsAbs(quotaPath) {
+			return errors.New("D1 quota state path must be absolute")
+		}
 		quotaStore := &quota.QuotaStateStore{Path: quotaPath}
-		if _, err := quotaStore.Load(); err != nil { return fmt.Errorf("open D1 quota state: %w", err) }
+		if _, err := quotaStore.Load(); err != nil {
+			return fmt.Errorf("open D1 quota state: %w", err)
+		}
 		lifecycle = &quota.LifecycleController{Store: quotaStore, Policy: quota.QuotaPolicy{WarningFraction: 0.70, CriticalFraction: 0.90, MaxSampleAge: 20 * time.Minute}}
 	}
 	server := &http.Server{Addr: addr, Handler: handlers(store, secret, lifecycle, snapshots), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second}
