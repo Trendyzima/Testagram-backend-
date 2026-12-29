@@ -237,7 +237,10 @@ func (s *publicSnapshotStore) put(input publicSnapshotPutInput, now time.Time) e
 	defer s.mu.Unlock()
 	next := publicSnapshotState{Version:publicSnapshotStateVersion, Entries:append([]publicSnapshotRecord(nil), s.state.Entries...)}
 	kept := next.Entries[:0]
-	for _, entry := range next.Entries { if entry.Key != input.Key { kept = append(kept, entry) } }
+	for _, entry := range next.Entries {
+		if entry.ExpiresAt <= now.Unix() || entry.Key == input.Key { continue }
+		kept = append(kept, entry)
+	}
 	next.Entries = kept
 	next.Entries = append(next.Entries, publicSnapshotRecord{Key:input.Key,CreatedAt:input.CreatedAt,ExpiresAt:input.ExpiresAt,LastAccess:now.Unix(),Payload:append(json.RawMessage(nil),input.Payload...)})
 	for {
