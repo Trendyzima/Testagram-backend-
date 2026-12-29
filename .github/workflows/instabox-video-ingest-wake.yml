@@ -32,15 +32,18 @@ jobs:
           DISPATCH_REQUEST_ID: ${{ github.event.client_payload.request_id }}
           DISPATCH_REQUESTED_AT: ${{ github.event.client_payload.requested_at }}
           DISPATCH_RESOURCE: ${{ github.event.client_payload.resource }}
+          DISPATCH_SOURCE: ${{ github.event.client_payload.source }}
         run: |
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == "repository_dispatch" ]]; then
             request_id="$DISPATCH_REQUEST_ID"
             requested_at="$DISPATCH_REQUESTED_AT"
             resource="$DISPATCH_RESOURCE"
+            source="$DISPATCH_SOURCE"
             [[ "$request_id" =~ ^wake_[0-9]{10}$ ]] || { echo "::error::Invalid VPS wake request ID."; exit 1; }
             [[ "$resource" == "d1.rows_read" || "$resource" == "d1.rows_written" ]] || { echo "::error::Unsupported VPS wake resource."; exit 1; }
-            python3 - "$requested_at" <<'PY'
+            [[ "$source" == "blueski-main-worker" ]] || { echo "::error::Untrusted VPS wake event source."; exit 1; }
+            python3 - "$requested_at" "$request_id" <<'PY'
           from datetime import datetime, timezone
           import sys
           value = datetime.fromisoformat(sys.argv[1].replace("Z", "+00:00"))
@@ -49,6 +52,9 @@ jobs:
           age = (datetime.now(timezone.utc) - value.astimezone(timezone.utc)).total_seconds()
           if age < -60 or age > 86400:
               raise SystemExit("wake request is outside the 24-hour retry window")
+          request_epoch = int(sys.argv[2].split("_", 1)[1])
+          if abs(request_epoch - int(value.timestamp())) > 5:
+              raise SystemExit("wake request ID and timestamp do not match")
           PY
             echo "pending=true" >> "$GITHUB_OUTPUT"
             echo "request_id=$request_id" >> "$GITHUB_OUTPUT"
