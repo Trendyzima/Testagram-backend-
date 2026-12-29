@@ -4,6 +4,8 @@ on:
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
+  repository_dispatch:
+    types: [blueski-vps-wake]
 
 permissions:
   contents: read
@@ -21,16 +23,42 @@ jobs:
       pending: ${{ steps.poll.outputs.pending }}
       request_id: ${{ steps.poll.outputs.request_id }}
       requested_at: ${{ steps.poll.outputs.requested_at }}
+      source: ${{ steps.poll.outputs.source }}
     steps:
       - name: Poll Main's metadata-only Instabox wake queue
         id: poll
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == "repository_dispatch" ]]; then
+            request_id="\${{ github.event.client_payload.request_id }}"
+            requested_at="\${{ github.event.client_payload.requested_at }}"
+            resource="\${{ github.event.client_payload.resource }}"
+            [[ "$request_id" =~ ^wake_[0-9]{10}$ ]] || { echo "::error::Invalid VPS wake request ID."; exit 1; }
+            [[ "$resource" == "d1.rows_read" || "$resource" == "d1.rows_written" ]] || { echo "::error::Unsupported VPS wake resource."; exit 1; }
+            python3 - "$requested_at" <<'PY'
+          from datetime import datetime, timezone
+          import sys
+          value = datetime.fromisoformat(sys.argv[1].replace("Z", "+00:00"))
+          if value.tzinfo is None:
+              raise SystemExit("wake request timestamp must include timezone")
+          age = (datetime.now(timezone.utc) - value.astimezone(timezone.utc)).total_seconds()
+          if age < -60 or age > 86400:
+              raise SystemExit("wake request is outside the 24-hour retry window")
+          PY
+            echo "pending=true" >> "$GITHUB_OUTPUT"
+            echo "request_id=$request_id" >> "$GITHUB_OUTPUT"
+            echo "requested_at=$requested_at" >> "$GITHUB_OUTPUT"
+          echo "source=queue" >> "$GITHUB_OUTPUT"
+            echo "source=dispatch" >> "$GITHUB_OUTPUT"
+            echo "Accepted Main Worker D1 quota wake event for $resource."
+            exit 0
+          fi
           status="$(curl --silent --show-error --output wake.json --write-out '%{http_code}' --max-time 12 --header 'Accept: application/json' --header 'Cache-Control: no-cache' https://api.blueski.top/api/internal/instabox/wake/pending)"
           if [[ "$status" == "404" || "$status" == "503" ]]; then
             echo "Main wake queue is not deployed or temporarily unavailable (HTTP $status); no machine action taken."
             echo "pending=false" >> "$GITHUB_OUTPUT"
+            echo "source=queue" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           [[ "$status" == "200" ]] || { echo "::error::Main wake queue returned HTTP $status."; cat wake.json; exit 1; }
@@ -38,6 +66,7 @@ jobs:
           if [[ "$(jq -r '.pending' wake.json)" != "true" ]]; then
             echo "No pending Instabox wake request."
             echo "pending=false" >> "$GITHUB_OUTPUT"
+            echo "source=queue" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           request_id="$(jq -r '.request_id' wake.json)"
@@ -380,6 +409,7 @@ jobs:
           }
           echo "PASS: private Cloudflare Access route reaches the ready metadata-only VPS worker."
       - name: Acknowledge the completed wake request in Main D1
+        if: needs.check.outputs.source == 'queue'
         env:
           VIDEO_INGEST_HMAC_KEY: ${{ secrets.VIDEO_INGEST_HMAC_KEY }}
           REQUEST_ID: ${{ needs.check.outputs.request_id }}
