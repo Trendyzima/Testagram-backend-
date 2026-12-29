@@ -61,9 +61,11 @@ func TestQuotaSignalRejectsUnconfiguredLifecycleAndBadSignature(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	handlers(journal, secret, nil).ServeHTTP(recorder, signedContinuityRequest(t, secret, body, now))
 	if recorder.Code != http.StatusServiceUnavailable { t.Fatalf("unconfigured status=%d", recorder.Code) }
+	quotaStore := &quota.QuotaStateStore{Path: filepath.Join(t.TempDir(), "quota.json")}
+	lifecycle := &quota.LifecycleController{Store: quotaStore, Policy: quota.QuotaPolicy{WarningFraction: .70, CriticalFraction: .90, MaxSampleAge: 20*time.Minute}}
 	bad := signedContinuityRequest(t, secret, body, now)
 	bad.Header.Set("X-Testagram-Signature", strings.Repeat("0", 64))
 	recorder = httptest.NewRecorder()
-	handlers(journal, secret, nil).ServeHTTP(recorder, bad)
-	if recorder.Code != http.StatusServiceUnavailable && recorder.Code != http.StatusUnauthorized { t.Fatalf("bad signature status=%d", recorder.Code) }
+	handlers(journal, secret, lifecycle).ServeHTTP(recorder, bad)
+	if recorder.Code != http.StatusUnauthorized { t.Fatalf("bad signature status=%d", recorder.Code) }
 }
