@@ -4,6 +4,12 @@ on:
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
+    inputs:
+      force_wake:
+        description: 'Wake lucky-tiger-0935 now, even when Main has no queued video-ingest request'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -21,12 +27,20 @@ jobs:
       pending: ${{ steps.poll.outputs.pending }}
       request_id: ${{ steps.poll.outputs.request_id }}
       requested_at: ${{ steps.poll.outputs.requested_at }}
+      force_wake: ${{ steps.poll.outputs.force_wake }}
     steps:
       - name: Poll Main's metadata-only Instabox wake queue
         id: poll
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "${{ inputs.force_wake }}" == "true" ]]; then
+            echo "Manual force-wake requested; Main queue is intentionally bypassed."
+            echo "pending=true" >> "$GITHUB_OUTPUT"
+            echo "force_wake=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "force_wake=false" >> "$GITHUB_OUTPUT"
           status="$(curl --silent --show-error --output wake.json --write-out '%{http_code}' --max-time 12 --header 'Accept: application/json' --header 'Cache-Control: no-cache' https://api.blueski.top/api/internal/instabox/wake/pending)"
           if [[ "$status" == "404" || "$status" == "503" ]]; then
             echo "Main wake queue is not deployed or temporarily unavailable (HTTP $status); no machine action taken."
@@ -73,6 +87,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Validate D1 wake queue request identity
+        if: needs.check.outputs.force_wake != 'true'
         env:
           REQUEST_ID: ${{ needs.check.outputs.request_id }}
           REQUESTED_AT: ${{ needs.check.outputs.requested_at }}
@@ -380,6 +395,7 @@ jobs:
           }
           echo "PASS: private Cloudflare Access route reaches the ready metadata-only VPS worker."
       - name: Acknowledge the completed wake request in Main D1
+        if: needs.check.outputs.force_wake != 'true'
         env:
           VIDEO_INGEST_HMAC_KEY: ${{ secrets.VIDEO_INGEST_HMAC_KEY }}
           REQUEST_ID: ${{ needs.check.outputs.request_id }}
