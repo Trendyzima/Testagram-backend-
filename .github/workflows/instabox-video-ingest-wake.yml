@@ -395,7 +395,7 @@ jobs:
             chmod 0600 /data/blueski-video-ingest/.env /data/blueski-video-ingest/docker-compose.yml
             docker compose --env-file /data/blueski-video-ingest/.env -f /data/blueski-video-ingest/docker-compose.yml config --quiet
           '
-      - name: Deploy only the metadata worker and outbound Cloudflare Tunnel
+      - name: Deploy bounded ingest, D1 journal, gateway and outbound Cloudflare Tunnel
         if: steps.stack.outputs.provision_needed == 'true'
         shell: bash
         env:
