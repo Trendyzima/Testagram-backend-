@@ -66,6 +66,7 @@ services:
       D1_JOURNAL_LISTEN_ADDR: "0.0.0.0:8791"
       D1_JOURNAL_STATE_PATH: "/var/lib/blueski-d1-journal/state.json"
       D1_QUOTA_STATE_PATH: "/var/lib/blueski-d1-journal/quota-state.json"
+      D1_PUBLIC_SNAPSHOT_STATE_PATH: "/var/lib/blueski-d1-journal/public-snapshots.json"
       D1_JOURNAL_HMAC_KEY_FILE: "/run/secrets/d1_journal_hmac_key"
     secrets:
       - d1_journal_hmac_key
