@@ -203,6 +203,8 @@ jobs:
               raise SystemExit("VIDEO_INGEST_HMAC_KEY must contain at least 32 UTF-8 bytes.")
           if len(os.environ["D1_JOURNAL_HMAC_KEY"].encode("utf-8")) < 32:
               raise SystemExit("D1_JOURNAL_HMAC_KEY must contain at least 32 UTF-8 bytes.")
+          if os.environ["D1_JOURNAL_HMAC_KEY"] == os.environ["VIDEO_INGEST_HMAC_KEY"]:
+              raise SystemExit("D1 journal and video-ingest HMAC keys must be distinct.")
           enabled = os.environ.get("FEDERATION_RELAY_ENABLED", "false").strip()
           if enabled not in ("true", "false"):
               raise SystemExit("FEDERATION_RELAY_ENABLED must be true or false.")
