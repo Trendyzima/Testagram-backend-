@@ -175,7 +175,7 @@ jobs:
           set -euo pipefail
           npm install --global instabox@0.8.924
           instabox --version
-      - name: Validate private-ingest provisioning and optional relay secrets
+      - name: Validate continuity, ingest and optional relay provisioning secrets
         env:
           VIDEO_INGEST_HMAC_KEY: ${{ secrets.VIDEO_INGEST_HMAC_KEY }}
           D1_JOURNAL_HMAC_KEY: ${{ secrets.D1_JOURNAL_HMAC_KEY }}
