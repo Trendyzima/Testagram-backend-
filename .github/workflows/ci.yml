@@ -79,28 +79,50 @@ jobs:
           INGEST_UID=10001 \
           INGEST_GID=10001 \
           TESTAGRAM_INGEST_HMAC_KEY_FILE="$KEY_FILE" \
+          D1_JOURNAL_HMAC_KEY_FILE="$KEY_FILE" \
           CLOUDFLARE_TUNNEL_TOKEN_FILE="$TUNNEL_FILE" \
             docker compose -f docker-compose.yml config --format json > /tmp/testagram-video-ingest-compose.json
+          VIDEO_INGEST_IMAGE=ghcr.io/trendyzima/testagram-video-feed-ingest:ci \
+          INGEST_UID=10001 INGEST_GID=10001 \
+          TESTAGRAM_INGEST_HMAC_KEY_FILE="$KEY_FILE" \
+          D1_JOURNAL_HMAC_KEY_FILE="$KEY_FILE" \
+          CLOUDFLARE_TUNNEL_TOKEN_FILE="$TUNNEL_FILE" \
+            docker compose -f docker-compose.yml build d1-journal video-feed-ingest
           python3 - <<'PY'
           import json
           config=json.load(open("/tmp/testagram-video-ingest-compose.json", encoding="utf-8"))
           services=config.get("services", {})
-          if set(services) != {"video-feed-ingest", "cloudflared"}:
-              raise SystemExit(f"VPS Compose must contain only the metadata worker and its tunnel connector; found {list(services)}")
-          worker=services["video-feed-ingest"]
+          expected={"video-feed-ingest-app", "d1-journal", "video-feed-ingest", "cloudflared"}
+          if set(services) != expected:
+              raise SystemExit(f"VPS Compose service set differs from the bounded four-service topology: {list(services)}")
+          worker=services["video-feed-ingest-app"]
+          journal=services["d1-journal"]
+          gateway=services["video-feed-ingest"]
           tunnel=services["cloudflared"]
-          if worker.get("read_only") is not True:
-              raise SystemExit("Video worker container must have a read-only root filesystem")
-          if worker.get("mem_limit") not in ("268435456", 268435456):
-              raise SystemExit("Video worker memory limit must be 256 MiB")
-          if worker.get("pids_limit") != 32:
-              raise SystemExit("Video worker PID limit must be 32")
-          if not any(port.get("host_ip") == "127.0.0.1" and str(port.get("published")) == "8788" for port in worker.get("ports", [])):
-              raise SystemExit("Video worker must bind only to host loopback on port 8788")
-          if worker.get("cap_drop") != ["ALL"]:
-              raise SystemExit("Video worker must drop all Linux capabilities")
+          if worker.get("read_only") is not True or worker.get("cap_drop") != ["ALL"]:
+              raise SystemExit("Video staging worker must use a read-only root and drop all capabilities")
+          if worker.get("mem_limit") not in ("268435456", 268435456) or worker.get("pids_limit") != 32:
+              raise SystemExit("Video staging worker must remain bounded to 256 MiB and 32 PIDs")
+          if worker.get("ports") or "8789" not in worker.get("expose", []):
+              raise SystemExit("Video staging worker must remain private on container port 8789")
           if not any(v.get("source") == "/data/blueski-video-ingest/spool" for v in worker.get("volumes", [])):
               raise SystemExit("Video spool must use the persistent /data filesystem")
+          if journal.get("read_only") is not True or journal.get("cap_drop") != ["ALL"] or journal.get("user") != "10002:10002":
+              raise SystemExit("D1 journal must be non-root, read-only and drop all capabilities")
+          if journal.get("mem_limit") not in ("134217728", 134217728) or journal.get("pids_limit") != 16 or journal.get("ports"):
+              raise SystemExit("D1 journal must be private and bounded to 128 MiB and 16 PIDs")
+          if not any(v.get("source") == "/data/blueski-d1-journal" for v in journal.get("volumes", [])):
+              raise SystemExit("D1 journal state must use its dedicated persistent /data volume")
+          if "d1_journal_hmac_key" not in journal.get("secrets", []):
+              raise SystemExit("D1 journal must receive its HMAC key only through a mounted secret")
+          if gateway.get("read_only") is not True or gateway.get("cap_drop") != ["ALL"] or gateway.get("user") != "10003:10003":
+              raise SystemExit("Continuity gateway must be non-root, read-only and drop all capabilities")
+          if gateway.get("mem_limit") not in ("100663296", 100663296) or gateway.get("pids_limit") != 16:
+              raise SystemExit("Continuity gateway must remain bounded to 96 MiB and 16 PIDs")
+          if not any(port.get("host_ip") == "127.0.0.1" and str(port.get("published")) == "8788" for port in gateway.get("ports", [])):
+              raise SystemExit("Continuity gateway must bind only to host loopback on port 8788")
+          if gateway.get("depends_on", {}).get("d1-journal", {}).get("condition") != "service_healthy":
+              raise SystemExit("Continuity gateway must wait for the durable journal health check")
           if tunnel.get("read_only") is not True or tunnel.get("cap_drop") != ["ALL"]:
               raise SystemExit("Cloudflare Tunnel must use a read-only root and drop all capabilities")
           if tunnel.get("user") != worker.get("user"):
@@ -114,7 +136,7 @@ jobs:
           command=tunnel.get("command", [])
           if "--token-file" not in command or "/run/secrets/cloudflare_tunnel_token" not in command:
               raise SystemExit("Cloudflare Tunnel must read its token from a mounted secret file")
-          print("Two-service VPS Compose contract verified: metadata-only worker plus outbound-only pinned Cloudflare Tunnel; no DB, MinIO or public tunnel ports.")
+          print("Four-service VPS continuity contract verified: bounded video staging, private durable journal, restricted gateway and outbound-only pinned tunnel.")
           PY
       - name: Validate Testagram-native API routes and runtime dependency boundary
         run: python3 scripts/validate-native-api-contract.py
