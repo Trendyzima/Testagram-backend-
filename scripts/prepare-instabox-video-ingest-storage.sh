@@ -99,5 +99,5 @@ fi
   exit 20
 }
 printf 'PASS: persistent /data mount verified; isolated video/federation spools and separate D1 journal state directory prepared; '
-stat -c 'owner=%u:%g mode=%a path=%n' "$WORKER_ROOT" "$SPOOL_DIR" "$FEDERATION_ROOT" "$FEDERATION_SPOOL_DIR"
+stat -c 'owner=%u:%g mode=%a path=%n' "$WORKER_ROOT" "$SPOOL_DIR" "$FEDERATION_ROOT" "$FEDERATION_SPOOL_DIR" "$JOURNAL_ROOT"
 df -h "$DATA_ROOT" | tail -n 1
