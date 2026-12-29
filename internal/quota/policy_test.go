@@ -106,6 +106,14 @@ func TestClassifyCloudflareQuotaFailuresPrecisely(t *testing.T) {
 	if !d1Read.HardLimit || d1Read.Resource != "d1.rows_read" { t.Fatalf("unexpected D1 read classification: %#v",d1Read) }
 	d1Write := ClassifyCloudflareQuotaFailure(0,"Your account has exceeded D1's free tier daily row write limit. Upgrade to a paid plan or wait until tomorrow (midnight UTC) to continue.")
 	if !d1Write.HardLimit || d1Write.Resource != "d1.rows_written" { t.Fatalf("unexpected D1 write classification: %#v",d1Write) }
+	wrappedRead := ClassifyCloudflareQuotaFailure(0,"D1_ERROR: Your account has exceeded D1's free tier daily row read limit. Upgrade to a paid plan or wait until tomorrow (midnight UTC) to continue.")
+	if !wrappedRead.HardLimit || wrappedRead.Resource != "d1.rows_read" { t.Fatalf("wrapped D1 read error was not classified: %#v",wrappedRead) }
+	wrappedWrite := ClassifyCloudflareQuotaFailure(0,"D1_ERROR: Your account has exceeded D1's free tier daily row write limit. Upgrade to a paid plan or wait until tomorrow (midnight UTC) to continue.")
+	if !wrappedWrite.HardLimit || wrappedWrite.Resource != "d1.rows_written" { t.Fatalf("wrapped D1 write error was not classified: %#v",wrappedWrite) }
+	for _, message := range []string{"D1_ERROR: database is busy","D1_ERROR: no such table: users","D1_ERROR: Your account has exceeded D1's free tier daily row write limit due to an unrelated wrapper"} {
+		got := ClassifyCloudflareQuotaFailure(0,message)
+		if got.HardLimit { t.Fatalf("unrelated D1 error was misclassified: %#v",got) }
+	}
 	for _, code := range []int{1101,1102,1105,0} {
 		got := ClassifyCloudflareQuotaFailure(code,"database is temporarily unavailable")
 		if got.HardLimit || got.RequiresSpendLimitCheck { t.Fatalf("non-quota error %d misclassified: %#v",code,got) }
