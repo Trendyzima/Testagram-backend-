@@ -14,5 +14,6 @@ ENV D1_QUOTA_STATE_PATH=/var/lib/blueski-d1-journal/quota-state.json
 ENV D1_JOURNAL_LISTEN_ADDR=127.0.0.1:8791
 VOLUME ["/var/lib/blueski-d1-journal"]
 EXPOSE 8791
+HEALTHCHECK --interval=15s --timeout=3s --retries=3 CMD wget -q -O /dev/null http://127.0.0.1:8791/readyz || exit 1
 COPY --from=build /out/d1-journal /usr/local/bin/d1-journal
 ENTRYPOINT ["/usr/local/bin/d1-journal"]
