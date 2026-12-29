@@ -26,11 +26,11 @@ func internalUpstream(raw, expected string) (*url.URL, error) {
 func proxyFor(target *url.URL) *httputil.ReverseProxy {
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	proxy.Transport = &http.Transport{
-		Proxy: nil,
-		DialContext: (&net.Dialer{Timeout: 2 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
-		MaxIdleConns: 32,
-		MaxIdleConnsPerHost: 8,
-		IdleConnTimeout: 30 * time.Second,
+		Proxy:                 nil,
+		DialContext:           (&net.Dialer{Timeout: 2 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		MaxIdleConns:          32,
+		MaxIdleConnsPerHost:   8,
+		IdleConnTimeout:       30 * time.Second,
 		ResponseHeaderTimeout: 30 * time.Second,
 	}
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
@@ -65,11 +65,17 @@ func handlers(journal, ingest *url.URL) http.Handler {
 
 func run() error {
 	addr := strings.TrimSpace(os.Getenv("CONTINUITY_GATEWAY_ADDR"))
-	if addr == "" { addr = "0.0.0.0:8788" }
+	if addr == "" {
+		addr = "0.0.0.0:8788"
+	}
 	journal, err := internalUpstream(os.Getenv("D1_JOURNAL_UPSTREAM"), "d1-journal:8791")
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	ingest, err := internalUpstream(os.Getenv("VIDEO_INGEST_UPSTREAM"), "video-feed-ingest-app:8789")
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	server := &http.Server{
 		Addr: addr, Handler: handlers(journal, ingest),
 		ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second,
@@ -80,7 +86,9 @@ func run() error {
 	go func() { errCh <- server.ListenAndServe() }()
 	select {
 	case err := <-errCh:
-		if errors.Is(err, http.ErrServerClosed) { return nil }
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
 		return err
 	case <-ctx.Done():
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
@@ -90,5 +98,7 @@ func run() error {
 }
 
 func main() {
-	if err := run(); err != nil { log.Fatal(err) }
+	if err := run(); err != nil {
+		log.Fatal(err)
+	}
 }
