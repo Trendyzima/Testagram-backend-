@@ -9,7 +9,7 @@ services:
   video-feed-ingest-app:
     image: ${VIDEO_INGEST_IMAGE:?Set VIDEO_INGEST_IMAGE to an immutable GHCR tag or digest}
     pull_policy: always
-    container_name: testagram-video-feed-ingest
+    container_name: testagram-video-feed-ingest-app
     init: true
     # InstaBox exec cannot chown persistent directories. Run as the owner of
     # the dedicated 0700 spool; still unprivileged, with all capabilities dropped.
@@ -100,7 +100,7 @@ services:
     build:
       context: .
       dockerfile: cmd/continuity-gateway/Dockerfile
-    container_name: blueski-continuity-gateway
+    container_name: testagram-video-feed-ingest
     init: true
     user: "10003:10003"
     environment:
