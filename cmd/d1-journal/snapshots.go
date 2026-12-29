@@ -169,9 +169,7 @@ func openPublicSnapshotStore(path string) (*publicSnapshotStore, error) {
 		}
 		raw, err := os.ReadFile(path)
 		if err != nil { return nil, err }
-		decoder := json.NewDecoder(bytes.NewReader(raw))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&state); err != nil { return nil, errors.New("public snapshot state is corrupt") }
+		if err := decodeStrict(raw, &state); err != nil { return nil, errors.New("public snapshot state is corrupt") }
 		if state.Version != publicSnapshotStateVersion || state.Entries == nil || len(state.Entries) > publicSnapshotMaxCount {
 			return nil, errors.New("public snapshot state version or entry count is invalid")
 		}
