@@ -51,6 +51,17 @@ func TestPublicSnapshotStoreEvictsOnlyLeastRecentlyUsedSnapshots(t *testing.T) {
 	if _,found,err:=store.get(publicSnapshotGetInput{Scope:"public-posts",Key:coldKey},base.Add(42*time.Second));err!=nil||found{t.Fatalf("least-recently-used snapshot was retained: found=%v err=%v",found,err)}
 }
 
+func TestPublicSnapshotStoreRejectsPayloadDigestMismatch(t *testing.T) {
+	store,err:=openPublicSnapshotStore(filepath.Join(t.TempDir(),"snapshots.json"))
+	if err!=nil{t.Fatal(err)}
+	now:=time.Now().UTC().Truncate(time.Second)
+	input:=snapshotPutInput("public-posts:v1:20:1",now)
+	if err:=store.put(input,now);err!=nil{t.Fatal(err)}
+	store.state.Entries[0].Payload=append(store.state.Entries[0].Payload,' ')
+	_,found,err:=store.get(publicSnapshotGetInput{Scope:"public-posts",Key:input.Key},now.Add(time.Second))
+	if err==nil||found{t.Fatalf("digest mismatch was served: found=%v err=%v",found,err)}
+}
+
 func TestPublicSnapshotRejectsPrivateOrUnboundedPayloadShapes(t *testing.T) {
 	now:=time.Now().UTC().Truncate(time.Second)
 	for _,tc:=range []struct{name string; input publicSnapshotPutInput}{
