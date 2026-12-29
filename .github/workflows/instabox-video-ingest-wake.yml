@@ -81,7 +81,7 @@ jobs:
           request_id="$(jq -r '.request_id' wake.json)"
           requested_at="$(jq -r '.requested_at' wake.json)"
           [[ "$request_id" =~ ^wake_[0-9]{10}$ ]]
-          python3 - "$requested_at" <<'PY'
+          python3 - "$requested_at" "$request_id" <<'PY'
           from datetime import datetime, timezone
           import sys
           value = datetime.fromisoformat(sys.argv[1].replace("Z", "+00:00"))
@@ -90,6 +90,9 @@ jobs:
           age = (datetime.now(timezone.utc) - value.astimezone(timezone.utc)).total_seconds()
           if age < -60 or age > 86400:
               raise SystemExit("wake request is outside the 24-hour retry window")
+          request_epoch = int(sys.argv[2].split("_", 1)[1])
+          if abs(request_epoch - int(value.timestamp())) > 5:
+              raise SystemExit("wake request ID and timestamp do not match")
           PY
           echo "pending=true" >> "$GITHUB_OUTPUT"
           echo "request_id=$request_id" >> "$GITHUB_OUTPUT"
@@ -118,7 +121,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$REQUEST_ID" =~ ^wake_[0-9]{10}$ ]]
-          python3 - "$REQUESTED_AT" <<'PY'
+          python3 - "$REQUESTED_AT" "$REQUEST_ID" <<'PY'
           from datetime import datetime, timezone
           import sys
           value = datetime.fromisoformat(sys.argv[1].replace("Z", "+00:00"))
@@ -127,6 +130,9 @@ jobs:
           age = (datetime.now(timezone.utc) - value.astimezone(timezone.utc)).total_seconds()
           if age < -60 or age > 86400:
               raise SystemExit("wake request timestamp is outside the 24-hour retry window")
+          request_epoch = int(sys.argv[2].split("_", 1)[1])
+          if abs(request_epoch - int(value.timestamp())) > 5:
+              raise SystemExit("wake request ID and timestamp do not match")
           PY
       - uses: docker/setup-buildx-action@v4
       - name: Authenticate to GHCR for immutable image resolution
