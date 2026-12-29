@@ -751,6 +751,12 @@ func run() error {
 	defer store.Close()
 	snapshotPath := strings.TrimSpace(os.Getenv("D1_PUBLIC_SNAPSHOT_STATE_PATH"))
 	if snapshotPath == "" { snapshotPath = filepath.Join(filepath.Dir(path), "public-snapshots.json") }
+	if filepath.Clean(snapshotPath) == filepath.Clean(path) {
+		return errors.New("public snapshot state must be separate from journal command state")
+	}
+	if quotaPath != "" && (filepath.Clean(quotaPath) == filepath.Clean(path) || filepath.Clean(quotaPath) == filepath.Clean(snapshotPath)) {
+		return errors.New("D1 quota state must be separate from journal and public snapshot state")
+	}
 	snapshots, err := openPublicSnapshotStore(snapshotPath)
 	if err != nil { return fmt.Errorf("open public snapshot store: %w", err) }
 	var lifecycle *quota.LifecycleController
