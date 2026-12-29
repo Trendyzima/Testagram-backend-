@@ -219,7 +219,7 @@ jobs:
           fi
           release_hash="$({ sha256sum docker-compose.yml scripts/prepare-instabox-video-ingest-storage.sh; printf '%s\\n' "$key_hash" "$journal_key_hash" "$tunnel_hash" "$FEDERATION_RELAY_ENABLED" "$relay_key_hash" "$relay_id_hash" "$relay_secret_hash" "worker-image=$IMAGE_REF" "compose-cli=5.8.1"; } | sha256sum | awk '{print $1}')"
           echo "release_sha=$release_hash" >> "$GITHUB_OUTPUT"
-      - name: Check whether the worker and tunnel are already healthy
+      - name: Check whether the complete continuity stack and tunnel are already healthy
         id: stack
         env:
           RELEASE_SHA: ${{ steps.release.outputs.release_sha }}
@@ -241,10 +241,10 @@ jobs:
           set -e
           if [[ "$status" == "0" ]]; then
             echo "provision_needed=false" >> "$GITHUB_OUTPUT"
-            echo "Existing metadata worker and tunnel are healthy; no containers will be restarted."
+            echo "Existing ingest worker, D1 journal, gateway and tunnel are healthy; no containers will be restarted."
           else
             echo "provision_needed=true" >> "$GITHUB_OUTPUT"
-            echo "Worker or tunnel is absent/unhealthy; provisioning only the approved two-service Compose stack."
+            echo "An approved continuity service or tunnel is absent/unhealthy; provisioning only the bounded Compose stack."
           fi
       - name: Transfer protected secrets and pinned Compose configuration
         if: steps.stack.outputs.provision_needed == 'true'
@@ -475,6 +475,6 @@ jobs:
             echo "- Uses InstaBox's documented auto-resume behavior: a harmless authenticated POST /v1/machines/{id}/exec command wakes a provider-confirmed auto-paused machine."
             echo "- Requires the provider autoSuspendedAt marker and respects max-run cooldowns."
             echo "- If the isolated worker or tunnel is missing/unhealthy, it provisions only the two approved Compose services using immutable image digests and protected secret files."
-            echo "- Verifies the worker's local readiness and the external Cloudflare Access route at ingest.blueski.top."
+            echo "- Verifies D1 journal and gateway container health, ingest readiness and the external Cloudflare Access route at ingest.blueski.top."
             echo "- Does not stop, restart, replace, prune, or modify unrelated VPS workloads."
           } >> "$GITHUB_STEP_SUMMARY"
