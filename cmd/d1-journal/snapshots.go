@@ -2,6 +2,9 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -62,6 +65,7 @@ type publicSnapshotPayload struct { Feed publicSnapshotFeed `json:"feed"` }
 
 type publicSnapshotRecord struct {
 	Key string `json:"key"`
+	PayloadSHA256 string `json:"payload_sha256"`
 	CreatedAt int64 `json:"created_at"`
 	ExpiresAt int64 `json:"expires_at"`
 	LastAccess int64 `json:"last_access"`
@@ -176,11 +180,14 @@ func openPublicSnapshotStore(path string) (*publicSnapshotStore, error) {
 		total := 0
 		seen := map[string]bool{}
 		for _, entry := range state.Entries {
+			digest := sha256.Sum256(entry.Payload)
 			if !validatePublicSnapshotKey(entry.Key) || seen[entry.Key] ||
+				len(entry.PayloadSHA256) != 64 ||
+				subtle.ConstantTimeCompare([]byte(entry.PayloadSHA256), []byte(hex.EncodeToString(digest[:]))) != 1 ||
 				entry.CreatedAt <= 0 || entry.ExpiresAt <= entry.CreatedAt ||
 				entry.ExpiresAt-entry.CreatedAt > int64(publicSnapshotTTL/time.Second) ||
 				entry.LastAccess <= 0 || validatePublicSnapshotPayload(entry.Payload) != nil {
-				return nil, errors.New("public snapshot state contains an invalid entry")
+				return nil, errors.New("public snapshot state contains an invalid entry or digest")
 			}
 			seen[entry.Key] = true
 			total += len(entry.Payload)
@@ -240,7 +247,8 @@ func (s *publicSnapshotStore) put(input publicSnapshotPutInput, now time.Time) e
 		kept = append(kept, entry)
 	}
 	next.Entries = kept
-	next.Entries = append(next.Entries, publicSnapshotRecord{Key:input.Key,CreatedAt:input.CreatedAt,ExpiresAt:input.ExpiresAt,LastAccess:now.Unix(),Payload:append(json.RawMessage(nil),input.Payload...)})
+	digest := sha256.Sum256(input.Payload)
+	next.Entries = append(next.Entries, publicSnapshotRecord{Key:input.Key,PayloadSHA256:hex.EncodeToString(digest[:]),CreatedAt:input.CreatedAt,ExpiresAt:input.ExpiresAt,LastAccess:now.Unix(),Payload:append(json.RawMessage(nil),input.Payload...)})
 	for {
 		total := 0
 		for _, entry := range next.Entries { total += len(entry.Payload) }
@@ -269,6 +277,12 @@ func (s *publicSnapshotStore) get(input publicSnapshotGetInput, now time.Time) (
 	next.Entries = kept
 	for i := range next.Entries {
 		if next.Entries[i].Key == input.Key {
+			digest := sha256.Sum256(next.Entries[i].Payload)
+			if len(next.Entries[i].PayloadSHA256) != 64 ||
+				subtle.ConstantTimeCompare([]byte(next.Entries[i].PayloadSHA256), []byte(hex.EncodeToString(digest[:]))) != 1 ||
+				validatePublicSnapshotPayload(next.Entries[i].Payload) != nil {
+				return publicSnapshotRecord{}, false, errors.New("public snapshot integrity check failed")
+			}
 			next.Entries[i].LastAccess = now.Unix()
 			copy := next.Entries[i]
 			found = &copy
