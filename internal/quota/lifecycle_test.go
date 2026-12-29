@@ -46,7 +46,7 @@ func TestLifecycleRestoreRequiresAuthoritativeNewWindowProbesAndReplay(t *testin
 	estimated := evidence
 	estimated.AuthoritativeForLimit = false
 	if restored, err := controller.Restore("d1.rows_written", estimated, previousWindow, recoveryNow, 3, true); err != nil || restored { t.Fatalf("non-authoritative evidence accepted: restored=%v err=%v", restored, err) }
-	restored, err := controller.Restore("d1.rows_written", evidence, previousWindow, now, 3, true)
+	restored, err := controller.Restore("d1.rows_written", evidence, previousWindow, recoveryNow, 3, true)
 	if err != nil || !restored { t.Fatalf("verified recovery rejected: restored=%v err=%v", restored, err) }
 	doc, err := controller.Store.Load()
 	if err != nil { t.Fatal(err) }
