@@ -1,10 +1,12 @@
 name: testagram-video-ingest
 
-# These are the ONLY approved VPS workloads: a metadata-only Blogger feed
-# scanner and its private outbound Cloudflare Tunnel connector. No API,
-# PostgreSQL, MinIO, permanent media store or public listener is deployed.
+# Approved VPS workloads: bounded Blogger/video feed ingestion, a narrowly scoped
+# D1 reaction continuity journal, its resource-specific quota lifecycle, and the
+# existing private outbound tunnel. No general API, SQL mirror, MinIO, permanent
+# media store or public listener is deployed. The gateway preserves the existing
+# video-feed-ingest:8788 tunnel service target and dispatches only journal paths.
 services:
-  video-feed-ingest:
+  video-feed-ingest-app:
     image: ${VIDEO_INGEST_IMAGE:?Set VIDEO_INGEST_IMAGE to an immutable GHCR tag or digest}
     pull_policy: always
     container_name: testagram-video-feed-ingest
@@ -13,7 +15,7 @@ services:
     # the dedicated 0700 spool; still unprivileged, with all capabilities dropped.
     user: "${INGEST_UID:?Set INGEST_UID to the persistent spool owner UID}:${INGEST_GID:?Set INGEST_GID to the persistent spool owner GID}"
     environment:
-      INGEST_LISTEN_ADDR: "0.0.0.0:8788"
+      INGEST_LISTEN_ADDR: "0.0.0.0:8789"
       INGEST_SPOOL_DIR: "/data/blueski-video-ingest/spool"
       INGEST_SPOOL_MAX_BYTES: "${INGEST_SPOOL_MAX_BYTES:-10485760}"
       INGEST_SPOOL_MAX_FILES: "${INGEST_SPOOL_MAX_FILES:-100}"
@@ -37,9 +39,7 @@ services:
         source: ${FEDERATION_RELAY_SPOOL_HOST_DIR:-/data/blueski-federation-relay/spool}
         target: /data/blueski-federation-relay/spool
     expose:
-      - "8788"
-    ports:
-      - "127.0.0.1:8788:8788"
+      - "8789"
     read_only: true
     tmpfs:
       - /tmp:size=16m,noexec,nosuid,nodev
@@ -50,6 +50,82 @@ services:
     pids_limit: 32
     mem_limit: 256m
     cpus: "0.50"
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "2"
+
+  d1-journal:
+    build:
+      context: .
+      dockerfile: cmd/d1-journal/Dockerfile
+    container_name: blueski-d1-journal
+    init: true
+    user: "10002:10002"
+    environment:
+      D1_JOURNAL_LISTEN_ADDR: "0.0.0.0:8791"
+      D1_JOURNAL_STATE_PATH: "/var/lib/blueski-d1-journal/state.json"
+      D1_QUOTA_STATE_PATH: "/var/lib/blueski-d1-journal/quota-state.json"
+      D1_JOURNAL_HMAC_KEY_FILE: "/run/secrets/d1_journal_hmac_key"
+    secrets:
+      - d1_journal_hmac_key
+    volumes:
+      - type: bind
+        source: ${D1_JOURNAL_STATE_HOST_DIR:-/data/blueski-d1-journal}
+        target: /var/lib/blueski-d1-journal
+    expose:
+      - "8791"
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m,noexec,nosuid,nodev
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 16
+    mem_limit: 128m
+    cpus: "0.25"
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "2"
+
+  # Keep this Compose service name and port stable for the existing tunnel
+  # hostname. Only the two approved continuity path families reach the journal.
+  video-feed-ingest:
+    build:
+      context: .
+      dockerfile: cmd/continuity-gateway/Dockerfile
+    container_name: blueski-continuity-gateway
+    init: true
+    user: "10003:10003"
+    environment:
+      CONTINUITY_GATEWAY_ADDR: "0.0.0.0:8788"
+      D1_JOURNAL_UPSTREAM: "http://d1-journal:8791"
+      VIDEO_INGEST_UPSTREAM: "http://video-feed-ingest-app:8789"
+    depends_on:
+      d1-journal:
+        condition: service_started
+      video-feed-ingest-app:
+        condition: service_started
+    expose:
+      - "8788"
+    ports:
+      - "127.0.0.1:8788:8788"
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m,noexec,nosuid,nodev
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 16
+    mem_limit: 96m
+    cpus: "0.25"
     restart: unless-stopped
     logging:
       driver: json-file
@@ -93,6 +169,8 @@ services:
         max-file: "2"
 
 secrets:
+  d1_journal_hmac_key:
+    file: ${D1_JOURNAL_HMAC_KEY_FILE:?Set D1_JOURNAL_HMAC_KEY_FILE to the protected 32-byte Worker/VPS HMAC key file}
   ingest_hmac_key:
     file: ${TESTAGRAM_INGEST_HMAC_KEY_FILE:?Set TESTAGRAM_INGEST_HMAC_KEY_FILE to a protected 32-byte key file}
   cloudflare_tunnel_token:
