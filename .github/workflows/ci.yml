@@ -76,14 +76,21 @@ jobs:
           printf '%s' 'ci-only-tunnel-token' > "$TUNNEL_FILE"
           chmod 0400 "$KEY_FILE" "$TUNNEL_FILE"
           VIDEO_INGEST_IMAGE=ghcr.io/trendyzima/testagram-video-feed-ingest:ci \
+          D1_JOURNAL_IMAGE=ghcr.io/trendyzima/blueski-d1-journal:ci \
+          CONTINUITY_GATEWAY_IMAGE=ghcr.io/trendyzima/blueski-continuity-gateway:ci \
           INGEST_UID=10001 \
           INGEST_GID=10001 \
+          D1_JOURNAL_UID=10002 \
+          D1_JOURNAL_GID=10002 \
           TESTAGRAM_INGEST_HMAC_KEY_FILE="$KEY_FILE" \
           D1_JOURNAL_HMAC_KEY_FILE="$KEY_FILE" \
           CLOUDFLARE_TUNNEL_TOKEN_FILE="$TUNNEL_FILE" \
             docker compose -f docker-compose.yml config --format json > /tmp/testagram-video-ingest-compose.json
           VIDEO_INGEST_IMAGE=ghcr.io/trendyzima/testagram-video-feed-ingest:ci \
+          D1_JOURNAL_IMAGE=ghcr.io/trendyzima/blueski-d1-journal:ci \
+          CONTINUITY_GATEWAY_IMAGE=ghcr.io/trendyzima/blueski-continuity-gateway:ci \
           INGEST_UID=10001 INGEST_GID=10001 \
+          D1_JOURNAL_UID=10002 D1_JOURNAL_GID=10002 \
           TESTAGRAM_INGEST_HMAC_KEY_FILE="$KEY_FILE" \
           D1_JOURNAL_HMAC_KEY_FILE="$KEY_FILE" \
           CLOUDFLARE_TUNNEL_TOKEN_FILE="$TUNNEL_FILE" \
