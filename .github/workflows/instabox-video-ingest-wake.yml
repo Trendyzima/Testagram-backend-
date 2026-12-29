@@ -28,12 +28,16 @@ jobs:
       - name: Poll Main's metadata-only Instabox wake queue
         id: poll
         shell: bash
+        env:
+          DISPATCH_REQUEST_ID: ${{ github.event.client_payload.request_id }}
+          DISPATCH_REQUESTED_AT: ${{ github.event.client_payload.requested_at }}
+          DISPATCH_RESOURCE: ${{ github.event.client_payload.resource }}
         run: |
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == "repository_dispatch" ]]; then
-            request_id="${{ github.event.client_payload.request_id }}"
-            requested_at="${{ github.event.client_payload.requested_at }}"
-            resource="${{ github.event.client_payload.resource }}"
+            request_id="$DISPATCH_REQUEST_ID"
+            requested_at="$DISPATCH_REQUESTED_AT"
+            resource="$DISPATCH_RESOURCE"
             [[ "$request_id" =~ ^wake_[0-9]{10}$ ]] || { echo "::error::Invalid VPS wake request ID."; exit 1; }
             [[ "$resource" == "d1.rows_read" || "$resource" == "d1.rows_written" ]] || { echo "::error::Unsupported VPS wake resource."; exit 1; }
             python3 - "$requested_at" <<'PY'
