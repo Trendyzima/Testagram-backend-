@@ -65,7 +65,10 @@ func ClassifyCloudflareQuotaFailure(workerErrorCode int, d1ErrorMessage string) 
 	case 1103:
 		return QuotaSignal{Resource:"workers.spending",Window:QuotaWindowMonthly,RequiresSpendLimitCheck:true,Reason:"Worker execution blocked; verify configured spending limit before treating as monthly quota exhaustion"}
 	}
-	switch strings.TrimSpace(d1ErrorMessage) {
+	d1Message := strings.TrimSpace(d1ErrorMessage)
+	d1Message = strings.TrimPrefix(d1Message, "D1_ERROR: ")
+	d1Message = strings.TrimSpace(d1Message)
+	switch d1Message {
 	case "Your account has exceeded D1's free tier daily row read limit. Upgrade to a paid plan or wait until tomorrow (midnight UTC) to continue.":
 		return QuotaSignal{Resource:"d1.rows_read",Window:QuotaWindowDaily,HardLimit:true,Reason:"Cloudflare D1 daily row-read limit"}
 	case "Your account has exceeded D1's free tier daily row write limit. Upgrade to a paid plan or wait until tomorrow (midnight UTC) to continue.":

@@ -1,4 +1,4 @@
-name: Wake InstaBox for isolated video-ingest deployment
+name: Wake InstaBox for Blueski bounded continuity and video ingestion
 
 on:
   schedule:
@@ -10,6 +10,8 @@ on:
         required: false
         default: false
         type: boolean
+  repository_dispatch:
+    types: [blueski-vps-wake]
 
 permissions:
   contents: read
@@ -27,37 +29,36 @@ jobs:
       pending: ${{ steps.poll.outputs.pending }}
       request_id: ${{ steps.poll.outputs.request_id }}
       requested_at: ${{ steps.poll.outputs.requested_at }}
+      source: ${{ steps.poll.outputs.source }}
       force_wake: ${{ steps.poll.outputs.force_wake }}
     steps:
       - name: Poll Main's metadata-only Instabox wake queue
         id: poll
         shell: bash
+        env:
+          DISPATCH_REQUEST_ID: ${{ github.event.client_payload.request_id }}
+          DISPATCH_REQUESTED_AT: ${{ github.event.client_payload.requested_at }}
+          DISPATCH_RESOURCE: ${{ github.event.client_payload.resource }}
+          DISPATCH_SOURCE: ${{ github.event.client_payload.source }}
         run: |
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "${{ inputs.force_wake }}" == "true" ]]; then
             echo "Manual force-wake requested; Main queue is intentionally bypassed."
             echo "pending=true" >> "$GITHUB_OUTPUT"
             echo "force_wake=true" >> "$GITHUB_OUTPUT"
+            echo "source=manual" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           echo "force_wake=false" >> "$GITHUB_OUTPUT"
-          status="$(curl --silent --show-error --output wake.json --write-out '%{http_code}' --max-time 12 --header 'Accept: application/json' --header 'Cache-Control: no-cache' https://api.blueski.top/api/internal/instabox/wake/pending)"
-          if [[ "$status" == "404" || "$status" == "503" ]]; then
-            echo "Main wake queue is not deployed or temporarily unavailable (HTTP $status); no machine action taken."
-            echo "pending=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          [[ "$status" == "200" ]] || { echo "::error::Main wake queue returned HTTP $status."; cat wake.json; exit 1; }
-          jq -e '.ok == true and (.pending | type == "boolean")' wake.json >/dev/null
-          if [[ "$(jq -r '.pending' wake.json)" != "true" ]]; then
-            echo "No pending Instabox wake request."
-            echo "pending=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          request_id="$(jq -r '.request_id' wake.json)"
-          requested_at="$(jq -r '.requested_at' wake.json)"
-          [[ "$request_id" =~ ^wake_[0-9]{10}$ ]]
-          python3 - "$requested_at" <<'PY'
+          if [[ "$GITHUB_EVENT_NAME" == "repository_dispatch" ]]; then
+            request_id="$DISPATCH_REQUEST_ID"
+            requested_at="$DISPATCH_REQUESTED_AT"
+            resource="$DISPATCH_RESOURCE"
+            source="$DISPATCH_SOURCE"
+            [[ "$request_id" =~ ^wake_[0-9]{10}$ ]] || { echo "::error::Invalid VPS wake request ID."; exit 1; }
+            [[ "$resource" == "d1.rows_read" || "$resource" == "d1.rows_written" ]] || { echo "::error::Unsupported VPS wake resource."; exit 1; }
+            [[ "$source" == "blueski-main-worker" ]] || { echo "::error::Untrusted VPS wake event source."; exit 1; }
+            python3 - "$requested_at" "$request_id" <<'PY'
           from datetime import datetime, timezone
           import sys
           value = datetime.fromisoformat(sys.argv[1].replace("Z", "+00:00"))
@@ -66,10 +67,52 @@ jobs:
           age = (datetime.now(timezone.utc) - value.astimezone(timezone.utc)).total_seconds()
           if age < -60 or age > 86400:
               raise SystemExit("wake request is outside the 24-hour retry window")
+          request_epoch = int(sys.argv[2].split("_", 1)[1])
+          if abs(request_epoch - int(value.timestamp())) > 5:
+              raise SystemExit("wake request ID and timestamp do not match")
+          PY
+            echo "pending=true" >> "$GITHUB_OUTPUT"
+            echo "request_id=$request_id" >> "$GITHUB_OUTPUT"
+            echo "requested_at=$requested_at" >> "$GITHUB_OUTPUT"
+            echo "source=dispatch" >> "$GITHUB_OUTPUT"
+            echo "Accepted Main Worker D1 quota wake event for $resource."
+            exit 0
+          fi
+          status="$(curl --silent --show-error --output wake.json --write-out '%{http_code}' --max-time 12 --header 'Accept: application/json' --header 'Cache-Control: no-cache' https://api.blueski.top/api/internal/instabox/wake/pending)"
+          if [[ "$status" == "404" || "$status" == "503" ]]; then
+            echo "Main wake queue is not deployed or temporarily unavailable (HTTP $status); no machine action taken."
+            echo "pending=false" >> "$GITHUB_OUTPUT"
+            echo "source=queue" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          [[ "$status" == "200" ]] || { echo "::error::Main wake queue returned HTTP $status."; cat wake.json; exit 1; }
+          jq -e '.ok == true and (.pending | type == "boolean")' wake.json >/dev/null
+          if [[ "$(jq -r '.pending' wake.json)" != "true" ]]; then
+            echo "No pending Instabox wake request."
+            echo "pending=false" >> "$GITHUB_OUTPUT"
+            echo "source=queue" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          request_id="$(jq -r '.request_id' wake.json)"
+          requested_at="$(jq -r '.requested_at' wake.json)"
+          [[ "$request_id" =~ ^wake_[0-9]{10}$ ]]
+          python3 - "$requested_at" "$request_id" <<'PY'
+          from datetime import datetime, timezone
+          import sys
+          value = datetime.fromisoformat(sys.argv[1].replace("Z", "+00:00"))
+          if value.tzinfo is None:
+              raise SystemExit("wake request timestamp must include timezone")
+          age = (datetime.now(timezone.utc) - value.astimezone(timezone.utc)).total_seconds()
+          if age < -60 or age > 86400:
+              raise SystemExit("wake request is outside the 24-hour retry window")
+          request_epoch = int(sys.argv[2].split("_", 1)[1])
+          if abs(request_epoch - int(value.timestamp())) > 5:
+              raise SystemExit("wake request ID and timestamp do not match")
           PY
           echo "pending=true" >> "$GITHUB_OUTPUT"
           echo "request_id=$request_id" >> "$GITHUB_OUTPUT"
           echo "requested_at=$requested_at" >> "$GITHUB_OUTPUT"
+          echo "source=queue" >> "$GITHUB_OUTPUT"
 
   wake:
     needs: check
@@ -94,7 +137,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$REQUEST_ID" =~ ^wake_[0-9]{10}$ ]]
-          python3 - "$REQUESTED_AT" <<'PY'
+          python3 - "$REQUESTED_AT" "$REQUEST_ID" <<'PY'
           from datetime import datetime, timezone
           import sys
           value = datetime.fromisoformat(sys.argv[1].replace("Z", "+00:00"))
@@ -103,6 +146,9 @@ jobs:
           age = (datetime.now(timezone.utc) - value.astimezone(timezone.utc)).total_seconds()
           if age < -60 or age > 86400:
               raise SystemExit("wake request timestamp is outside the 24-hour retry window")
+          request_epoch = int(sys.argv[2].split("_", 1)[1])
+          if abs(request_epoch - int(value.timestamp())) > 5:
+              raise SystemExit("wake request ID and timestamp do not match")
           PY
       - uses: docker/setup-buildx-action@v4
       - name: Authenticate to GHCR for immutable image resolution
@@ -111,35 +157,50 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Resolve the image published for this exact backend commit
+      - name: Resolve all images published for this exact backend commit
         id: image
         shell: bash
         run: |
           set -euo pipefail
-          source_sha="$(git log -1 --format=%H -- cmd/video-feed-ingest internal/federationrelay cmd/video-feed-ingest/Dockerfile go.mod go.sum docker-compose.yml .github/workflows/video-feed-ingest-image.yml)"
+          source_sha="$(git log -1 --format=%H -- cmd/video-feed-ingest cmd/d1-journal cmd/continuity-gateway internal/federationrelay internal/quota cmd/video-feed-ingest/Dockerfile cmd/d1-journal/Dockerfile cmd/continuity-gateway/Dockerfile go.mod go.sum docker-compose.yml .github/workflows/video-feed-ingest-image.yml)"
           [[ "$source_sha" =~ ^[a-f0-9]{40}$ ]] || {
-            echo "Could not identify the latest source commit that builds the metadata worker."
+            echo "Could not identify the latest source commit that builds the complete VPS continuity stack."
             exit 1
           }
-          image="ghcr.io/trendyzima/testagram-video-feed-ingest:sha-$source_sha"
-          echo "Worker source commit: $source_sha"
-          digest="$(docker buildx imagetools inspect "$image" | awk '$1 == "Digest:" {print $2; exit}')"
-          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
-          image_ref="ghcr.io/trendyzima/testagram-video-feed-ingest@$digest"
-          echo "image_ref=$image_ref" >> "$GITHUB_OUTPUT"
-          echo "Resolved immutable worker image: $image_ref"
+          video_tag="ghcr.io/trendyzima/testagram-video-feed-ingest:sha-$source_sha"
+          journal_tag="ghcr.io/trendyzima/blueski-d1-journal:sha-$source_sha"
+          gateway_tag="ghcr.io/trendyzima/blueski-continuity-gateway:sha-$source_sha"
+          video_digest=""
+          journal_digest=""
+          gateway_digest=""
+          for attempt in $(seq 1 45); do
+            video_digest="$(docker buildx imagetools inspect "$video_tag" 2>/dev/null | awk '$1 == "Digest:" {print $2; exit}' || true)"
+            journal_digest="$(docker buildx imagetools inspect "$journal_tag" 2>/dev/null | awk '$1 == "Digest:" {print $2; exit}' || true)"
+            gateway_digest="$(docker buildx imagetools inspect "$gateway_tag" 2>/dev/null | awk '$1 == "Digest:" {print $2; exit}' || true)"
+            if [[ "$video_digest" =~ ^sha256:[a-f0-9]{64}$ && "$journal_digest" =~ ^sha256:[a-f0-9]{64}$ && "$gateway_digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+              break
+            fi
+            echo "Waiting for CI to publish all three immutable VPS images (attempt $attempt/45)."
+            sleep 10
+          done
+          [[ "$video_digest" =~ ^sha256:[a-f0-9]{64}$ && "$journal_digest" =~ ^sha256:[a-f0-9]{64}$ && "$gateway_digest" =~ ^sha256:[a-f0-9]{64}$ ]] || {
+            echo "The complete immutable VPS image set was not published for source commit $source_sha."
+            exit 1
+          }
+          video_ref="ghcr.io/trendyzima/testagram-video-feed-ingest@$video_digest"
+          journal_ref="ghcr.io/trendyzima/blueski-d1-journal@$journal_digest"
+          gateway_ref="ghcr.io/trendyzima/blueski-continuity-gateway@$gateway_digest"
+          echo "video_image_ref=$video_ref" >> "$GITHUB_OUTPUT"
+          echo "journal_image_ref=$journal_ref" >> "$GITHUB_OUTPUT"
+          echo "gateway_image_ref=$gateway_ref" >> "$GITHUB_OUTPUT"
+          echo "Resolved all three immutable VPS image digests from source commit $source_sha."
       - name: Validate wake helper
         run: python3 -m py_compile scripts/instabox-video-ingest-wake.py
-      - name: Wake provider-confirmed idle-paused machine
-        run: python3 scripts/instabox-video-ingest-wake.py
-      - name: Install pinned InstaBox CLI
-        run: |
-          set -euo pipefail
-          npm install --global instabox@0.8.924
-          instabox --version
-      - name: Validate private-ingest provisioning and optional relay secrets
+      - name: Validate continuity, ingest and optional relay provisioning secrets
         env:
+          INSTABOX_API_KEY: ${{ secrets.INSTABOX_API_KEY }}
           VIDEO_INGEST_HMAC_KEY: ${{ secrets.VIDEO_INGEST_HMAC_KEY }}
+          D1_JOURNAL_HMAC_KEY: ${{ secrets.D1_JOURNAL_HMAC_KEY }}
           CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
           VIDEO_INGEST_ACCESS_CLIENT_ID: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_ID }}
           VIDEO_INGEST_ACCESS_CLIENT_SECRET: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_SECRET }}
@@ -149,13 +210,17 @@ jobs:
         run: |
           python3 - <<'PY'
           import os
-          required = ["VIDEO_INGEST_HMAC_KEY", "CLOUDFLARE_TUNNEL_TOKEN",
+          required = ["INSTABOX_API_KEY", "VIDEO_INGEST_HMAC_KEY", "D1_JOURNAL_HMAC_KEY", "CLOUDFLARE_TUNNEL_TOKEN",
                       "VIDEO_INGEST_ACCESS_CLIENT_ID", "VIDEO_INGEST_ACCESS_CLIENT_SECRET"]
           missing = [name for name in required if not os.environ.get(name, "").strip()]
           if missing:
               raise SystemExit("Missing backend repository secrets: " + ", ".join(missing))
           if len(os.environ["VIDEO_INGEST_HMAC_KEY"].encode("utf-8")) < 32:
               raise SystemExit("VIDEO_INGEST_HMAC_KEY must contain at least 32 UTF-8 bytes.")
+          if len(os.environ["D1_JOURNAL_HMAC_KEY"].encode("utf-8")) < 32:
+              raise SystemExit("D1_JOURNAL_HMAC_KEY must contain at least 32 UTF-8 bytes.")
+          if os.environ["D1_JOURNAL_HMAC_KEY"] == os.environ["VIDEO_INGEST_HMAC_KEY"]:
+              raise SystemExit("D1 journal and video-ingest HMAC keys must be distinct.")
           enabled = os.environ.get("FEDERATION_RELAY_ENABLED", "false").strip()
           if enabled not in ("true", "false"):
               raise SystemExit("FEDERATION_RELAY_ENABLED must be true or false.")
@@ -173,18 +238,29 @@ jobs:
                   raise SystemExit("Federation relay Access credentials must be distinct from video-ingest Access credentials.")
           print("PASS: required provisioning secrets and optional relay configuration are consistent; values were not printed.")
           PY
+      - name: Wake provider-confirmed idle-paused machine
+        run: python3 scripts/instabox-video-ingest-wake.py
+      - name: Install pinned InstaBox CLI
+        run: |
+          set -euo pipefail
+          npm install --global instabox@0.8.924
+          instabox --version
       - name: Compute expected deployment fingerprint
         id: release
         env:
           VIDEO_INGEST_HMAC_KEY: ${{ secrets.VIDEO_INGEST_HMAC_KEY }}
+          D1_JOURNAL_HMAC_KEY: ${{ secrets.D1_JOURNAL_HMAC_KEY }}
           CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
           FEDERATION_RELAY_HMAC_KEY: ${{ secrets.FEDERATION_RELAY_HMAC_KEY }}
           FEDERATION_RELAY_ACCESS_CLIENT_ID: ${{ secrets.FEDERATION_RELAY_ACCESS_CLIENT_ID }}
           FEDERATION_RELAY_ACCESS_CLIENT_SECRET: ${{ secrets.FEDERATION_RELAY_ACCESS_CLIENT_SECRET }}
-          IMAGE_REF: ${{ steps.image.outputs.image_ref }}
+          VIDEO_IMAGE_REF: ${{ steps.image.outputs.video_image_ref }}
+          JOURNAL_IMAGE_REF: ${{ steps.image.outputs.journal_image_ref }}
+          GATEWAY_IMAGE_REF: ${{ steps.image.outputs.gateway_image_ref }}
         run: |
           set -euo pipefail
           key_hash="$(printf '%s' "$VIDEO_INGEST_HMAC_KEY" | sha256sum | awk '{print $1}')"
+          journal_key_hash="$(printf '%s' "$D1_JOURNAL_HMAC_KEY" | sha256sum | awk '{print $1}')"
           tunnel_hash="$(printf '%s' "$CLOUDFLARE_TUNNEL_TOKEN" | sha256sum | awk '{print $1}')"
           relay_key_hash=""
           relay_id_hash=""
@@ -194,9 +270,9 @@ jobs:
             relay_id_hash="$(printf '%s' "$FEDERATION_RELAY_ACCESS_CLIENT_ID" | sha256sum | awk '{print $1}')"
             relay_secret_hash="$(printf '%s' "$FEDERATION_RELAY_ACCESS_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
           fi
-          release_hash="$({ sha256sum docker-compose.yml scripts/prepare-instabox-video-ingest-storage.sh; printf '%s\\n' "$key_hash" "$tunnel_hash" "$FEDERATION_RELAY_ENABLED" "$relay_key_hash" "$relay_id_hash" "$relay_secret_hash" "worker-image=$IMAGE_REF" "compose-cli=5.8.1"; } | sha256sum | awk '{print $1}')"
+          release_hash="$({ sha256sum docker-compose.yml scripts/prepare-instabox-video-ingest-storage.sh; printf '%s\\n' "$key_hash" "$journal_key_hash" "$tunnel_hash" "$FEDERATION_RELAY_ENABLED" "$relay_key_hash" "$relay_id_hash" "$relay_secret_hash" "video-image=$VIDEO_IMAGE_REF" "journal-image=$JOURNAL_IMAGE_REF" "gateway-image=$GATEWAY_IMAGE_REF" "compose-cli=5.8.1"; } | sha256sum | awk '{print $1}')"
           echo "release_sha=$release_hash" >> "$GITHUB_OUTPUT"
-      - name: Check whether the worker and tunnel are already healthy
+      - name: Check whether the complete continuity stack and tunnel are already healthy
         id: stack
         env:
           RELEASE_SHA: ${{ steps.release.outputs.release_sha }}
@@ -209,6 +285,8 @@ jobs:
             test "$(cat /data/blueski-video-ingest/.release 2>/dev/null)" = "$expected_release"
             test "$(docker inspect --format "{{.State.Running}}" testagram-video-feed-ingest 2>/dev/null)" = true
             test "$(docker inspect --format "{{.State.Running}}" blueski-video-ingest-tunnel 2>/dev/null)" = true
+            test "$(docker inspect --format "{{.State.Health.Status}}" blueski-d1-journal 2>/dev/null)" = healthy
+            test "$(docker inspect --format "{{.State.Health.Status}}" testagram-video-feed-ingest 2>/dev/null)" = healthy
             curl --fail --silent --show-error --max-time 8 http://127.0.0.1:8788/readyz |
               python3 -c "import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get(\"ready\") is True and d.get(\"role\")==\"metadata-ingest\" else 1)"
           ' >/tmp/blueski-vps-health.txt 2>&1
@@ -216,21 +294,24 @@ jobs:
           set -e
           if [[ "$status" == "0" ]]; then
             echo "provision_needed=false" >> "$GITHUB_OUTPUT"
-            echo "Existing metadata worker and tunnel are healthy; no containers will be restarted."
+            echo "Existing ingest worker, D1 journal, gateway and tunnel are healthy; no containers will be restarted."
           else
             echo "provision_needed=true" >> "$GITHUB_OUTPUT"
-            echo "Worker or tunnel is absent/unhealthy; provisioning only the approved two-service Compose stack."
+            echo "An approved continuity service or tunnel is absent/unhealthy; provisioning only the bounded Compose stack."
           fi
       - name: Transfer protected secrets and pinned Compose configuration
         if: steps.stack.outputs.provision_needed == 'true'
         id: transfer
         env:
           VIDEO_INGEST_HMAC_KEY: ${{ secrets.VIDEO_INGEST_HMAC_KEY }}
+          D1_JOURNAL_HMAC_KEY: ${{ secrets.D1_JOURNAL_HMAC_KEY }}
           CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
           FEDERATION_RELAY_HMAC_KEY: ${{ secrets.FEDERATION_RELAY_HMAC_KEY }}
           FEDERATION_RELAY_ACCESS_CLIENT_ID: ${{ secrets.FEDERATION_RELAY_ACCESS_CLIENT_ID }}
           FEDERATION_RELAY_ACCESS_CLIENT_SECRET: ${{ secrets.FEDERATION_RELAY_ACCESS_CLIENT_SECRET }}
-          IMAGE_REF: ${{ steps.image.outputs.image_ref }}
+          VIDEO_IMAGE_REF: ${{ steps.image.outputs.video_image_ref }}
+          JOURNAL_IMAGE_REF: ${{ steps.image.outputs.journal_image_ref }}
+          GATEWAY_IMAGE_REF: ${{ steps.image.outputs.gateway_image_ref }}
         shell: bash
         run: |
           set -euo pipefail
@@ -286,11 +367,12 @@ jobs:
 
           key_file="$RUNNER_TEMP/blueski-ingest-hmac-key"
           tunnel_file="$RUNNER_TEMP/blueski-cloudflare-tunnel-token"
+          journal_key_file="$RUNNER_TEMP/blueski-d1-journal-hmac-key"
           relay_key_file="$RUNNER_TEMP/blueski-federation-relay-hmac-key"
           relay_id_file="$RUNNER_TEMP/blueski-federation-relay-access-id"
           relay_secret_file="$RUNNER_TEMP/blueski-federation-relay-access-secret"
           env_file="$RUNNER_TEMP/blueski-video-ingest.env"
-          trap 'rm -f "$key_file" "$tunnel_file" "$relay_key_file" "$relay_id_file" "$relay_secret_file" "$env_file"' EXIT
+          trap 'rm -f "$key_file" "$tunnel_file" "$journal_key_file" "$relay_key_file" "$relay_id_file" "$relay_secret_file" "$env_file"' EXIT
           python3 - <<'PY'
           import os
           from pathlib import Path
@@ -299,8 +381,11 @@ jobs:
           tunnel = root / "blueski-cloudflare-tunnel-token"
           key.write_bytes(os.environ["VIDEO_INGEST_HMAC_KEY"].encode("utf-8"))
           tunnel.write_bytes(os.environ["CLOUDFLARE_TUNNEL_TOKEN"].encode("utf-8"))
+          journal_key = root / "blueski-d1-journal-hmac-key"
+          journal_key.write_bytes(os.environ["D1_JOURNAL_HMAC_KEY"].encode("utf-8"))
           key.chmod(0o600)
           tunnel.chmod(0o600)
+          journal_key.chmod(0o600)
           if os.environ["FEDERATION_RELAY_ENABLED"] == "true":
               relay_key = root / "blueski-federation-relay-hmac-key"
               relay_id = root / "blueski-federation-relay-access-id"
@@ -311,9 +396,15 @@ jobs:
               for path in (relay_key, relay_id, relay_secret): path.chmod(0o600)
           PY
           cat > "$env_file" <<EOF
-          VIDEO_INGEST_IMAGE=$IMAGE_REF
+          VIDEO_INGEST_IMAGE=$VIDEO_IMAGE_REF
+          D1_JOURNAL_IMAGE=$JOURNAL_IMAGE_REF
+          CONTINUITY_GATEWAY_IMAGE=$GATEWAY_IMAGE_REF
           INGEST_UID=$uid
           INGEST_GID=$gid
+          D1_JOURNAL_UID=$uid
+          D1_JOURNAL_GID=$gid
+          D1_JOURNAL_STATE_HOST_DIR=/data/blueski-d1-journal
+          D1_JOURNAL_HMAC_KEY_FILE=/data/blueski-d1-journal/hmac_key
           TESTAGRAM_INGEST_HMAC_KEY_FILE=/data/blueski-video-ingest/ingest_hmac_key
           CLOUDFLARE_TUNNEL_TOKEN_FILE=/data/blueski-video-ingest/cloudflare_tunnel_token
           FEDERATION_RELAY_ENABLED=$FEDERATION_RELAY_ENABLED
@@ -325,6 +416,7 @@ jobs:
 
           instabox cp "$key_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/ingest_hmac_key"
           instabox cp "$tunnel_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/cloudflare_tunnel_token"
+          instabox cp "$journal_key_file" "$INSTABOX_MACHINE_NAME:/data/blueski-d1-journal/hmac_key"
           if [[ "$FEDERATION_RELAY_ENABLED" == "true" ]]; then
             instabox cp "$relay_key_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/federation_relay_hmac_key"
             instabox cp "$relay_id_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/federation_relay_access_client_id"
@@ -334,7 +426,7 @@ jobs:
           instabox cp docker-compose.yml "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/docker-compose.yml"
           instabox exec "$INSTABOX_MACHINE_NAME" -- bash -lc '
             set -euo pipefail
-            chmod 0400 /data/blueski-video-ingest/ingest_hmac_key /data/blueski-video-ingest/cloudflare_tunnel_token
+            chmod 0400 /data/blueski-video-ingest/ingest_hmac_key /data/blueski-video-ingest/cloudflare_tunnel_token /data/blueski-d1-journal/hmac_key
             for file in federation_relay_hmac_key federation_relay_access_client_id federation_relay_access_client_secret; do
               path="/data/blueski-video-ingest/$file"
               if [[ ! -e "$path" ]]; then install -m 0400 /dev/null "$path"; fi
@@ -344,7 +436,7 @@ jobs:
             chmod 0600 /data/blueski-video-ingest/.env /data/blueski-video-ingest/docker-compose.yml
             docker compose --env-file /data/blueski-video-ingest/.env -f /data/blueski-video-ingest/docker-compose.yml config --quiet
           '
-      - name: Deploy only the metadata worker and outbound Cloudflare Tunnel
+      - name: Deploy bounded ingest, D1 journal, gateway and outbound Cloudflare Tunnel
         if: steps.stack.outputs.provision_needed == 'true'
         shell: bash
         env:
@@ -362,6 +454,8 @@ jobs:
               python3 -c "import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get(\"ready\") is True and d.get(\"role\")==\"metadata-ingest\" else 1)"
             test "$(docker inspect --format "{{.State.Running}}" testagram-video-feed-ingest)" = true
             test "$(docker inspect --format "{{.State.Running}}" blueski-video-ingest-tunnel)" = true
+            test "$(docker inspect --format "{{.State.Health.Status}}" blueski-d1-journal)" = healthy
+            test "$(docker inspect --format "{{.State.Health.Status}}" testagram-video-feed-ingest)" = healthy
             docker compose --env-file /data/blueski-video-ingest/.env -f /data/blueski-video-ingest/docker-compose.yml ps
           '
       - name: Record deployed release fingerprint
@@ -395,7 +489,7 @@ jobs:
           }
           echo "PASS: private Cloudflare Access route reaches the ready metadata-only VPS worker."
       - name: Acknowledge the completed wake request in Main D1
-        if: needs.check.outputs.force_wake != 'true'
+        if: needs.check.outputs.source == 'queue'
         env:
           VIDEO_INGEST_HMAC_KEY: ${{ secrets.VIDEO_INGEST_HMAC_KEY }}
           REQUEST_ID: ${{ needs.check.outputs.request_id }}
@@ -438,6 +532,6 @@ jobs:
             echo "- Uses InstaBox's documented auto-resume behavior: a harmless authenticated POST /v1/machines/{id}/exec command wakes a provider-confirmed auto-paused machine."
             echo "- Requires the provider autoSuspendedAt marker and respects max-run cooldowns."
             echo "- If the isolated worker or tunnel is missing/unhealthy, it provisions only the two approved Compose services using immutable image digests and protected secret files."
-            echo "- Verifies the worker's local readiness and the external Cloudflare Access route at ingest.blueski.top."
+            echo "- Verifies D1 journal and gateway container health, ingest readiness and the external Cloudflare Access route at ingest.blueski.top."
             echo "- Does not stop, restart, replace, prune, or modify unrelated VPS workloads."
           } >> "$GITHUB_STEP_SUMMARY"
