@@ -740,7 +740,7 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 }
 
 // spoolPressure returns the highest pressure tier across byte and file quotas.
- // Thresholds are inclusive; admission pauses at 70%, before hard capacity.
+// Thresholds are inclusive; admission pauses at 70%, before hard capacity.
 func spoolPressure(usedBytes int64, usedFiles int, maxBytes int64, maxFiles int) string {
 	if maxBytes <= 0 || maxFiles <= 0 || usedBytes < 0 || usedFiles < 0 {
 		return "critical"
