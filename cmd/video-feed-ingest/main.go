@@ -19,7 +19,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -346,27 +345,11 @@ func (s *Spool) Put(m Manifest, now time.Time) error {
 		count++
 	}
 
-	// This VPS is a temporary metadata staging buffer, never the durable
-	// Blogger media store. When pressure arrives, evict the oldest unexpired
-	// manifest first so newer discoveries can be staged. Main can rediscover
-	// an evicted candidate from Blogger because Blogger remains authoritative.
-	sort.Slice(stored, func(i, j int) bool {
-		if stored[i].createdAt.Equal(stored[j].createdAt) {
-			return stored[i].name < stored[j].name
-		}
-		return stored[i].createdAt.Before(stored[j].createdAt)
-	})
-	for count >= s.maxFiles || used+int64(len(raw)) > s.maxBytes {
-		if len(stored) == 0 {
-			return errors.New("spool quota exceeded")
-		}
-		oldest := stored[0]
-		stored = stored[1:]
-		if err := os.Remove(oldest.path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		used -= oldest.size
-		count--
+	// Never evict an unexpired manifest: Main may be relying on this
+	// staged job until it has durably accepted the manifest. Quota pressure
+	// therefore applies backpressure and leaves all accepted work intact.
+	if count >= s.maxFiles || used+int64(len(raw)) > s.maxBytes {
+		return errors.New("spool quota exceeded; admission paused")
 	}
 
 	tmp, err := os.CreateTemp(s.dir, ".manifest-*.tmp")
