@@ -19,7 +19,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -290,13 +289,6 @@ func (s *Spool) Put(m Manifest, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	type storedManifest struct {
-		path      string
-		name      string
-		createdAt time.Time
-		size      int64
-	}
-	stored := make([]storedManifest, 0, len(entries))
 	var used int64
 	var count int
 	for _, entry := range entries {
@@ -338,35 +330,15 @@ func (s *Spool) Put(m Manifest, now time.Time) error {
 			}
 			continue
 		}
-		stored = append(stored, storedManifest{
-			path: filepath.Join(s.dir, name), name: name,
-			createdAt: existing.CreatedAt, size: info.Size(),
-		})
 		used += info.Size()
 		count++
 	}
 
-	// This VPS is a temporary metadata staging buffer, never the durable
-	// Blogger media store. When pressure arrives, evict the oldest unexpired
-	// manifest first so newer discoveries can be staged. Main can rediscover
-	// an evicted candidate from Blogger because Blogger remains authoritative.
-	sort.Slice(stored, func(i, j int) bool {
-		if stored[i].createdAt.Equal(stored[j].createdAt) {
-			return stored[i].name < stored[j].name
-		}
-		return stored[i].createdAt.Before(stored[j].createdAt)
-	})
-	for count >= s.maxFiles || used+int64(len(raw)) > s.maxBytes {
-		if len(stored) == 0 {
-			return errors.New("spool quota exceeded")
-		}
-		oldest := stored[0]
-		stored = stored[1:]
-		if err := os.Remove(oldest.path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		used -= oldest.size
-		count--
+	// Never evict an unexpired manifest: Main may be relying on this
+	// staged job until it has durably accepted the manifest. Quota pressure
+	// therefore applies backpressure and leaves all accepted work intact.
+	if count >= s.maxFiles || used+int64(len(raw)) > s.maxBytes {
+		return errors.New("spool quota exceeded; admission paused")
 	}
 
 	tmp, err := os.CreateTemp(s.dir, ".manifest-*.tmp")
@@ -573,6 +545,19 @@ func (s *Server) handleJob(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, cached)
 		return
 	}
+	// Admission pressure is evaluated only after the cached-manifest lookup.
+	// This lets Main retrieve and acknowledge already accepted work while
+	// preventing new optional Blogger scans from increasing spool pressure.
+	usedBytes, usedFiles, usageErr := s.spool.Usage()
+	if usageErr != nil {
+		http.Error(w, "spool unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if spoolPressure(usedBytes, usedFiles, s.cfg.SpoolMaxBytes, s.cfg.SpoolMaxFiles) != "normal" {
+		w.Header().Set("Retry-After", "300")
+		http.Error(w, "spool pressure: new admission paused; accepted manifests remain drainable", http.StatusTooManyRequests)
+		return
+	}
 	if !s.allowFetch(input.BlogID, now) {
 		http.Error(w, "Blogger feed rate limit reached", http.StatusTooManyRequests)
 		return
@@ -754,6 +739,30 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	_ = json.NewEncoder(w).Encode(value)
 }
 
+// spoolPressure returns the highest pressure tier across byte and file quotas.
+// Thresholds are inclusive; admission pauses at 70%, before hard capacity.
+func spoolPressure(usedBytes int64, usedFiles int, maxBytes int64, maxFiles int) string {
+	if maxBytes <= 0 || maxFiles <= 0 || usedBytes < 0 || usedFiles < 0 {
+		return "critical"
+	}
+	byteRatio := float64(usedBytes) / float64(maxBytes)
+	fileRatio := float64(usedFiles) / float64(maxFiles)
+	ratio := byteRatio
+	if fileRatio > ratio {
+		ratio = fileRatio
+	}
+	switch {
+	case ratio >= 0.90:
+		return "critical"
+	case ratio >= 0.80:
+		return "high"
+	case ratio >= 0.70:
+		return "elevated"
+	default:
+		return "normal"
+	}
+}
+
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -783,11 +792,13 @@ func (s *Server) Handler() http.Handler {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ready": false, "role": "metadata-ingest"})
 			return
 		}
-		// A full but readable spool is still ready: Put applies oldest-first
-		// FIFO eviction before admitting a new bounded manifest. Returning 503
-		// here would prevent Main from dispatching the job that triggers cleanup.
+		pressure := spoolPressure(usedBytes, usedFiles, s.cfg.SpoolMaxBytes, s.cfg.SpoolMaxFiles)
+		// Readiness means the process can safely drain accepted manifests.
+		// Admission is a separate signal so Main never strands accepted work
+		// merely because the spool is under pressure.
 		writeJSON(w, http.StatusOK, map[string]any{
-			"ready": true, "role": "metadata-ingest",
+			"ready": true, "drain_ready": true, "accepting_new_jobs": pressure == "normal",
+			"pressure": pressure, "role": "metadata-ingest",
 			"spool_bytes": usedBytes, "spool_files": usedFiles,
 			"spool_max_bytes": s.cfg.SpoolMaxBytes, "spool_max_files": s.cfg.SpoolMaxFiles,
 		})
