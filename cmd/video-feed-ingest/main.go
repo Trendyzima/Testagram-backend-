@@ -289,13 +289,6 @@ func (s *Spool) Put(m Manifest, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	type storedManifest struct {
-		path      string
-		name      string
-		createdAt time.Time
-		size      int64
-	}
-	stored := make([]storedManifest, 0, len(entries))
 	var used int64
 	var count int
 	for _, entry := range entries {
@@ -337,10 +330,6 @@ func (s *Spool) Put(m Manifest, now time.Time) error {
 			}
 			continue
 		}
-		stored = append(stored, storedManifest{
-			path: filepath.Join(s.dir, name), name: name,
-			createdAt: existing.CreatedAt, size: info.Size(),
-		})
 		used += info.Size()
 		count++
 	}
@@ -766,9 +755,17 @@ func (s *Server) Handler() http.Handler {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ready": false, "role": "metadata-ingest"})
 			return
 		}
-		// A full but readable spool is still ready: Put applies oldest-first
-		// FIFO eviction before admitting a new bounded manifest. Returning 503
-		// here would prevent Main from dispatching the job that triggers cleanup.
+		// A saturated spool cannot safely accept another job. Keep liveness
+		// healthy, but report not-ready so Main applies backpressure instead
+		// of dispatching work that would require eviction of accepted manifests.
+		if usedFiles >= s.cfg.SpoolMaxFiles || usedBytes >= s.cfg.SpoolMaxBytes {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+				"ready": false, "role": "metadata-ingest",
+				"spool_bytes": usedBytes, "spool_files": usedFiles,
+				"spool_max_bytes": s.cfg.SpoolMaxBytes, "spool_max_files": s.cfg.SpoolMaxFiles,
+			})
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ready": true, "role": "metadata-ingest",
 			"spool_bytes": usedBytes, "spool_files": usedFiles,
