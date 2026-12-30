@@ -24,8 +24,8 @@ This is the only workload this repository may provide to the Blueski/Testagram p
 ## Bounded temporary spool
 
 - Default ceiling: 10 MiB and 100 files; configure downward to match the actual provider quota.
-- When a new manifest would exceed either ceiling, the worker evicts the oldest unexpired metadata manifest first (FIFO) until the new item fits. It never deletes Blogger posts or media. An evicted candidate can be rediscovered from the authoritative Blogger feed.
-- `/readyz` stays ready while the spool is readable, even at its ceiling, because the next admitted job can trigger FIFO eviction. It becomes unavailable only when the spool cannot be inspected safely; this prevents Main from deadlocking dispatch merely because the temporary buffer is full.
+- The worker never evicts an unexpired accepted manifest. At elevated spool pressure it pauses new admission and returns a bounded retry response; accepted manifests remain retrievable and drainable by Main until acknowledgment or expiry. A rejected candidate can be rediscovered from the authoritative Blogger feed.
+- `/readyz` reports `ready`, `drain_ready`, `accepting_new_jobs` and the highest byte/file pressure tier independently. It stays drain-ready while accepted manifests can be read, even when new admission is paused; it becomes unavailable only when the spool cannot be inspected safely.
 - Maximum manifest: 256 KiB.
 - Maximum retention: four hours; successful Main acknowledgment triggers immediate deletion. Expired entries are removed before admission and at startup / periodic cleanup.
 - Cleanup runs at startup, before admission and every 15 minutes while awake.
@@ -45,7 +45,7 @@ The private origin must use HTTPS and Cloudflare Access; Main also signs every r
 
 ## Persistent VPS spool preflight
 
-The Compose bind mount defaults to `/data/blueski-video-ingest/spool` on the persistent `/data` volume. The HMAC key and Cloudflare Tunnel token files live under the same private worker root with restrictive permissions; they are mounted as read-only Compose secrets. This is only a temporary, bounded metadata staging buffer: Blogger remains the permanent store for posts and video bytes, and Main's D1 remains the durable index. The VPS must never become the canonical media archive or a mirror of Blogger. On pressure, oldest metadata is evicted first (FIFO); expired metadata is purged, and successful Main acknowledgments delete staged manifests immediately. No Blogger content is deleted by this cleanup.
+The Compose bind mount defaults to `/data/blueski-video-ingest/spool` on the persistent `/data` volume. The HMAC key and Cloudflare Tunnel token files live under the same private worker root with restrictive permissions; they are mounted as read-only Compose secrets. This is only a temporary, bounded metadata staging buffer: Blogger remains the permanent store for posts and video bytes, and Main's D1 remains the durable index. The VPS must never become the canonical media archive or a mirror of Blogger. On pressure, new admission is paused without evicting accepted unexpired manifests; expired metadata is purged, and successful Main acknowledgments delete staged manifests immediately. No Blogger content is deleted by this cleanup.
 
 InstaBox's machine-exec API runs as an unprivileged account. The preflight therefore does not require root, does not call `chown`, and never changes ownership of an existing VPS path. It verifies that `/data` is mounted, checks free space and symlinks, and prepares only the dedicated spool under the existing execution user's ownership with mode 0700. Compose passes that same verified UID/GID to the isolated container, which remains non-root with all Linux capabilities dropped. If the existing worker directory is not owned by the execution user, the preflight fails closed instead of changing existing data.
 
