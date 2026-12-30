@@ -545,6 +545,19 @@ func (s *Server) handleJob(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, cached)
 		return
 	}
+	// Admission pressure is evaluated only after the cached-manifest lookup.
+	// This lets Main retrieve and acknowledge already accepted work while
+	// preventing new optional Blogger scans from increasing spool pressure.
+	usedBytes, usedFiles, usageErr := s.spool.Usage()
+	if usageErr != nil {
+		http.Error(w, "spool unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if spoolPressure(usedBytes, usedFiles, s.cfg.SpoolMaxBytes, s.cfg.SpoolMaxFiles) != "normal" {
+		w.Header().Set("Retry-After", "300")
+		http.Error(w, "spool pressure: new admission paused; accepted manifests remain drainable", http.StatusTooManyRequests)
+		return
+	}
 	if !s.allowFetch(input.BlogID, now) {
 		http.Error(w, "Blogger feed rate limit reached", http.StatusTooManyRequests)
 		return
@@ -726,6 +739,30 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	_ = json.NewEncoder(w).Encode(value)
 }
 
+// spoolPressure returns the highest pressure tier across byte and file quotas.
+ // Thresholds are inclusive; admission pauses at 70%, before hard capacity.
+func spoolPressure(usedBytes int64, usedFiles int, maxBytes int64, maxFiles int) string {
+	if maxBytes <= 0 || maxFiles <= 0 || usedBytes < 0 || usedFiles < 0 {
+		return "critical"
+	}
+	byteRatio := float64(usedBytes) / float64(maxBytes)
+	fileRatio := float64(usedFiles) / float64(maxFiles)
+	ratio := byteRatio
+	if fileRatio > ratio {
+		ratio = fileRatio
+	}
+	switch {
+	case ratio >= 0.90:
+		return "critical"
+	case ratio >= 0.80:
+		return "high"
+	case ratio >= 0.70:
+		return "elevated"
+	default:
+		return "normal"
+	}
+}
+
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -755,19 +792,13 @@ func (s *Server) Handler() http.Handler {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ready": false, "role": "metadata-ingest"})
 			return
 		}
-		// A saturated spool cannot safely accept another job. Keep liveness
-		// healthy, but report not-ready so Main applies backpressure instead
-		// of dispatching work that would require eviction of accepted manifests.
-		if usedFiles >= s.cfg.SpoolMaxFiles || usedBytes >= s.cfg.SpoolMaxBytes {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]any{
-				"ready": false, "role": "metadata-ingest",
-				"spool_bytes": usedBytes, "spool_files": usedFiles,
-				"spool_max_bytes": s.cfg.SpoolMaxBytes, "spool_max_files": s.cfg.SpoolMaxFiles,
-			})
-			return
-		}
+		pressure := spoolPressure(usedBytes, usedFiles, s.cfg.SpoolMaxBytes, s.cfg.SpoolMaxFiles)
+		// Readiness means the process can safely drain accepted manifests.
+		// Admission is a separate signal so Main never strands accepted work
+		// merely because the spool is under pressure.
 		writeJSON(w, http.StatusOK, map[string]any{
-			"ready": true, "role": "metadata-ingest",
+			"ready": true, "drain_ready": true, "accepting_new_jobs": pressure == "normal",
+			"pressure": pressure, "role": "metadata-ingest",
 			"spool_bytes": usedBytes, "spool_files": usedFiles,
 			"spool_max_bytes": s.cfg.SpoolMaxBytes, "spool_max_files": s.cfg.SpoolMaxFiles,
 		})
