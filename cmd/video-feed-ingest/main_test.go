@@ -394,6 +394,60 @@ func TestLoadHMACSecretRejectsShortMountedFile(t *testing.T) {
 }
 
 
+
+func TestAcceptedManifestRemainsDrainableAtCriticalSpoolPressure(t *testing.T) {
+	s := testServer(t)
+	now := time.Now().UTC()
+	acceptedID := "drain_job_123456789"
+	accepted := Manifest{JobID: acceptedID, BlogID: "123456789012345", CreatedAt: now, ExpiresAt: now.Add(time.Hour)}
+	if err := s.spool.Put(accepted, now); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < s.cfg.SpoolMaxFiles-1; i++ {
+		id := "fill_job_" + strconv.Itoa(100000000000+i)
+		m := Manifest{JobID: id, BlogID: "123456789012345", CreatedAt: now, ExpiresAt: now.Add(time.Hour)}
+		if err := s.spool.Put(m, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	body, err := json.Marshal(jobRequest{JobID: acceptedID, BlogID: accepted.BlogID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := signedRequest(s, body, now, "drain_nonce_123456789")
+	res := httptest.NewRecorder()
+	s.Handler().ServeHTTP(res, req)
+	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), acceptedID) {
+		t.Fatalf("accepted manifest must remain retrievable under pressure: %d %s", res.Code, res.Body.String())
+	}
+}
+
+func TestNewAdmissionPausesAtElevatedPressureWithoutFetching(t *testing.T) {
+	s := testServer(t)
+	now := time.Now().UTC()
+	for i := 0; i < 7; i++ {
+		id := "pause_job_" + strconv.Itoa(100000000000+i)
+		m := Manifest{JobID: id, BlogID: "123456789012345", CreatedAt: now, ExpiresAt: now.Add(time.Hour)}
+		if err := s.spool.Put(m, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	body, err := json.Marshal(jobRequest{JobID: "new_job_1234567890123", BlogID: "123456789012345"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := signedRequest(s, body, now, "admission_nonce_123456789")
+	res := httptest.NewRecorder()
+	s.Handler().ServeHTTP(res, req)
+	if res.Code != http.StatusTooManyRequests || !strings.Contains(res.Body.String(), "admission paused") {
+		t.Fatalf("new admission must pause at 70%% pressure: %d %s", res.Code, res.Body.String())
+	}
+	_, files, err := s.spool.Usage()
+	if err != nil || files != 7 {
+		t.Fatalf("paused admission must not mutate accepted spool: files=%d err=%v", files, err)
+	}
+}
+
 func TestSpoolPressureUsesHighestByteOrFileTierAtInclusiveBoundaries(t *testing.T) {
 	tests := []struct {
 		name string
