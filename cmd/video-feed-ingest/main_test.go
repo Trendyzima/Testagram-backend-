@@ -394,7 +394,6 @@ func TestLoadHMACSecretRejectsShortMountedFile(t *testing.T) {
 }
 
 
-
 func TestAcceptedManifestRemainsDrainableAtCriticalSpoolPressure(t *testing.T) {
 	s := testServer(t)
 	now := time.Now().UTC()
@@ -450,10 +449,10 @@ func TestNewAdmissionPausesAtElevatedPressureWithoutFetching(t *testing.T) {
 
 func TestSpoolPressureUsesHighestByteOrFileTierAtInclusiveBoundaries(t *testing.T) {
 	tests := []struct {
-		name string
+		name  string
 		bytes int64
 		files int
-		want string
+		want  string
 	}{
 		{"normal", 699, 6, "normal"},
 		{"byte elevated boundary", 700, 0, "elevated"},
