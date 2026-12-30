@@ -393,7 +393,6 @@ func TestLoadHMACSecretRejectsShortMountedFile(t *testing.T) {
 	}
 }
 
-
 func TestAcceptedManifestRemainsDrainableAtCriticalSpoolPressure(t *testing.T) {
 	s := testServer(t)
 	now := time.Now().UTC()
