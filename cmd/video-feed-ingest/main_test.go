@@ -393,6 +393,32 @@ func TestLoadHMACSecretRejectsShortMountedFile(t *testing.T) {
 	}
 }
 
+
+func TestSpoolPressureUsesHighestByteOrFileTierAtInclusiveBoundaries(t *testing.T) {
+	tests := []struct {
+		name string
+		bytes int64
+		files int
+		want string
+	}{
+		{"normal", 699, 6, "normal"},
+		{"byte elevated boundary", 700, 0, "elevated"},
+		{"file elevated boundary", 0, 7, "elevated"},
+		{"byte high boundary", 800, 0, "high"},
+		{"file high boundary", 0, 8, "high"},
+		{"byte critical boundary", 900, 0, "critical"},
+		{"file critical boundary", 0, 9, "critical"},
+		{"hard full", 1000, 10, "critical"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := spoolPressure(tt.bytes, tt.files, 1000, 10); got != tt.want {
+				t.Fatalf("spoolPressure() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestHealthStaysLiveWhileFullSpoolBecomesNotReady(t *testing.T) {
 	s := testServer(t)
 	handler := s.Handler()
@@ -419,8 +445,11 @@ func TestHealthStaysLiveWhileFullSpoolBecomesNotReady(t *testing.T) {
 	}
 	full := httptest.NewRecorder()
 	handler.ServeHTTP(full, httptest.NewRequest(http.MethodGet, "/readyz", nil))
-	if full.Code != http.StatusServiceUnavailable || !strings.Contains(full.Body.String(), `"ready":false`) {
-		t.Fatalf("full spool must apply admission backpressure: %d %s", full.Code, full.Body.String())
+	if full.Code != http.StatusOK || !strings.Contains(full.Body.String(), `"ready":true`) ||
+		!strings.Contains(full.Body.String(), `"drain_ready":true`) ||
+		!strings.Contains(full.Body.String(), `"accepting_new_jobs":false`) ||
+		!strings.Contains(full.Body.String(), `"pressure":"critical"`) {
+		t.Fatalf("full spool must remain drain-ready while pausing admission: %d %s", full.Code, full.Body.String())
 	}
 	if strings.Contains(full.Body.String(), "health_job_") || strings.Contains(full.Body.String(), s.cfg.SpoolDir) {
 		t.Fatalf("readiness must not disclose spool identifiers or paths: %s", full.Body.String())
