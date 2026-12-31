@@ -479,6 +479,8 @@ jobs:
             test "$(docker inspect --format "{{.State.Running}}" blueski-video-ingest-tunnel)" = true
             test "$(docker inspect --format "{{.State.Health.Status}}" blueski-d1-journal)" = healthy
             test "$(docker inspect --format "{{.State.Health.Status}}" testagram-video-feed-ingest)" = healthy
+            # Access-token-only services are healthy; retire obsolete HMAC files.
+            rm -f /data/blueski-video-ingest/ingest_hmac_key /data/blueski-d1-journal/hmac_key
             docker compose --env-file /data/blueski-video-ingest/.env -f /data/blueski-video-ingest/docker-compose.yml ps
           '
       - name: Record deployed release fingerprint
@@ -505,6 +507,8 @@ jobs:
         env:
           REQUEST_ID: ${{ needs.check.outputs.request_id }}
           REQUESTED_AT: ${{ needs.check.outputs.requested_at }}
+          VIDEO_INGEST_ACCESS_CLIENT_ID: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_ID }}
+          VIDEO_INGEST_ACCESS_CLIENT_SECRET: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_SECRET }}
         shell: bash
         run: |
           set -euo pipefail
@@ -512,17 +516,14 @@ jobs:
           import json, os
           print(json.dumps({"request_id": os.environ["REQUEST_ID"], "requested_at": os.environ["REQUESTED_AT"]}, separators=(",", ":")))
           PY
-          headers="$(cat wake-ack.json | instabox exec "$INSTABOX_MACHINE_NAME" --stdin -- bash -lc '
-            set -euo pipefail
-            python3 -c '\''import hashlib,hmac,sys,time,uuid; body=sys.stdin.buffer.read(); key=open("/data/blueski-video-ingest/ingest_hmac_key","rb").read(); path="/api/internal/instabox/wake/ack"; timestamp=str(int(time.time())); nonce=uuid.uuid4().hex; digest=hashlib.sha256(body).hexdigest(); canonical="\n".join(["POST",path,timestamp,nonce,digest]).encode(); signature=hmac.new(key,canonical,hashlib.sha256).hexdigest(); print(timestamp+" "+nonce+" "+signature)'\''
-          ')"
-          read -r TIMESTAMP NONCE SIGNATURE <<< "$headers"
+          read -r TIMESTAMP NONCE <<< "$(python3 -c 'import time,uuid; print(int(time.time()), uuid.uuid4().hex)')"
           curl --fail --silent --show-error --max-time 12 \
             --request POST "https://api.blueski.top/api/internal/instabox/wake/ack" \
             --header "Content-Type: application/json" \
             --header "X-Testagram-Timestamp: $TIMESTAMP" \
             --header "X-Testagram-Nonce: $NONCE" \
-            --header "X-Testagram-Signature: $SIGNATURE" \
+            --header "CF-Access-Client-Id: $VIDEO_INGEST_ACCESS_CLIENT_ID" \
+            --header "CF-Access-Client-Secret: $VIDEO_INGEST_ACCESS_CLIENT_SECRET" \
             --data-binary @wake-ack.json
           echo "Main D1 acknowledged the completed Instabox wake request."
       - name: Record lifecycle result
@@ -533,6 +534,6 @@ jobs:
             echo "- Uses InstaBox's documented auto-resume behavior: a harmless authenticated POST /v1/machines/{id}/exec command wakes a provider-confirmed auto-paused machine."
             echo "- Requires the provider autoSuspendedAt marker and respects max-run cooldowns."
             echo "- If the isolated worker or tunnel is missing/unhealthy, it provisions only the two approved Compose services using immutable image digests and protected secret files."
-            echo "- Reuses protected VPS-local HMAC and tunnel credential files; verifies D1 journal, gateway, worker readiness and the running outbound tunnel without exporting service credentials to GitHub Actions."
+            echo "- Uses dedicated Cloudflare Access service tokens for video ingest and the D1 journal; verifies protected secret files, D1 journal, gateway, worker readiness and the outbound tunnel."
             echo "- Does not stop, restart, replace, prune, or modify unrelated VPS workloads."
           } >> "$GITHUB_STEP_SUMMARY"
