@@ -495,7 +495,7 @@ jobs:
           PY
           headers="$(cat wake-ack.json | instabox exec "$INSTABOX_MACHINE_NAME" --stdin -- bash -lc '
             set -euo pipefail
-            python3 -c '\''import hashlib,hmac,sys,time,uuid; body=sys.stdin.buffer.read(); key=open("/data/blueski-video-ingest/ingest_hmac_key","rb").read(); path="/api/internal/instabox/wake/ack"; timestamp=str(int(time.time())); nonce=uuid.uuid4().hex; digest=hashlib.sha256(body).hexdigest(); canonical="\\n".join(["POST",path,timestamp,nonce,digest]).encode(); signature=hmac.new(key,canonical,hashlib.sha256).hexdigest(); print(timestamp+" "+nonce+" "+signature)'\''
+            python3 -c '\''import hashlib,hmac,sys,time,uuid; body=sys.stdin.buffer.read(); key=open("/data/blueski-video-ingest/ingest_hmac_key","rb").read(); path="/api/internal/instabox/wake/ack"; timestamp=str(int(time.time())); nonce=uuid.uuid4().hex; digest=hashlib.sha256(body).hexdigest(); canonical="\n".join(["POST",path,timestamp,nonce,digest]).encode(); signature=hmac.new(key,canonical,hashlib.sha256).hexdigest(); print(timestamp+" "+nonce+" "+signature)'\''
           ')"
           read -r TIMESTAMP NONCE SIGNATURE <<< "$headers"
           curl --fail --silent --show-error --max-time 12 \
