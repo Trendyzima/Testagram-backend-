@@ -11,7 +11,7 @@ This is a bounded continuity sidecar, not a replacement database or a general AP
 - The existing video-ingest service remains the fallback target for all non-continuity paths.
 - No authentication, ownership, payment or private-community decision is delegated to the VPS.
 
-The journal currently has a 1,000-command bound, a 1 MiB state-file bound, a 24-hour command lifetime and seven-day terminal-record retention. Capacity exhaustion returns an error; it must never evict pending accepted commands.
+The journal currently has a 1,000-command bound, a 16 MiB state-file bound, a 24-hour command lifetime and seven-day terminal-record retention. Capacity exhaustion returns an error; it must never evict pending accepted commands.
 
 ## Required credentials and secret ownership
 
