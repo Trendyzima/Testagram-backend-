@@ -233,46 +233,58 @@ jobs:
           set -euo pipefail
           npm install --global instabox@0.8.924
           instabox --version
-      - name: Validate existing VPS-local credentials and optional Fusion relay configuration
+      - name: Validate dedicated Access credentials and existing tunnel file
         env:
+          VIDEO_INGEST_ACCESS_CLIENT_ID: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_ID }}
+          VIDEO_INGEST_ACCESS_CLIENT_SECRET: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_SECRET }}
+          D1_JOURNAL_ACCESS_CLIENT_ID: ${{ secrets.D1_JOURNAL_ACCESS_CLIENT_ID }}
+          D1_JOURNAL_ACCESS_CLIENT_SECRET: ${{ secrets.D1_JOURNAL_ACCESS_CLIENT_SECRET }}
           FEDERATION_RELAY_ENABLED: ${{ vars.FEDERATION_RELAY_ENABLED || 'false' }}
           FEDERATION_RELAY_HMAC_KEY: ${{ secrets.FEDERATION_RELAY_HMAC_KEY }}
           FEDERATION_RELAY_ACCESS_CLIENT_ID: ${{ secrets.FEDERATION_RELAY_ACCESS_CLIENT_ID }}
           FEDERATION_RELAY_ACCESS_CLIENT_SECRET: ${{ secrets.FEDERATION_RELAY_ACCESS_CLIENT_SECRET }}
         run: |
           set -euo pipefail
+          python3 - <<'PY'
+          import os
+          names = ("VIDEO_INGEST_ACCESS_CLIENT_ID", "VIDEO_INGEST_ACCESS_CLIENT_SECRET",
+                   "D1_JOURNAL_ACCESS_CLIENT_ID", "D1_JOURNAL_ACCESS_CLIENT_SECRET")
+          values = {name: os.environ.get(name, "") for name in names}
+          if any(not value.strip() or any(ch.isspace() for ch in value) for value in values.values()):
+              raise SystemExit("Video-ingest and D1-journal Access credentials must all be present and contain no whitespace.")
+          if len(values["VIDEO_INGEST_ACCESS_CLIENT_SECRET"]) < 20 or len(values["D1_JOURNAL_ACCESS_CLIENT_SECRET"]) < 20:
+              raise SystemExit("Access client secrets must be at least 20 characters.")
+          if values["VIDEO_INGEST_ACCESS_CLIENT_ID"] == values["D1_JOURNAL_ACCESS_CLIENT_ID"] or values["VIDEO_INGEST_ACCESS_CLIENT_SECRET"] == values["D1_JOURNAL_ACCESS_CLIENT_SECRET"]:
+              raise SystemExit("Video-ingest and D1-journal Access service tokens must be separately scoped.")
+          enabled = os.environ.get("FEDERATION_RELAY_ENABLED", "false").lower()
+          if enabled not in ("true", "false"):
+              raise SystemExit("FEDERATION_RELAY_ENABLED must be true or false.")
+          if enabled == "true":
+              relay = [os.environ.get("FEDERATION_RELAY_HMAC_KEY", ""),
+                       os.environ.get("FEDERATION_RELAY_ACCESS_CLIENT_ID", ""),
+                       os.environ.get("FEDERATION_RELAY_ACCESS_CLIENT_SECRET", "")]
+              if any(not value.strip() for value in relay) or len(relay[0].encode()) < 32:
+                  raise SystemExit("Enabled Fusion relay requires its separately scoped relay credentials.")
+              if relay[1] in (values["VIDEO_INGEST_ACCESS_CLIENT_ID"], values["D1_JOURNAL_ACCESS_CLIENT_ID"]) or relay[2] in (values["VIDEO_INGEST_ACCESS_CLIENT_SECRET"], values["D1_JOURNAL_ACCESS_CLIENT_SECRET"]):
+                  raise SystemExit("Federation relay Access credentials must be distinct from video-ingest and D1-journal credentials.")
+          PY
           instabox exec "$INSTABOX_MACHINE_NAME" -- bash -lc '
             set -euo pipefail
-            for item in "/data/blueski-video-ingest/ingest_hmac_key:32" "/data/blueski-d1-journal/hmac_key:32" "/data/blueski-video-ingest/cloudflare_tunnel_token:1"; do
-              file="${item%:*}"
-              minimum="${item##*:}"
-              [[ -f "$file" && ! -L "$file" ]] || { echo "Required protected VPS credential file is absent or unsafe: $file"; exit 1; }
-              size="$(wc -c < "$file")"
-              (( size >= minimum )) || { echo "Protected VPS credential file is too short: $file"; exit 1; }
-              mode="$(stat -c "%a" "$file")"
-              (( (8#$mode & 077) == 0 )) || { echo "Protected VPS credential file permissions are too broad: $file"; exit 1; }
-            done
-            [[ "$(sha256sum /data/blueski-video-ingest/ingest_hmac_key | cut -d" " -f1)" != "$(sha256sum /data/blueski-d1-journal/hmac_key | cut -d" " -f1)" ]] || {
-              echo "Video-ingest and D1-journal keys must remain distinct."
-              exit 1
-            }
-            echo "PASS: existing VPS-local ingest, journal and tunnel credentials are present and protected."
+            file="/data/blueski-video-ingest/cloudflare_tunnel_token"
+            [[ -f "$file" && ! -L "$file" ]] || { echo "Required protected tunnel credential file is absent or unsafe."; exit 1; }
+            size="$(wc -c < "$file")"
+            (( size >= 1 )) || { echo "Protected tunnel credential file is empty."; exit 1; }
+            mode="$(stat -c "%a" "$file")"
+            (( (8#$mode & 077) == 0 )) || { echo "Tunnel credential file permissions are too broad."; exit 1; }
+            echo "PASS: existing tunnel credential is protected; service-to-service auth uses dedicated Access tokens."
           '
-          enabled="$FEDERATION_RELAY_ENABLED"
-          [[ "$enabled" == "true" || "$enabled" == "false" ]] || { echo "FEDERATION_RELAY_ENABLED must be true or false."; exit 1; }
-          if [[ "$enabled" == "true" ]]; then
-            python3 - <<'PY'
-          import os
-          values = [os.environ.get("FEDERATION_RELAY_HMAC_KEY", ""),
-                    os.environ.get("FEDERATION_RELAY_ACCESS_CLIENT_ID", ""),
-                    os.environ.get("FEDERATION_RELAY_ACCESS_CLIENT_SECRET", "")]
-          if any(not x.strip() for x in values) or len(values[0].encode()) < 32:
-              raise SystemExit("Enabled Fusion relay requires its separately scoped relay credentials.")
-          PY
-          fi
-      - name: Compute expected deployment fingerprint from VPS-local credentials
+      - name: Compute expected deployment fingerprint from protected Access credentials
         id: release
         env:
+          VIDEO_INGEST_ACCESS_CLIENT_ID: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_ID }}
+          VIDEO_INGEST_ACCESS_CLIENT_SECRET: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_SECRET }}
+          D1_JOURNAL_ACCESS_CLIENT_ID: ${{ secrets.D1_JOURNAL_ACCESS_CLIENT_ID }}
+          D1_JOURNAL_ACCESS_CLIENT_SECRET: ${{ secrets.D1_JOURNAL_ACCESS_CLIENT_SECRET }}
           FEDERATION_RELAY_ENABLED: ${{ vars.FEDERATION_RELAY_ENABLED || 'false' }}
           FEDERATION_RELAY_HMAC_KEY: ${{ secrets.FEDERATION_RELAY_HMAC_KEY }}
           FEDERATION_RELAY_ACCESS_CLIENT_ID: ${{ secrets.FEDERATION_RELAY_ACCESS_CLIENT_ID }}
@@ -282,9 +294,12 @@ jobs:
           GATEWAY_IMAGE_REF: ${{ steps.image.outputs.gateway_image_ref }}
         run: |
           set -euo pipefail
-          local_hashes="$(instabox exec "$INSTABOX_MACHINE_NAME" -- bash -lc 'sha256sum /data/blueski-video-ingest/ingest_hmac_key /data/blueski-d1-journal/hmac_key /data/blueski-video-ingest/cloudflare_tunnel_token | cut -c1-64 | tr "\\n" " "')"
-          [[ "$local_hashes" =~ ^[a-f0-9]{64}[[:space:]][a-f0-9]{64}[[:space:]][a-f0-9]{64} ]] || { echo "Could not fingerprint protected VPS-local credentials."; exit 1; }
-          read -r key_hash journal_key_hash tunnel_hash <<< "$local_hashes"
+          tunnel_hash="$(instabox exec "$INSTABOX_MACHINE_NAME" -- bash -lc 'sha256sum /data/blueski-video-ingest/cloudflare_tunnel_token | cut -d" " -f1')"
+          [[ "$tunnel_hash" =~ ^[a-f0-9]{64}$ ]] || { echo "Could not fingerprint protected tunnel credential."; exit 1; }
+          video_id_hash="$(printf '%s' "$VIDEO_INGEST_ACCESS_CLIENT_ID" | sha256sum | awk '{print $1}')"
+          video_secret_hash="$(printf '%s' "$VIDEO_INGEST_ACCESS_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
+          journal_id_hash="$(printf '%s' "$D1_JOURNAL_ACCESS_CLIENT_ID" | sha256sum | awk '{print $1}')"
+          journal_secret_hash="$(printf '%s' "$D1_JOURNAL_ACCESS_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
           relay_key_hash=""
           relay_id_hash=""
           relay_secret_hash=""
@@ -293,7 +308,7 @@ jobs:
             relay_id_hash="$(printf '%s' "$FEDERATION_RELAY_ACCESS_CLIENT_ID" | sha256sum | awk '{print $1}')"
             relay_secret_hash="$(printf '%s' "$FEDERATION_RELAY_ACCESS_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
           fi
-          release_hash="$({ sha256sum docker-compose.yml scripts/prepare-instabox-video-ingest-storage.sh; printf '%s\\n' "$key_hash" "$journal_key_hash" "$tunnel_hash" "$FEDERATION_RELAY_ENABLED" "$relay_key_hash" "$relay_id_hash" "$relay_secret_hash" "video-image=$VIDEO_IMAGE_REF" "journal-image=$JOURNAL_IMAGE_REF" "gateway-image=$GATEWAY_IMAGE_REF" "compose-cli=5.8.1"; } | sha256sum | awk '{print $1}')"
+          release_hash="$({ sha256sum docker-compose.yml scripts/prepare-instabox-video-ingest-storage.sh; printf '%s\n' "$video_id_hash" "$video_secret_hash" "$journal_id_hash" "$journal_secret_hash" "$tunnel_hash" "$FEDERATION_RELAY_ENABLED" "$relay_key_hash" "$relay_id_hash" "$relay_secret_hash" "video-image=$VIDEO_IMAGE_REF" "journal-image=$JOURNAL_IMAGE_REF" "gateway-image=$GATEWAY_IMAGE_REF" "compose-cli=5.8.1"; } | sha256sum | awk '{print $1}')"
           echo "release_sha=$release_hash" >> "$GITHUB_OUTPUT"
       - name: Check whether the complete continuity stack and tunnel are already healthy
         id: stack
@@ -322,10 +337,15 @@ jobs:
             echo "provision_needed=true" >> "$GITHUB_OUTPUT"
             echo "An approved continuity service or tunnel is absent/unhealthy; provisioning only the bounded Compose stack."
           fi
-      - name: Transfer protected secrets and pinned Compose configuration
+      - name: Transfer Access credentials and pinned Compose configuration
         if: steps.stack.outputs.provision_needed == 'true'
         id: transfer
         env:
+          VIDEO_INGEST_ACCESS_CLIENT_ID: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_ID }}
+          VIDEO_INGEST_ACCESS_CLIENT_SECRET: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_SECRET }}
+          D1_JOURNAL_ACCESS_CLIENT_ID: ${{ secrets.D1_JOURNAL_ACCESS_CLIENT_ID }}
+          D1_JOURNAL_ACCESS_CLIENT_SECRET: ${{ secrets.D1_JOURNAL_ACCESS_CLIENT_SECRET }}
+          FEDERATION_RELAY_ENABLED: ${{ vars.FEDERATION_RELAY_ENABLED || 'false' }}
           FEDERATION_RELAY_HMAC_KEY: ${{ secrets.FEDERATION_RELAY_HMAC_KEY }}
           FEDERATION_RELAY_ACCESS_CLIENT_ID: ${{ secrets.FEDERATION_RELAY_ACCESS_CLIENT_ID }}
           FEDERATION_RELAY_ACCESS_CLIENT_SECRET: ${{ secrets.FEDERATION_RELAY_ACCESS_CLIENT_SECRET }}
@@ -339,19 +359,14 @@ jobs:
             set -euo pipefail
             mountpoint -q /data
             root=/data/blueski-video-ingest
-            if [[ -L "$root" ]]; then
-              echo "Refusing symlinked worker storage root."
-              exit 1
-            fi
+            if [[ -L "$root" ]]; then echo "Refusing symlinked worker storage root."; exit 1; fi
             if [[ -e "$root" ]]; then
               [[ -d "$root" ]] || { echo "Worker storage root is not a directory."; exit 1; }
-              [[ "$(stat -c '%u:%g' "$root")" == "$(id -u):$(id -g)" ]] || {
-                echo "Existing worker storage root has unexpected ownership; refusing to modify it."
-                exit 1
-              }
+              [[ "$(stat -c "%u:%g" "$root")" == "$(id -u):$(id -g)" ]] || { echo "Unexpected worker storage root ownership."; exit 1; }
             else
               install -d -m 0700 "$root"
             fi
+            install -d -m 0700 /data/blueski-d1-journal
             printf "%s:%s\n" "$(id -u)" "$(id -g)"
           ')"
           ids="$(printf '%s\n' "$remote_ids" | grep -Eo '[0-9]+:[0-9]+' | tail -n 1)"
@@ -367,41 +382,39 @@ jobs:
               arch="$(uname -m)"
               case "$arch" in
                 x86_64) asset="x86_64"; expected="cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359" ;;
-                aarch64) asset="aarch64"; expected="e169103deb35aa6633a78eca0a2a0658275d573dd689a33c839c71badfa00cce" ;;
+                aarch64) asset="aarch64"; expected="e169103deb35aa6633a78eca2a0658275d573dd689a33c839c71badfa00cce" ;;
                 *) echo "Unsupported Docker Compose host architecture: $arch"; exit 1 ;;
               esac
               plugin_dir="$HOME/.docker/cli-plugins"
               install -d -m 0700 "$plugin_dir"
               plugin="$plugin_dir/docker-compose"
-              curl --fail --silent --show-error --location --max-time 90 \
-                "https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-linux-$asset" -o "$plugin"
-              python3 -c "import hashlib,pathlib,sys; p=pathlib.Path(sys.argv[1]); actual=hashlib.sha256(p.read_bytes()).hexdigest(); sys.exit(0 if actual==sys.argv[2] else 1)" "$plugin" "$expected" || {
-                echo "Docker Compose v5.8.1 checksum mismatch"
-                exit 1
-              }
+              curl --fail --silent --show-error --location --max-time 90 "https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-linux-$asset" -o "$plugin"
+              python3 -c "import hashlib,pathlib,sys; p=pathlib.Path(sys.argv[1]); actual=hashlib.sha256(p.read_bytes()).hexdigest(); sys.exit(0 if actual==sys.argv[2] else 1)" "$plugin" "$expected" || { echo "Docker Compose v5.8.1 checksum mismatch"; exit 1; }
               chmod 0755 "$plugin"
             fi
             docker compose version
             docker info --format "{{.Architecture}}"
           '
 
+          video_id_file="$RUNNER_TEMP/blueski-video-access-id"
+          video_secret_file="$RUNNER_TEMP/blueski-video-access-secret"
+          journal_id_file="$RUNNER_TEMP/blueski-journal-access-id"
+          journal_secret_file="$RUNNER_TEMP/blueski-journal-access-secret"
           relay_key_file="$RUNNER_TEMP/blueski-federation-relay-hmac-key"
           relay_id_file="$RUNNER_TEMP/blueski-federation-relay-access-id"
           relay_secret_file="$RUNNER_TEMP/blueski-federation-relay-access-secret"
           env_file="$RUNNER_TEMP/blueski-video-ingest.env"
-          trap 'rm -f "$relay_key_file" "$relay_id_file" "$relay_secret_file" "$env_file"' EXIT
+          trap 'rm -f "$video_id_file" "$video_secret_file" "$journal_id_file" "$journal_secret_file" "$relay_key_file" "$relay_id_file" "$relay_secret_file" "$env_file"' EXIT
+          printf '%s' "$VIDEO_INGEST_ACCESS_CLIENT_ID" > "$video_id_file"
+          printf '%s' "$VIDEO_INGEST_ACCESS_CLIENT_SECRET" > "$video_secret_file"
+          printf '%s' "$D1_JOURNAL_ACCESS_CLIENT_ID" > "$journal_id_file"
+          printf '%s' "$D1_JOURNAL_ACCESS_CLIENT_SECRET" > "$journal_secret_file"
+          chmod 0600 "$video_id_file" "$video_secret_file" "$journal_id_file" "$journal_secret_file"
           if [[ "$FEDERATION_RELAY_ENABLED" == "true" ]]; then
-            python3 - <<'PY'
-          import os
-          from pathlib import Path
-          root = Path(os.environ["RUNNER_TEMP"])
-          for filename, variable in (("blueski-federation-relay-hmac-key", "FEDERATION_RELAY_HMAC_KEY"),
-                                     ("blueski-federation-relay-access-id", "FEDERATION_RELAY_ACCESS_CLIENT_ID"),
-                                     ("blueski-federation-relay-access-secret", "FEDERATION_RELAY_ACCESS_CLIENT_SECRET")):
-              path = root / filename
-              path.write_bytes(os.environ[variable].encode("utf-8"))
-              path.chmod(0o600)
-          PY
+            printf '%s' "$FEDERATION_RELAY_HMAC_KEY" > "$relay_key_file"
+            printf '%s' "$FEDERATION_RELAY_ACCESS_CLIENT_ID" > "$relay_id_file"
+            printf '%s' "$FEDERATION_RELAY_ACCESS_CLIENT_SECRET" > "$relay_secret_file"
+            chmod 0600 "$relay_key_file" "$relay_id_file" "$relay_secret_file"
           fi
           cat > "$env_file" <<EOF
           VIDEO_INGEST_IMAGE=$VIDEO_IMAGE_REF
@@ -412,8 +425,10 @@ jobs:
           D1_JOURNAL_UID=$uid
           D1_JOURNAL_GID=$gid
           D1_JOURNAL_STATE_HOST_DIR=/data/blueski-d1-journal
-          D1_JOURNAL_HMAC_KEY_FILE=/data/blueski-d1-journal/hmac_key
-          TESTAGRAM_INGEST_HMAC_KEY_FILE=/data/blueski-video-ingest/ingest_hmac_key
+          D1_JOURNAL_ACCESS_CLIENT_ID_FILE=/data/blueski-d1-journal/access_client_id
+          D1_JOURNAL_ACCESS_CLIENT_SECRET_FILE=/data/blueski-d1-journal/access_client_secret
+          VIDEO_INGEST_ACCESS_CLIENT_ID_FILE=/data/blueski-video-ingest/access_client_id
+          VIDEO_INGEST_ACCESS_CLIENT_SECRET_FILE=/data/blueski-video-ingest/access_client_secret
           CLOUDFLARE_TUNNEL_TOKEN_FILE=/data/blueski-video-ingest/cloudflare_tunnel_token
           FEDERATION_RELAY_ENABLED=$FEDERATION_RELAY_ENABLED
           FEDERATION_RELAY_HMAC_KEY_HOST_FILE=/data/blueski-video-ingest/federation_relay_hmac_key
@@ -421,6 +436,10 @@ jobs:
           FEDERATION_RELAY_ACCESS_CLIENT_SECRET_HOST_FILE=/data/blueski-video-ingest/federation_relay_access_client_secret
           EOF
           chmod 0600 "$env_file"
+          instabox cp "$video_id_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/access_client_id"
+          instabox cp "$video_secret_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/access_client_secret"
+          instabox cp "$journal_id_file" "$INSTABOX_MACHINE_NAME:/data/blueski-d1-journal/access_client_id"
+          instabox cp "$journal_secret_file" "$INSTABOX_MACHINE_NAME:/data/blueski-d1-journal/access_client_secret"
           if [[ "$FEDERATION_RELAY_ENABLED" == "true" ]]; then
             instabox cp "$relay_key_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/federation_relay_hmac_key"
             instabox cp "$relay_id_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/federation_relay_access_client_id"
@@ -430,7 +449,7 @@ jobs:
           instabox cp docker-compose.yml "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/docker-compose.yml"
           instabox exec "$INSTABOX_MACHINE_NAME" -- bash -lc '
             set -euo pipefail
-            chmod 0400 /data/blueski-video-ingest/ingest_hmac_key /data/blueski-video-ingest/cloudflare_tunnel_token /data/blueski-d1-journal/hmac_key
+            chmod 0400 /data/blueski-video-ingest/access_client_id /data/blueski-video-ingest/access_client_secret /data/blueski-d1-journal/access_client_id /data/blueski-d1-journal/access_client_secret /data/blueski-video-ingest/cloudflare_tunnel_token
             for file in federation_relay_hmac_key federation_relay_access_client_id federation_relay_access_client_secret; do
               path="/data/blueski-video-ingest/$file"
               if [[ ! -e "$path" ]]; then install -m 0400 /dev/null "$path"; fi
