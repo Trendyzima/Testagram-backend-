@@ -16,7 +16,8 @@ func TestOptionalFederationRelayIsDisabledByDefault(t *testing.T) {
 		SpoolDir:      t.TempDir(),
 		SpoolMaxBytes: 1 << 20,
 		SpoolMaxFiles: 4,
-		HMACSecret:    []byte("video-ingest-secret-0123456789abcdef"),
+		AccessClientID: "video-access-id",
+		AccessClientSecret: "video-access-secret-0123456789",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -37,7 +38,8 @@ func TestOptionalFederationRelayUsesSeparateHMACAndAccessCredentials(t *testing.
 		SpoolDir:                          t.TempDir(),
 		SpoolMaxBytes:                     1 << 20,
 		SpoolMaxFiles:                     4,
-		HMACSecret:                        videoKey,
+		AccessClientID:                   "video-access-id",
+		AccessClientSecret:               "video-access-secret-0123456789",
 		FederationRelayEnabled:            true,
 		FederationRelaySpoolDir:           t.TempDir(),
 		FederationRelayHMACSecret:         relayKey,
@@ -79,21 +81,24 @@ func TestOptionalFederationRelayUsesSeparateHMACAndAccessCredentials(t *testing.
 	}
 }
 
-func TestOptionalFederationRelayRejectsReusedVideoIngestKey(t *testing.T) {
-	key := []byte("same-secret-must-not-be-reused-0123456789")
+func TestOptionalFederationRelayRejectsReusedVideoIngestAccessToken(t *testing.T) {
+	key := []byte("federation-relay-hmac-secret-0123456789")
+	accessID := "same-access-id"
+	accessSecret := "same-access-secret-0123456789"
 	_, err := NewServer(Config{
 		SpoolDir:                          t.TempDir(),
 		SpoolMaxBytes:                     1 << 20,
 		SpoolMaxFiles:                     4,
-		HMACSecret:                        key,
+		AccessClientID:                   accessID,
+		AccessClientSecret:               accessSecret,
 		FederationRelayEnabled:            true,
 		FederationRelaySpoolDir:           t.TempDir(),
 		FederationRelayHMACSecret:         key,
-		FederationRelayAccessClientID:     "id",
-		FederationRelayAccessClientSecret: "secret",
+		FederationRelayAccessClientID:     accessID,
+		FederationRelayAccessClientSecret: accessSecret,
 		FederationRelayMainURL:            "https://api.blueski.top",
 	})
 	if err == nil {
-		t.Fatal("relay reused the Blogger video-ingest HMAC key")
+		t.Fatal("relay reused the video-ingest Access service token")
 	}
 }
