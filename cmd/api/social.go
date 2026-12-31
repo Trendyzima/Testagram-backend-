@@ -661,9 +661,6 @@ func (s *service) socialReply(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.socialWriteAllowed(w, r, userID, requestID, "social-reply", 30) {
-		return
-	}
 	postID := strings.ToLower(r.PathValue("post_id"))
 	var input socialReplyRequest
 	if !socialUUIDPattern.MatchString(postID) || decodeMediaJSON(w, r, &input) != nil {
@@ -714,6 +711,11 @@ func (s *service) socialReply(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "data": map[string]any{"reply_id": replyID, "post_id": postID, "content": content, "idempotent_replay": true}, "error": nil, "request_id": requestID})
 			return
 		}
+	}
+	// Existing committed retries are replayed above before rate limiting. A
+	// genuine new reply still consumes the normal social-write budget.
+	if !s.socialWriteAllowed(w, r, userID, requestID, "social-reply", 30) {
+		return
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
