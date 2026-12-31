@@ -21,7 +21,7 @@ import (
 func testServer(t *testing.T) *Server {
 	t.Helper()
 	s, err := NewServer(Config{
-		ListenAddr:    "127.0.0.1:0",
+		ListenAddr:         "127.0.0.1:0",
 		SpoolDir:           filepath.Join(t.TempDir(), "spool"),
 		SpoolMaxBytes:      1 << 20,
 		SpoolMaxFiles:      10,
