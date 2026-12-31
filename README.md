@@ -1,6 +1,6 @@
 # Blueski/Testagram — bounded video-staging organ
 
-> **Architecture status (2026-12-26):** This is one of the ten integrated platform repositories. Its approved roles are an optional, bounded Blogger video-feed metadata ingestion worker and a separate, narrowly allowlisted D1 command-continuity journal for `reaction.set.v1`, `blogger.blogs.reconcile.v1` and `blogger.blog.sync.v1`. The journal stores bounded command metadata only; it never executes SQL or stores post bodies, media bytes, OAuth tokens, sessions or payment/security decisions. This repository is not the platform backend, public API, identity authority, general database, media origin, playback proxy, or federation host.
+> **Architecture status (2026-12-26):** This is one of the ten integrated platform repositories. Its approved roles are an optional, bounded Blogger video-feed metadata ingestion worker and a separate, narrowly allowlisted D1 command-continuity journal for `reaction.set.v1`, `blogger.blogs.reconcile.v1` and `blogger.blog.sync.v1`. The journal stores bounded command metadata only; it never executes SQL or stores post bodies, media bytes, plaintext OAuth tokens, sessions or payment/security decisions. For first-time Blogger linking, Main may submit its own encrypted refresh-token ciphertext; the VPS cannot decrypt it, the command expires within 24 hours, and the ciphertext is erased from the journal record immediately after terminal acknowledgement. This repository is not the platform backend, public API, identity authority, general database, media origin, playback proxy, or federation host.
 
 ## Platform ownership
 
@@ -37,7 +37,7 @@ The separate `cmd/d1-journal` service is a restricted durability aid for three e
 - `blogger.blogs.reconcile.v1`: verified writable Blogger blog metadata, bound to the member's previously verified Google subject.
 - `blogger.blog.sync.v1`: a verified member/blog reference that asks Main to re-fetch the canonical post data from that member's Blogger account after D1 recovers.
 
-The journal never connects to D1, executes SQL, authenticates members, makes authorization decisions, stores OAuth tokens or post bodies, or accepts arbitrary mutations. Main revalidates the actor, current Google grant, blog ownership and privacy before replay. It acknowledges only after the relevant D1 commit or synchronization succeeds.
+The journal never connects to D1, executes SQL, authenticates members, makes authorization decisions, stores plaintext OAuth credentials or post bodies, or accepts arbitrary mutations. A first-time Blogger grant may carry only Main-encrypted refresh-token ciphertext, which is opaque to the VPS and redacted after the Worker acknowledges the command. Main revalidates the actor, current Google grant, blog ownership and privacy before replay. It acknowledges only after the relevant D1 commit or synchronization succeeds.
 
 The journal is source-only in this change. It binds to loopback and has bounded state/body/record/lease limits, fsync-backed acceptance, idempotency, expiry and fail-closed admission when full. A private ingress route, secrets, VPS deployment, DNS or production activation require separate approval and verification.
 
