@@ -356,7 +356,9 @@ func TestBloggerReconcileCommandRejectsUnsafePayload(t *testing.T) {
 	}
 	missingSubject := base
 	missingSubject.GoogleSub = ""
-	if err := validateCommand(missingSubject, now); err == nil { t.Fatal("Blogger command without verified Google subject accepted") }
+	if err := validateCommand(missingSubject, now); err == nil {
+		t.Fatal("Blogger command without verified Google subject accepted")
+	}
 	httpCustomDomain := base
 	httpCustomDomain.Blogs = []journalBlog{{ID: "123456789012345", Name: "Custom domain", URL: "http://creator.example/blog", Role: "AUTHOR"}}
 	if err := validateCommand(httpCustomDomain, now); err != nil {
