@@ -3,7 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
-		"crypto/sha256"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
