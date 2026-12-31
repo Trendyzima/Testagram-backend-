@@ -439,7 +439,6 @@ func TestBloggerSyncRejectsUnsafePayload(t *testing.T) {
 	}
 }
 
-
 func testBloggerGrantInput(now time.Time) commandInput {
 	return commandInput{
 		CommandID:             "blogger_grant_123456789",
