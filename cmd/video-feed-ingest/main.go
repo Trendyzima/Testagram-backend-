@@ -392,7 +392,7 @@ type Server struct {
 }
 
 func NewServer(cfg Config) (*Server, error) {
-	if cfg.AccessClientID == "" || cfg.AccessClientSecret == "" {
+	if cfg.AccessClientID == "" || len(cfg.AccessClientSecret) < 20 {
 		return nil, errors.New("video ingest requires dedicated Cloudflare Access credentials")
 	}
 	if cfg.FeedBaseURL == "" {
