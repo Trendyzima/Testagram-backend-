@@ -11,9 +11,9 @@ import (
 )
 
 type socialReplyIdempotencyRequest struct {
-	PostID       string  `json:"post_id"`
+	PostID        string  `json:"post_id"`
 	ParentReplyID *string `json:"parent_reply_id,omitempty"`
-	Content      string  `json:"content"`
+	Content       string  `json:"content"`
 }
 
 func socialReplyRequestHash(postID string, parentReplyID *string, content string) (string, error) {
