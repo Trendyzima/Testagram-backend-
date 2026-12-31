@@ -531,3 +531,41 @@ func TestBloggerGrantCommandLifetimeMatchesBoundedJournalRetention(t *testing.T)
 		t.Fatal("command lifetime beyond journal retention must be rejected")
 	}
 }
+
+func TestLoadD1JournalAccessCredentialsFromProtectedFiles(t *testing.T) {
+	dir := t.TempDir()
+	idPath := filepath.Join(dir, "access-client-id")
+	secretPath := filepath.Join(dir, "access-client-secret")
+	if err := os.WriteFile(idPath, []byte("journal-client-id\n"), 0400); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(secretPath, []byte("journal-client-secret-value\n"), 0400); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("D1_JOURNAL_ACCESS_CLIENT_ID", "")
+	t.Setenv("D1_JOURNAL_ACCESS_CLIENT_SECRET", "")
+	t.Setenv("D1_JOURNAL_ACCESS_CLIENT_ID_FILE", idPath)
+	t.Setenv("D1_JOURNAL_ACCESS_CLIENT_SECRET_FILE", secretPath)
+	id, err := loadProtectedSecret("D1_JOURNAL_ACCESS_CLIENT_ID", "D1_JOURNAL_ACCESS_CLIENT_ID_FILE")
+	if err != nil || id != "journal-client-id" {
+		t.Fatalf("journal Access ID load mismatch: %q %v", id, err)
+	}
+	secret, err := loadProtectedSecret("D1_JOURNAL_ACCESS_CLIENT_SECRET", "D1_JOURNAL_ACCESS_CLIENT_SECRET_FILE")
+	if err != nil || secret != "journal-client-secret-value" {
+		t.Fatalf("journal Access secret load mismatch: %q %v", secret, err)
+	}
+}
+
+func TestLoadD1JournalAccessCredentialsRejectUnsafeFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "unsafe-secret")
+	if err := os.WriteFile(path, []byte("secret"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("D1_JOURNAL_ACCESS_CLIENT_SECRET", "")
+	t.Setenv("D1_JOURNAL_ACCESS_CLIENT_SECRET_FILE", path)
+	if _, err := loadProtectedSecret("D1_JOURNAL_ACCESS_CLIENT_SECRET", "D1_JOURNAL_ACCESS_CLIENT_SECRET_FILE"); err == nil {
+		t.Fatal("group/world-readable credential file was accepted")
+	}
+}
+
