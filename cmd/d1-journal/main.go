@@ -39,99 +39,11 @@ const (
 )
 
 var (
-	idPattern     = regexp.MustCompile(`^[A-Za-z0-9_-]{16,96}$`)
-	actorPattern  = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
-	noncePattern  = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
-	blogIDPattern = regexp.MustCompile(`^[0-9]{5,30}package main
-
-import (
-	"bytes"
-	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
-	"log"
-	"net"
-	"net/http"
-	"net/url"
-	"os"
-	"os/signal"
-	"path/filepath"
-	"regexp"
-	"sort"
-	"strconv"
-	"strings"
-	"sync"
-	"syscall"
-	"time"
-
-	"github.com/Trendyzima/Testagram-backend-/internal/quota"
-)
-
-const (
-	maxBodyBytes     = 64 * 1024
-	maxStateBytes    = 16 << 20
-	maxCommands      = 1000
-	maxNonces        = 2000
-	leaseDuration    = 2 * time.Minute
-	commandRetention = 7 * 24 * time.Hour
-	nonceRetention   = 10 * time.Minute
-)
-
-var (
-	idPattern     = regexp.MustCompile(`^[A-Za-z0-9_-]{16,96}$`)
-	actorPattern  = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
-	noncePattern  = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
-	)
-	encryptedRefreshTokenPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{40,8192}package main
-
-import (
-	"bytes"
-	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
-	"log"
-	"net"
-	"net/http"
-	"net/url"
-	"os"
-	"os/signal"
-	"path/filepath"
-	"regexp"
-	"sort"
-	"strconv"
-	"strings"
-	"sync"
-	"syscall"
-	"time"
-
-	"github.com/Trendyzima/Testagram-backend-/internal/quota"
-)
-
-const (
-	maxBodyBytes     = 64 * 1024
-	maxStateBytes    = 16 << 20
-	maxCommands      = 1000
-	maxNonces        = 2000
-	leaseDuration    = 2 * time.Minute
-	commandRetention = 7 * 24 * time.Hour
-	nonceRetention   = 10 * time.Minute
-)
-
-var (
-	idPattern     = regexp.MustCompile(`^[A-Za-z0-9_-]{16,96}$`)
-	actorPattern  = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
-	noncePattern  = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
-	)
+	idPattern                   = regexp.MustCompile(`^[A-Za-z0-9_-]{16,96}$`)
+	actorPattern                = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
+	noncePattern                = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
+	blogIDPattern               = regexp.MustCompile(`^[0-9]{5,30}$`)
+	encryptedRefreshTokenPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{40,8192}$`)
 )
 
 type journalBlog struct {
