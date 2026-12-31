@@ -346,4 +346,9 @@ func TestBloggerReconcileCommandRejectsUnsafePayload(t *testing.T) {
 			t.Fatalf("unsafe payload %d accepted", i)
 		}
 	}
+	httpCustomDomain := base
+	httpCustomDomain.Blogs = []journalBlog{{ID: "123456789012345", Name: "Custom domain", URL: "http://creator.example/blog", Role: "AUTHOR"}}
+	if err := validateCommand(httpCustomDomain, now); err != nil {
+		t.Fatalf("valid Blogger custom-domain HTTP URL rejected: %v", err)
+	}
 }
