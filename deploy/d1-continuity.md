@@ -4,7 +4,7 @@ This is a bounded continuity sidecar, not a replacement database or a general AP
 
 ## Scope
 
-- Only the registered `reaction.set.v1`, `blogger.blogs.reconcile.v1` and `blogger.blog.sync.v1` operations are journaled; each has a distinct validation and Main-owned replay path. Blogger sync commands contain only the actor ID, verified Google subject and numeric blog ID; Main re-fetches canonical content from the member-owned Blogger blog.
+- Only the registered `reaction.set.v1`, `blogger.blogs.reconcile.v1` and `blogger.blog.sync.v1` operations are journaled; each has a distinct validation and Main-owned replay path. Blogger reconciliation may carry verified blog metadata or a Main-encrypted refresh-token ciphertext for first-time linking. Blogger sync commands contain only the actor ID, verified Google subject and numeric blog ID; Main re-fetches canonical content from the member-owned Blogger blog.
 - The VPS journal persists a command before returning HTTP 202.
 - Journal requests use the existing Worker/VPS HMAC protocol, timestamp window and one-use nonce.
 - D1 read and write exhaustion are tracked independently in a separate aggregate quota-state file.
