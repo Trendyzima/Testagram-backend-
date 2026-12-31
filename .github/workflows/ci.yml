@@ -133,7 +133,8 @@ jobs:
           if journal_env.get("D1_PUBLIC_SNAPSHOT_STATE_PATH") != "/var/lib/blueski-d1-journal/public-snapshots.json" or journal_env.get("D1_PUBLIC_SNAPSHOT_STATE_PATH") == journal_env.get("D1_JOURNAL_STATE_PATH"):
               raise SystemExit("Public snapshots must use a separate bounded state file, never the journal command state file")
           journal_secrets=journal.get("secrets", [])
-          if not any(s in ("d1_journal_access_client_id", "d1_journal_access_client_secret") for s in journal_secrets) or not {"D1_JOURNAL_ACCESS_CLIENT_ID_FILE", "D1_JOURNAL_ACCESS_CLIENT_SECRET_FILE"}.issubset(journal_env):
+          journal_secret_sources={s if isinstance(s, str) else s.get("source") for s in journal_secrets if isinstance(s, (str, dict))}
+          if not {"d1_journal_access_client_id", "d1_journal_access_client_secret"}.issubset(journal_secret_sources) or not {"D1_JOURNAL_ACCESS_CLIENT_ID_FILE", "D1_JOURNAL_ACCESS_CLIENT_SECRET_FILE"}.issubset(journal_env):
               raise SystemExit("D1 journal must receive both scoped Access service-token credentials only through mounted secrets")
           if gateway.get("read_only") is not True or gateway.get("cap_drop") != ["ALL"] or gateway.get("user") != "10003:10003":
               raise SystemExit("Continuity gateway must be non-root, read-only and drop all capabilities")
