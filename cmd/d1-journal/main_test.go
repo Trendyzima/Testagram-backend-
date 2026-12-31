@@ -286,6 +286,7 @@ func TestBloggerReconcileDigestMatchesWorkerJSON(t *testing.T) {
 		CommandID: "blogger_cmd_123456789",
 		Operation: "blogger.blogs.reconcile.v1",
 		ActorID:   "user_1234567890",
+		GoogleSub: "google-subject-123456789",
 		PostKey:   "",
 		Liked:     false,
 		Blogs: []journalBlog{{
@@ -301,7 +302,7 @@ func TestBloggerReconcileDigestMatchesWorkerJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	canonical := []byte(`{"command_id":"blogger_cmd_123456789","operation":"blogger.blogs.reconcile.v1","actor_id":"user_1234567890","post_key":"","liked":false,"blogs":[{"id":"123456789012345","name":"My Blog","url":"https://member.example.ke/","role":"ADMIN"}],"created_at":` + strconv.FormatInt(in.CreatedAt, 10) + `,"expires_at":` + strconv.FormatInt(in.ExpiresAt, 10) + `}`)
+	canonical := []byte(`{"command_id":"blogger_cmd_123456789","operation":"blogger.blogs.reconcile.v1","actor_id":"user_1234567890","google_sub":"google-subject-123456789","post_key":"","liked":false,"blogs":[{"id":"123456789012345","name":"My Blog","url":"https://member.example.ke/","role":"ADMIN"}],"created_at":` + strconv.FormatInt(in.CreatedAt, 10) + `,"expires_at":` + strconv.FormatInt(in.ExpiresAt, 10) + `}`)
 	sum := sha256.Sum256(canonical)
 	if got != hex.EncodeToString(sum[:]) {
 		t.Fatalf("digest mismatch: got %s want %s", got, hex.EncodeToString(sum[:]))
@@ -314,6 +315,7 @@ func TestBloggerReconcileCommandRejectsUnsafePayload(t *testing.T) {
 		CommandID: "blogger_cmd_123456789",
 		Operation: "blogger.blogs.reconcile.v1",
 		ActorID:   "user_1234567890",
+		GoogleSub: "google-subject-123456789",
 		Blogs: []journalBlog{{
 			ID:   "123456789012345",
 			Name: "My Blog",
