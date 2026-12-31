@@ -40,7 +40,7 @@ This is the only workload this repository may provide to the Blueski/Testagram p
 - INGEST_SPOOL_MAX_BYTES: default 10485760.
 - INGEST_SPOOL_MAX_FILES: default 100.
 
-The private origin must use HTTPS and Cloudflare Access. Main sends the dedicated Access service-token pair with timestamp/nonce headers; the worker validates those credentials and rejects stale or replayed requests. The named Cloudflare Tunnel routes only `ingest.blueski.top` to `http://video-feed-ingest:8788` on the private Compose network. The connector uses a tunnel UUID plus a scoped credentials JSON file mounted at `/run/secrets/cloudflare_tunnel_credentials`; it does not use a tunnel-token environment variable. Configure a Cloudflare Access service-token policy for that hostname and give Main and the worker the matching dedicated Access client ID/secret. No video-ingest HMAC key is used.
+The private origin must use HTTPS and Cloudflare Access. Main sends the dedicated Access service-token pair with timestamp/nonce headers; the worker validates those credentials and rejects stale or replayed requests. The named Cloudflare Tunnel routes only `ingest.blueski.top` to `http://video-feed-ingest:8788` on the private Compose network. The connector uses a tunnel UUID plus a scoped credentials JSON file mounted at `/run/secrets/cloudflare_tunnel_credentials`; it does not use a tunnel-token environment variable. Configure the `ingest.blueski.top` Access application to accept both separately scoped service tokens: the video-ingest pair for `/v1/jobs` and the D1-journal pair for `/v1/continuity/*`. Give Main the matching pair for each service. No video-ingest or D1-journal HMAC key is used.
 
 ## Persistent VPS spool preflight
 
