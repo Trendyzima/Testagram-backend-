@@ -40,11 +40,11 @@ This is the only workload this repository may provide to the Blueski/Testagram p
 - INGEST_SPOOL_MAX_BYTES: default 10485760.
 - INGEST_SPOOL_MAX_FILES: default 100.
 
-The private origin must use HTTPS and Cloudflare Access. Main sends the dedicated Access service-token pair with timestamp/nonce headers; the worker validates those credentials and rejects stale or replayed requests. The Cloudflare Tunnel connector routes only `ingest.blueski.top` to `http://video-feed-ingest:8788` on the private Compose network. Configure a Cloudflare Access service-token policy for that hostname and give Main and the worker the matching dedicated Access client ID/secret. No video-ingest HMAC key is used.
+The private origin must use HTTPS and Cloudflare Access. Main sends the dedicated Access service-token pair with timestamp/nonce headers; the worker validates those credentials and rejects stale or replayed requests. The named Cloudflare Tunnel routes only `ingest.blueski.top` to `http://video-feed-ingest:8788` on the private Compose network. The connector uses a tunnel UUID plus a scoped credentials JSON file mounted at `/run/secrets/cloudflare_tunnel_credentials`; it does not use a tunnel-token environment variable. Configure a Cloudflare Access service-token policy for that hostname and give Main and the worker the matching dedicated Access client ID/secret. No video-ingest HMAC key is used.
 
 ## Persistent VPS spool preflight
 
-The Compose bind mount defaults to `/data/blueski-video-ingest/spool` on the persistent `/data` volume. The Cloudflare Access service-token files and the tunnel connector credential live under the private worker root with restrictive permissions; they are mounted as read-only Compose secrets. This is only a temporary, bounded metadata staging buffer: Blogger remains the permanent store for posts and video bytes, and Main's D1 remains the durable index. The VPS must never become the canonical media archive or a mirror of Blogger. On pressure, new admission is paused without evicting accepted unexpired manifests; expired metadata is purged, and successful Main acknowledgments delete staged manifests immediately. No Blogger content is deleted by this cleanup.
+The Compose bind mount defaults to `/data/blueski-video-ingest/spool` on the persistent `/data` volume. The Cloudflare Access service-token files and named-tunnel credentials JSON live under the private worker root with restrictive permissions; they are mounted as read-only Compose secrets. This is only a temporary, bounded metadata staging buffer: Blogger remains the permanent store for posts and video bytes, and Main's D1 remains the durable index. The VPS must never become the canonical media archive or a mirror of Blogger. On pressure, new admission is paused without evicting accepted unexpired manifests; expired metadata is purged, and successful Main acknowledgments delete staged manifests immediately. No Blogger content is deleted by this cleanup.
 
 InstaBox's machine-exec API runs as an unprivileged account. The preflight therefore does not require root, does not call `chown`, and never changes ownership of an existing VPS path. It verifies that `/data` is mounted, checks free space and symlinks, and prepares only the dedicated spool under the existing execution user's ownership with mode 0700. Compose passes that same verified UID/GID to the isolated container, which remains non-root with all Linux capabilities dropped. If the existing worker directory is not owned by the execution user, the preflight fails closed instead of changing existing data.
 
@@ -94,3 +94,15 @@ Configuration when the Main routes and D1 migration are ready:
 - FEDERATION_RELAY_SPOOL_HOST_DIR=/data/blueski-federation-relay/spool
 
 Keep the relay disabled until the Main execution/ack routes and isolated D1 lease migration are applied and verified. When the VPS is suspended, unavailable, rejects an offer or loses its relay lease, Main remains responsible for direct ActivityPub delivery. The relay never becomes a Mastodon node or the source of truth. Keep FEDERATION_RELAY_ENABLED=false until Main's production D1 migration, Worker route secrets and matching Access policy are independently applied and verified.
+
+## Required Backend repository configuration
+
+Configure these Actions secrets in the Backend repository, matching the dedicated pairs already used by the Main Worker:
+
+- `VIDEO_INGEST_ACCESS_CLIENT_ID`
+- `VIDEO_INGEST_ACCESS_CLIENT_SECRET`
+- `D1_JOURNAL_ACCESS_CLIENT_ID`
+- `D1_JOURNAL_ACCESS_CLIENT_SECRET`
+- `CLOUDFLARE_TUNNEL_CREDENTIALS_JSON` (the named tunnel credentials JSON, not a tunnel token)
+
+Configure the Actions variable `CLOUDFLARE_TUNNEL_ID` to the UUID inside that JSON. The wake workflow validates that the IDs match before transferring the credentials. The former `VIDEO_INGEST_HMAC_KEY`, `D1_JOURNAL_HMAC_KEY` and `CLOUDFLARE_TUNNEL_TOKEN` are no longer consumed by the active stack.
