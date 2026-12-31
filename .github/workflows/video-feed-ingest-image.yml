@@ -16,6 +16,7 @@ on:
       - 'scripts/verify-ghcr-image-digest.sh'
       - 'scripts/test-verify-ghcr-image-digest.sh'
       - '.github/workflows/video-feed-ingest-image.yml'
+      - '.github/workflows/instabox-video-ingest-wake.yml'
   pull_request:
     branches: [main]
     paths:
@@ -29,6 +30,7 @@ on:
       - 'docker-compose.yml'
       - 'scripts/prepare-instabox-video-ingest-storage.sh'
       - '.github/workflows/video-feed-ingest-image.yml'
+      - '.github/workflows/instabox-video-ingest-wake.yml'
   workflow_dispatch:
     inputs:
       release_tag:
