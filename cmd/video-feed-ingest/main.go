@@ -416,6 +416,10 @@ func NewServer(cfg Config) (*Server, error) {
 			cfg.FederationRelayAccessClientID == "" || cfg.FederationRelayAccessClientSecret == "" {
 			return nil, errors.New("optional Federation relay requires its own HMAC key and dedicated Access credentials")
 		}
+		if subtle.ConstantTimeCompare([]byte(cfg.FederationRelayAccessClientID), []byte(cfg.AccessClientID)) == 1 ||
+			subtle.ConstantTimeCompare([]byte(cfg.FederationRelayAccessClientSecret), []byte(cfg.AccessClientSecret)) == 1 {
+			return nil, errors.New("Federation relay Access credentials must be distinct from video-ingest credentials")
+		}
 		relaySpool, err := federationrelay.NewSpool(cfg.FederationRelaySpoolDir, federationrelay.MaxSpoolBytes, federationrelay.MaxRecords)
 		if err != nil {
 			return nil, fmt.Errorf("initialize optional Federation relay spool: %w", err)
