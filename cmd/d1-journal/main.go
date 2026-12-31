@@ -824,11 +824,43 @@ func loopbackAddress(value string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+func loadProtectedSecret(envName, fileEnvName string) (string, error) {
+	if value := strings.TrimSpace(os.Getenv(envName)); value != "" {
+		return value, nil
+	}
+	path := strings.TrimSpace(os.Getenv(fileEnvName))
+	if path == "" {
+		return "", nil
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0077 != 0 {
+		return "", fmt.Errorf("%s must be a regular file with owner-only permissions", fileEnvName)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	value := strings.TrimSpace(string(data))
+	if value == "" {
+		return "", fmt.Errorf("%s is empty", fileEnvName)
+	}
+	return value, nil
+}
+
 func run() error {
 	path := strings.TrimSpace(os.Getenv("D1_JOURNAL_STATE_PATH"))
 	quotaPath := strings.TrimSpace(os.Getenv("D1_QUOTA_STATE_PATH"))
-	accessClientID := strings.TrimSpace(os.Getenv("D1_JOURNAL_ACCESS_CLIENT_ID"))
-	accessClientSecret := strings.TrimSpace(os.Getenv("D1_JOURNAL_ACCESS_CLIENT_SECRET"))
+	accessClientID, err := loadProtectedSecret("D1_JOURNAL_ACCESS_CLIENT_ID", "D1_JOURNAL_ACCESS_CLIENT_ID_FILE")
+	if err != nil {
+		return fmt.Errorf("load D1 journal Access client ID: %w", err)
+	}
+	accessClientSecret, err := loadProtectedSecret("D1_JOURNAL_ACCESS_CLIENT_SECRET", "D1_JOURNAL_ACCESS_CLIENT_SECRET_FILE")
+	if err != nil {
+		return fmt.Errorf("load D1 journal Access client secret: %w", err)
+	}
 	addr := strings.TrimSpace(os.Getenv("D1_JOURNAL_LISTEN_ADDR"))
 	if addr == "" {
 		addr = "127.0.0.1:8791"
