@@ -236,3 +236,41 @@ func TestOnlyLiteralLoopbackAddressesAccepted(t *testing.T) {
 		}
 	}
 }
+
+func TestBloggerReconcileCommandPersistsAndIsIdempotent(t *testing.T) {
+	store, err := openJournal(filepath.Join(t.TempDir(), "state.json"))
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+	now := time.Now().UTC()
+	in := commandInput{
+		CommandID: "blogger_cmd_123456789", Operation: "blogger.blogs.reconcile.v1",
+		ActorID: "user_1234567890", PostKey: "", Liked: false,
+		Blogs: []journalBlog{{ID: "123456789012345", Name: "My Blog", URL: "https://member.example.ke/", Role: "ADMIN"}},
+		CreatedAt: now.Unix(), ExpiresAt: now.Add(time.Hour).Unix(),
+	}
+	first, duplicate, err := store.submit(in, now)
+	if err != nil || duplicate || first.Status != "pending" { t.Fatalf("submit: %#v duplicate=%v err=%v", first, duplicate, err) }
+	second, duplicate, err := store.submit(in, now)
+	if err != nil || !duplicate || second.CommandID != first.CommandID { t.Fatalf("duplicate: %#v duplicate=%v err=%v", second, duplicate, err) }
+	changed := in
+	changed.Blogs = []journalBlog{{ID: "987654321098765", Name: "Different", URL: "https://other.example/", Role: "AUTHOR"}}
+	if _, _, err := store.submit(changed, now); err != errConflict { t.Fatalf("changed payload must conflict, got %v", err) }
+}
+
+func TestBloggerReconcileCommandRejectsUnsafePayload(t *testing.T) {
+	now := time.Now().UTC()
+	base := commandInput{
+		CommandID: "blogger_cmd_123456789", Operation: "blogger.blogs.reconcile.v1",
+		ActorID: "user_1234567890", Blogs: []journalBlog{{ID: "123456789012345", Name: "My Blog", URL: "https://member.example/", Role: "ADMIN"}},
+		CreatedAt: now.Unix(), ExpiresAt: now.Add(time.Hour).Unix(),
+	}
+	cases := []commandInput{base}
+	badRole := base; badRole.Blogs = []journalBlog{{ID:"123456789012345",Name:"Blog",URL:"https://example.com",Role:"READER"}}; cases=append(cases,badRole)
+	badURL := base; badURL.Blogs = []journalBlog{{ID:"123456789012345",Name:"Blog",URL:"http://example.com",Role:"ADMIN"}}; cases=append(cases,badURL)
+	badID := base; badID.Blogs = []journalBlog{{ID:"not-a-blog",Name:"Blog",URL:"https://example.com",Role:"ADMIN"}}; cases=append(cases,badID)
+	duplicate := base; duplicate.Blogs = []journalBlog{{ID:"123456789012345",Name:"A",URL:"https://a.example",Role:"ADMIN"},{ID:"123456789012345",Name:"B",URL:"https://b.example",Role:"AUTHOR"}}; cases=append(cases,duplicate)
+	for i, in := range cases {
+		if i == 0 { continue }
+		if err := validateCommand(in, now); err == nil { t.Fatalf("unsafe payload %d accepted", i) }
+	}
+}
