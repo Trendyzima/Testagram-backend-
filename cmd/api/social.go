@@ -661,9 +661,6 @@ func (s *service) socialReply(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.socialWriteAllowed(w, r, userID, requestID, "social-reply", 30) {
-		return
-	}
 	postID := strings.ToLower(r.PathValue("post_id"))
 	var input socialReplyRequest
 	if !socialUUIDPattern.MatchString(postID) || decodeMediaJSON(w, r, &input) != nil {
@@ -675,10 +672,52 @@ func (s *service) socialReply(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_REPLY", "Reply text must contain 1 to 10000 characters", requestID))
 		return
 	}
-	if input.ParentReplyID != nil && !socialUUIDPattern.MatchString(*input.ParentReplyID) {
-		writeJSON(w, http.StatusBadRequest, errorBody("INVALID_PARENT_REPLY", "The parent reply ID is invalid", requestID))
+	if input.ParentReplyID != nil {
+		parentID := strings.ToLower(strings.TrimSpace(*input.ParentReplyID))
+		if !socialUUIDPattern.MatchString(parentID) {
+			writeJSON(w, http.StatusBadRequest, errorBody("INVALID_PARENT_REPLY", "The parent reply ID is invalid", requestID))
+			return
+		}
+		input.ParentReplyID = &parentID
+	}
+	key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+	keyHash := ""
+	requestHash := ""
+	if key != "" {
+		if !validSocialPostIdempotencyKey(key) {
+			writeJSON(w, http.StatusBadRequest, errorBody("IDEMPOTENCY_KEY_INVALID", "Idempotency-Key must be 8-128 safe characters", requestID))
+			return
+		}
+		var hashErr error
+		requestHash, hashErr = socialReplyRequestHash(postID, input.ParentReplyID, content)
+		if hashErr != nil {
+			writeJSON(w, http.StatusBadRequest, errorBody("INVALID_REPLY", "Reply could not be normalized", requestID))
+			return
+		}
+		digest := sha256.Sum256([]byte(key))
+		keyHash = hex.EncodeToString(digest[:])
+		// Resolve committed retries before acquiring post/account locks. This
+		// makes a lost HTTP response recoverable without creating a second row.
+		replyID, found, lookupErr := existingSocialReply(r.Context(), s.db, userID, keyHash, requestHash)
+		if lookupErr != nil {
+			if strings.Contains(lookupErr.Error(), "idempotency key already used") {
+				writeJSON(w, http.StatusConflict, errorBody("IDEMPOTENCY_CONFLICT", "This Idempotency-Key was already used for different reply content", requestID))
+			} else {
+				writeJSON(w, http.StatusServiceUnavailable, errorBody("REPLY_LOOKUP_FAILED", "Reply retry status is temporarily unavailable", requestID))
+			}
+			return
+		}
+		if found {
+			writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "data": map[string]any{"reply_id": replyID, "post_id": postID, "content": content, "idempotent_replay": true}, "error": nil, "request_id": requestID})
+			return
+		}
+	}
+	// Existing committed retries are replayed above before rate limiting. A
+	// genuine new reply still consumes the normal social-write budget.
+	if !s.socialWriteAllowed(w, r, userID, requestID, "social-reply", 30) {
 		return
 	}
+
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	tx, err := s.db.Begin(ctx)
@@ -687,6 +726,30 @@ func (s *service) socialReply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(ctx)
+	if keyHash != "" {
+		// Serialize only this author's retry key; unrelated replies remain concurrent.
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", userID+":"+keyHash); err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, errorBody("REPLY_WRITE_FAILED", "Reply retry could not be locked", requestID))
+			return
+		}
+		replyID, found, lookupErr := existingSocialReply(ctx, tx, userID, keyHash, requestHash)
+		if lookupErr != nil {
+			if strings.Contains(lookupErr.Error(), "idempotency key already used") {
+				writeJSON(w, http.StatusConflict, errorBody("IDEMPOTENCY_CONFLICT", "This Idempotency-Key was already used for different reply content", requestID))
+			} else {
+				writeJSON(w, http.StatusServiceUnavailable, errorBody("REPLY_LOOKUP_FAILED", "Reply retry status is temporarily unavailable", requestID))
+			}
+			return
+		}
+		if found {
+			if err := tx.Commit(ctx); err != nil {
+				writeJSON(w, http.StatusServiceUnavailable, errorBody("REPLY_WRITE_FAILED", "Reply retry could not be confirmed", requestID))
+				return
+			}
+			writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "data": map[string]any{"reply_id": replyID, "post_id": postID, "content": content, "idempotent_replay": true}, "error": nil, "request_id": requestID})
+			return
+		}
+	}
 	authorID, err := socialCanViewPostWith(ctx, tx, userID, postID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeJSON(w, http.StatusNotFound, errorBody("POST_NOT_FOUND", "The post is unavailable", requestID))
@@ -711,6 +774,15 @@ func (s *service) socialReply(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, errorBody("REPLY_WRITE_FAILED", "Reply could not be saved", requestID))
 		return
 	}
+	if keyHash != "" {
+		_, err = tx.Exec(ctx, `INSERT INTO testagram_local.reply_create_idempotency
+			(author_id,key_hash,request_hash,reply_id) VALUES($1,$2,$3,$4)`,
+			userID, keyHash, requestHash, replyID)
+		if err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, errorBody("REPLY_WRITE_FAILED", "Reply retry record could not be saved", requestID))
+			return
+		}
+	}
 	if authorID != userID {
 		err = publishNotificationEvent(ctx, tx, notificationEvent{
 			RecipientID: authorID, ActorID: userID, Type: "social.reply",
@@ -726,7 +798,7 @@ func (s *service) socialReply(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, errorBody("REPLY_WRITE_FAILED", "Reply could not be committed", requestID))
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "data": map[string]any{"reply_id": replyID, "post_id": postID, "content": content}, "error": nil, "request_id": requestID})
+	writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "data": map[string]any{"reply_id": replyID, "post_id": postID, "content": content, "idempotent_replay": false}, "error": nil, "request_id": requestID})
 }
 
 func (s *service) socialRepost(w http.ResponseWriter, r *http.Request) {
