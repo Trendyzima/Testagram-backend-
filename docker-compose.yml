@@ -2,7 +2,7 @@ name: testagram-video-ingest
 
 # Approved VPS workloads: bounded Blogger/video feed ingestion, a narrowly scoped
 # D1 reaction continuity journal, its resource-specific quota lifecycle, and the
-# existing private outbound tunnel. No general API, SQL mirror, MinIO, permanent
+# existing named outbound tunnel. No general API, SQL mirror, MinIO, permanent
 # media store or public listener is deployed. The gateway preserves the existing
 # video-feed-ingest:8788 tunnel service target and dispatches only journal paths.
 services:
@@ -145,13 +145,14 @@ services:
       - tunnel
       - --no-autoupdate
       - run
-      - --token-file
-      - /run/secrets/cloudflare_tunnel_token
+      - --credentials-file
+      - /run/secrets/cloudflare_tunnel_credentials
+      - ${CLOUDFLARE_TUNNEL_ID:?Set CLOUDFLARE_TUNNEL_ID to the named tunnel UUID}
     depends_on:
       video-feed-ingest:
         condition: service_healthy
     secrets:
-      - cloudflare_tunnel_token
+      - cloudflare_tunnel_credentials
     read_only: true
     tmpfs:
       - /tmp:size=16m,noexec,nosuid,nodev,uid=${INGEST_UID:?Set INGEST_UID},gid=${INGEST_GID:?Set INGEST_GID}
@@ -178,8 +179,8 @@ secrets:
     file: ${VIDEO_INGEST_ACCESS_CLIENT_ID_FILE:?Set VIDEO_INGEST_ACCESS_CLIENT_ID_FILE to the protected video-ingest Access client ID file}
   video_ingest_access_client_secret:
     file: ${VIDEO_INGEST_ACCESS_CLIENT_SECRET_FILE:?Set VIDEO_INGEST_ACCESS_CLIENT_SECRET_FILE to the protected video-ingest Access client secret file}
-  cloudflare_tunnel_token:
-    file: ${CLOUDFLARE_TUNNEL_TOKEN_FILE:?Set CLOUDFLARE_TUNNEL_TOKEN_FILE to a protected tunnel-token file}
+  cloudflare_tunnel_credentials:
+    file: ${CLOUDFLARE_TUNNEL_CREDENTIALS_FILE:?Set CLOUDFLARE_TUNNEL_CREDENTIALS_FILE to the protected named-tunnel credentials JSON file}
   federation_relay_hmac_key:
     file: ${FEDERATION_RELAY_HMAC_KEY_HOST_FILE:-./deploy/secrets/relay-disabled-placeholder}
   federation_relay_access_client_id:
