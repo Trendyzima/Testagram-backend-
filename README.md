@@ -47,7 +47,7 @@ The worker lives in cmd/video-feed-ingest/:
 - main.go implements a fixed-origin HTTPS Blogger feed reader, bounded candidate parser, HMAC-authenticated job API and metadata-only spool.
 - main_test.go covers spool expiry and quotas, HMAC tampering/replay/timestamp checks, ID validation, feed parsing, metadata-only manifests and idempotent deletion.
 - Dockerfile builds a minimal non-root container.
-- The repository-root docker-compose.yml contains only this worker.
+- The root Compose declares the bounded Blogger video-ingestion worker, the separate D1 journal, a path-restricted continuity gateway and the existing outbound tunnel. The journal is not a general API service; its private ingress and production activation still require separate verification.
 
 Main's integration lives in worker/video-ingest-vps.ts and worker/index.ts. Main signs job requests, validates bounded manifests, checks member/blog ownership before queueing, independently re-fetches the exact Blogger post with that member's OAuth grant, and acknowledges the worker manifest only after durable metadata admission.
 
