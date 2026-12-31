@@ -1,6 +1,6 @@
 # Blueski D1 command journal
 
-A purpose-built, bounded durable journal for one allowlisted operation: `reaction.set.v1` (Like/Unlike). It is not a product API, general SQL mirror, identity service, or alternate application backend.
+A purpose-built, bounded durable journal for two allowlisted operations: `reaction.set.v1` (Like/Unlike) and `blogger.blogs.reconcile.v1` (verified member-owned Blogger blog discovery). It is not a product API, general SQL mirror, identity service, or alternate application backend.
 
 ## Protocol
 
@@ -14,9 +14,9 @@ A purpose-built, bounded durable journal for one allowlisted operation: `reactio
 
 ## Limits
 
-- State JSON: 1 MiB maximum.
+- State JSON: 16 MiB maximum.
 - Pending + retained command records: 1,000 maximum.
-- Request body: 8 KiB maximum.
+- Request body: 64 KiB maximum.
 - Lease batch: 20 maximum; one active lease at a time; lease TTL two minutes.
 - Commands expire within 24 hours; terminal records are retained for seven days.
 - Nonces are persisted for ten minutes, capped at 2,000.

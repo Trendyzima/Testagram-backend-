@@ -4,14 +4,14 @@ This is a bounded continuity sidecar, not a replacement database or a general AP
 
 ## Scope
 
-- Only the registered `reaction.set.v1` operation is journaled.
+- Only the registered `reaction.set.v1` and `blogger.blogs.reconcile.v1` operations are journaled; each has a distinct validation and replay path.
 - The VPS journal persists a command before returning HTTP 202.
 - Journal requests use the existing Worker/VPS HMAC protocol, timestamp window and one-use nonce.
 - D1 read and write exhaustion are tracked independently in a separate aggregate quota-state file.
 - The existing video-ingest service remains the fallback target for all non-continuity paths.
 - No authentication, ownership, payment or private-community decision is delegated to the VPS.
 
-The journal currently has a 1,000-command bound, a 1 MiB state-file bound, a 24-hour command lifetime and seven-day terminal-record retention. Capacity exhaustion returns an error; it must never evict pending accepted commands.
+The journal currently has a 1,000-command bound, a 16 MiB state-file bound, a 24-hour command lifetime and seven-day terminal-record retention. Capacity exhaustion returns an error; it must never evict pending accepted commands.
 
 ## Required credentials and secret ownership
 
@@ -64,7 +64,7 @@ Only after the ingress path, journal readiness, HMAC agreement and durable resta
 ## Current limitations
 
 - The Worker now stores short-lived, public-only feed snapshots after successful public-feed reads and attempts an exact-page snapshot lookup after a classified D1 daily read-limit failure. The VPS snapshot store is separate from the journal file, capped at 32 entries and 7 MiB of payload, with a five-minute maximum TTL and LRU eviction among disposable snapshots only. A page is snapshot-eligible only when it has at most 100 entries and fits the 256 KiB payload bound. A cache miss or unavailable VPS still fails closed; this path requires production credential provisioning and end-to-end verification.
-- Only reaction writes use the journal; other write operations fail closed.
+- Reaction state and verified Blogger blog reconciliation use the journal; all other write operations remain fail-closed until separately allowlisted, authenticated, idempotent and tested.
 - The VPS accepts authenticated quota signals and persists resource-specific takeover state. A remotely callable recovery/failback workflow is not yet wired.
 - Replay still runs from the Worker scheduled replay path; full failure-injection and end-to-end VPS restart/replay verification remain required.
 - This document describes staged deployment instructions. It is not evidence that the VPS has been changed or that the new services are already running.
