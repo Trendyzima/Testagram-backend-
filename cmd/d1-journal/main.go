@@ -3,7 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/hmac"
+	"crypto/subtle"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -559,13 +559,18 @@ func readBody(r *http.Request) ([]byte, error) {
 	return data, nil
 }
 
-func authorizeRequest(r *http.Request, body []byte, secret string, store *journalStore, now time.Time) error {
-	if secret == "" || len(secret) < 32 {
-		return errors.New("journal authentication is not configured")
+func authorizeRequest(r *http.Request, clientID, clientSecret string, store *journalStore, now time.Time) error {
+	if clientID == "" || len(clientSecret) < 20 {
+		return errors.New("journal Cloudflare Access service token is not configured")
+	}
+	gotID := r.Header.Get("CF-Access-Client-Id")
+	gotSecret := r.Header.Get("CF-Access-Client-Secret")
+	if subtle.ConstantTimeCompare([]byte(gotID), []byte(clientID)) != 1 ||
+		subtle.ConstantTimeCompare([]byte(gotSecret), []byte(clientSecret)) != 1 {
+		return errors.New("invalid Cloudflare Access service token")
 	}
 	ts := r.Header.Get("X-Testagram-Timestamp")
 	nonce := r.Header.Get("X-Testagram-Nonce")
-	signature := strings.ToLower(r.Header.Get("X-Testagram-Signature"))
 	unix, err := strconv.ParseInt(ts, 10, 64)
 	if err != nil || now.Sub(time.Unix(unix, 0)) > 5*time.Minute || time.Unix(unix, 0).Sub(now) > 5*time.Minute {
 		return errors.New("request timestamp outside allowed window")
@@ -573,18 +578,10 @@ func authorizeRequest(r *http.Request, body []byte, secret string, store *journa
 	if !noncePattern.MatchString(nonce) {
 		return errors.New("invalid request nonce")
 	}
-	bodyHash := sha256.Sum256(body)
-	canonical := strings.Join([]string{r.Method, r.URL.EscapedPath(), ts, nonce, hex.EncodeToString(bodyHash[:])}, "\n")
-	mac := hmac.New(sha256.New, []byte(secret))
-	_, _ = mac.Write([]byte(canonical))
-	expected := hex.EncodeToString(mac.Sum(nil))
-	if !hmac.Equal([]byte(signature), []byte(expected)) {
-		return errors.New("invalid request signature")
-	}
 	return store.consumeNonce(nonce, now)
 }
 
-func handlers(store *journalStore, secret string, lifecycle *quota.LifecycleController, snapshotStores ...*publicSnapshotStore) http.Handler {
+func handlers(store *journalStore, accessClientID, accessClientSecret string, lifecycle *quota.LifecycleController, snapshotStores ...*publicSnapshotStore) http.Handler {
 	mux := http.NewServeMux()
 	var snapshots *publicSnapshotStore
 	if len(snapshotStores) > 0 {
@@ -623,7 +620,7 @@ func handlers(store *journalStore, secret string, lifecycle *quota.LifecycleCont
 			return
 		}
 		now := time.Now().UTC()
-		if err := authorizeRequest(r, body, secret, store, now); err != nil {
+		if err := authorizeRequest(r, accessClientID, accessClientSecret, store, now); err != nil {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 			return
 		}
@@ -830,22 +827,14 @@ func loopbackAddress(value string) bool {
 func run() error {
 	path := strings.TrimSpace(os.Getenv("D1_JOURNAL_STATE_PATH"))
 	quotaPath := strings.TrimSpace(os.Getenv("D1_QUOTA_STATE_PATH"))
-	secret := strings.TrimSpace(os.Getenv("D1_JOURNAL_HMAC_KEY"))
-	if secret == "" {
-		if keyPath := strings.TrimSpace(os.Getenv("D1_JOURNAL_HMAC_KEY_FILE")); keyPath != "" {
-			keyBytes, err := os.ReadFile(keyPath)
-			if err != nil {
-				return errors.New("read D1 journal HMAC secret file failed")
-			}
-			secret = strings.TrimSpace(string(keyBytes))
-		}
-	}
+	accessClientID := strings.TrimSpace(os.Getenv("D1_JOURNAL_ACCESS_CLIENT_ID"))
+	accessClientSecret := strings.TrimSpace(os.Getenv("D1_JOURNAL_ACCESS_CLIENT_SECRET"))
 	addr := strings.TrimSpace(os.Getenv("D1_JOURNAL_LISTEN_ADDR"))
 	if addr == "" {
 		addr = "127.0.0.1:8791"
 	}
-	if path == "" || len(secret) < 32 || !loopbackAddress(addr) {
-		return errors.New("absolute state path, 32-byte HMAC key and loopback listener are required")
+	if path == "" || accessClientID == "" || len(accessClientSecret) < 20 || !loopbackAddress(addr) {
+		return errors.New("absolute state path, Cloudflare Access service token and loopback listener are required")
 	}
 	store, err := openJournal(path)
 	if err != nil {
@@ -877,7 +866,7 @@ func run() error {
 		}
 		lifecycle = &quota.LifecycleController{Store: quotaStore, Policy: quota.QuotaPolicy{WarningFraction: 0.70, CriticalFraction: 0.90, MaxSampleAge: 20 * time.Minute}}
 	}
-	server := &http.Server{Addr: addr, Handler: handlers(store, secret, lifecycle, snapshots), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second}
+	server := &http.Server{Addr: addr, Handler: handlers(store, accessClientID, accessClientSecret, lifecycle, snapshots), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	errCh := make(chan error, 1)
