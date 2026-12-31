@@ -30,7 +30,7 @@ import (
 
 const (
 	maxBodyBytes     = 64 * 1024
-	maxStateBytes    = 1 << 20
+	maxStateBytes    = 16 << 20
 	maxCommands      = 1000
 	maxNonces        = 2000
 	leaseDuration    = 2 * time.Minute
@@ -41,7 +41,94 @@ const (
 var (
 	idPattern    = regexp.MustCompile(`^[A-Za-z0-9_-]{16,96}$`)
 	actorPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
-	noncePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
+	noncePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/Trendyzima/Testagram-backend-/internal/quota"
+)
+
+const (
+	maxBodyBytes     = 64 * 1024
+	maxStateBytes    = 16 << 20
+	maxCommands      = 1000
+	maxNonces        = 2000
+	leaseDuration    = 2 * time.Minute
+	commandRetention = 7 * 24 * time.Hour
+	nonceRetention   = 10 * time.Minute
+)
+
+var (
+	idPattern    = regexp.MustCompile(`^[A-Za-z0-9_-]{16,96}$`)
+	actorPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
+	)
+	blogIDPattern = regexp.MustCompile(`^[0-9]{5,30}package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/Trendyzima/Testagram-backend-/internal/quota"
+)
+
+const (
+	maxBodyBytes     = 64 * 1024
+	maxStateBytes    = 16 << 20
+	maxCommands      = 1000
+	maxNonces        = 2000
+	leaseDuration    = 2 * time.Minute
+	commandRetention = 7 * 24 * time.Hour
+	nonceRetention   = 10 * time.Minute
+)
+
+var (
+	idPattern    = regexp.MustCompile(`^[A-Za-z0-9_-]{16,96}$`)
+	actorPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
+	)
 )
 
 type journalBlog struct {
@@ -356,7 +443,7 @@ func validJournalCommand(in commandInput) bool {
 		}
 		seen := make(map[string]struct{}, len(in.Blogs))
 		for _, blog := range in.Blogs {
-			if len(blog.ID) < 5 || len(blog.ID) > 30 || !regexp.MustCompile("^[0-9]+$").MatchString(blog.ID) ||
+			if len(blog.ID) < 5 || len(blog.ID) > 30 || !blogIDPattern.MatchString(blog.ID) ||
 				len(blog.Name) > 200 || strings.ContainsAny(blog.Name, "\r\n\x00") || len(blog.URL) > 2048 ||
 				(blog.Role != "ADMIN" && blog.Role != "AUTHOR") {
 				return false
