@@ -1,6 +1,6 @@
 # Blueski/Testagram — bounded video-staging organ
 
-> **Architecture status (2026-12-26):** This is one of the ten integrated platform repositories. Its only approved product role is an optional, bounded Blogger video-feed metadata ingestion and temporary staging worker. It is not the platform backend, public API, identity authority, durable database, media origin, playback proxy, or federation host.
+> **Architecture status (2026-12-26):** This is one of the ten integrated platform repositories. Its approved roles are an optional, bounded Blogger video-feed metadata ingestion worker and a separate, narrowly allowlisted D1 command-continuity journal for `reaction.set.v1`, `blogger.blogs.reconcile.v1` and `blogger.blog.sync.v1`. The journal stores bounded command metadata only; it never executes SQL or stores post bodies, media bytes, OAuth tokens, sessions or payment/security decisions. This repository is not the platform backend, public API, identity authority, general database, media origin, playback proxy, or federation host.
 
 ## Platform ownership
 
@@ -13,7 +13,9 @@
 
 The platform is being built as a new system. Historical Go/PostgreSQL services, old schemas and archived deployment experiments in this repository are not product dependencies or data sources for the new platform. Do not import their data, transplant their services, or start their old stacks.
 
-## Approved worker boundary
+## Approved bounded service boundaries
+
+### Blogger video-feed ingestion
 
 The worker reads public Blogger Atom feed metadata for a specific member-connected blog and returns candidate post IDs and metadata to Main for independent verification.
 
@@ -26,6 +28,18 @@ It must never:
 - become necessary for login, publishing, ordinary feeds, federation or playback.
 
 Main owns durable queue state in Cloudflare D1 and independently verifies each candidate against the member's connected blog and exact Blogger post. If this worker sleeps, fails or reaches quota, Main continues serving already verified content and defers only new discovery.
+
+### Bounded D1 command-continuity journal
+
+The separate `cmd/d1-journal` service is a restricted durability aid for three explicitly allowlisted operations:
+
+- `reaction.set.v1`: desired Like/Unlike state, after Main authenticates the member and checks post visibility.
+- `blogger.blogs.reconcile.v1`: verified writable Blogger blog metadata, bound to the member's previously verified Google subject.
+- `blogger.blog.sync.v1`: a verified member/blog reference that asks Main to re-fetch the canonical post data from that member's Blogger account after D1 recovers.
+
+The journal never connects to D1, executes SQL, authenticates members, makes authorization decisions, stores OAuth tokens or post bodies, or accepts arbitrary mutations. Main revalidates the actor, current Google grant, blog ownership and privacy before replay. It acknowledges only after the relevant D1 commit or synchronization succeeds.
+
+The journal is source-only in this change. It binds to loopback and has bounded state/body/record/lease limits, fsync-backed acceptance, idempotency, expiry and fail-closed admission when full. A private ingress route, secrets, VPS deployment, DNS or production activation require separate approval and verification.
 
 ## Implementation
 
@@ -60,6 +74,6 @@ Main's integration lives in worker/video-ingest-vps.ts and worker/index.ts. Main
 ## Build and test
 
     go test ./...
-    go test -race ./cmd/video-feed-ingest/...
+    go test -race ./cmd/video-feed-ingest/...\n    go test -race ./cmd/d1-journal/...
 
 A passing repository CI run proves source-level tests and build checks only. It does not prove that a VPS instance, private hostname, Cloudflare Access policy, HMAC secret or production ingestion schedule is deployed and healthy. Production enablement requires those items to be configured and independently checked; no production resources are changed by ordinary code work.
