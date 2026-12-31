@@ -403,17 +403,26 @@ jobs:
           journal_id_file="$RUNNER_TEMP/blueski-journal-access-id"
           journal_secret_file="$RUNNER_TEMP/blueski-journal-access-secret"
           tunnel_credentials_file="$RUNNER_TEMP/blueski-cloudflare-tunnel-credentials.json"
+          tunnel_config_file="$RUNNER_TEMP/blueski-cloudflared-config.yml"
           relay_key_file="$RUNNER_TEMP/blueski-federation-relay-hmac-key"
           relay_id_file="$RUNNER_TEMP/blueski-federation-relay-access-id"
           relay_secret_file="$RUNNER_TEMP/blueski-federation-relay-access-secret"
           env_file="$RUNNER_TEMP/blueski-video-ingest.env"
-          trap 'rm -f "$video_id_file" "$video_secret_file" "$journal_id_file" "$journal_secret_file" "$tunnel_credentials_file" "$relay_key_file" "$relay_id_file" "$relay_secret_file" "$env_file"' EXIT
+          trap 'rm -f "$video_id_file" "$video_secret_file" "$journal_id_file" "$journal_secret_file" "$tunnel_credentials_file" "$tunnel_config_file" "$relay_key_file" "$relay_id_file" "$relay_secret_file" "$env_file"' EXIT
           printf '%s' "$VIDEO_INGEST_ACCESS_CLIENT_ID" > "$video_id_file"
           printf '%s' "$VIDEO_INGEST_ACCESS_CLIENT_SECRET" > "$video_secret_file"
           printf '%s' "$D1_JOURNAL_ACCESS_CLIENT_ID" > "$journal_id_file"
           printf '%s' "$D1_JOURNAL_ACCESS_CLIENT_SECRET" > "$journal_secret_file"
           printf '%s' "$CLOUDFLARE_TUNNEL_CREDENTIALS_JSON" > "$tunnel_credentials_file"
-          chmod 0600 "$video_id_file" "$video_secret_file" "$journal_id_file" "$journal_secret_file" "$tunnel_credentials_file"
+          cat > "$tunnel_config_file" <<EOF
+          tunnel: $CLOUDFLARE_TUNNEL_ID
+          credentials-file: /run/secrets/cloudflare_tunnel_credentials
+          ingress:
+            - hostname: ingest.blueski.top
+              service: http://video-feed-ingest:8788
+            - service: http_status:404
+          EOF
+          chmod 0600 "$video_id_file" "$video_secret_file" "$journal_id_file" "$journal_secret_file" "$tunnel_credentials_file" "$tunnel_config_file"
           if [[ "$FEDERATION_RELAY_ENABLED" == "true" ]]; then
             printf '%s' "$FEDERATION_RELAY_HMAC_KEY" > "$relay_key_file"
             printf '%s' "$FEDERATION_RELAY_ACCESS_CLIENT_ID" > "$relay_id_file"
@@ -435,6 +444,7 @@ jobs:
           VIDEO_INGEST_ACCESS_CLIENT_SECRET_FILE=/data/blueski-video-ingest/access_client_secret
           CLOUDFLARE_TUNNEL_ID=$CLOUDFLARE_TUNNEL_ID
           CLOUDFLARE_TUNNEL_CREDENTIALS_FILE=/data/blueski-video-ingest/cloudflare_tunnel_credentials.json
+          CLOUDFLARE_TUNNEL_CONFIG_FILE=/data/blueski-video-ingest/cloudflared-config.yml
           FEDERATION_RELAY_ENABLED=$FEDERATION_RELAY_ENABLED
           FEDERATION_RELAY_HMAC_KEY_HOST_FILE=/data/blueski-video-ingest/federation_relay_hmac_key
           FEDERATION_RELAY_ACCESS_CLIENT_ID_HOST_FILE=/data/blueski-video-ingest/federation_relay_access_client_id
@@ -446,6 +456,7 @@ jobs:
           instabox cp "$journal_id_file" "$INSTABOX_MACHINE_NAME:/data/blueski-d1-journal/access_client_id"
           instabox cp "$journal_secret_file" "$INSTABOX_MACHINE_NAME:/data/blueski-d1-journal/access_client_secret"
           instabox cp "$tunnel_credentials_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/cloudflare_tunnel_credentials.json"
+          instabox cp "$tunnel_config_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/cloudflared-config.yml"
           if [[ "$FEDERATION_RELAY_ENABLED" == "true" ]]; then
             instabox cp "$relay_key_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/federation_relay_hmac_key"
             instabox cp "$relay_id_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/federation_relay_access_client_id"
@@ -455,7 +466,7 @@ jobs:
           instabox cp docker-compose.yml "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/docker-compose.yml"
           instabox exec "$INSTABOX_MACHINE_NAME" -- bash -lc '
             set -euo pipefail
-            chmod 0400 /data/blueski-video-ingest/access_client_id /data/blueski-video-ingest/access_client_secret /data/blueski-d1-journal/access_client_id /data/blueski-d1-journal/access_client_secret /data/blueski-video-ingest/cloudflare_tunnel_credentials.json
+            chmod 0400 /data/blueski-video-ingest/access_client_id /data/blueski-video-ingest/access_client_secret /data/blueski-d1-journal/access_client_id /data/blueski-d1-journal/access_client_secret /data/blueski-video-ingest/cloudflare_tunnel_credentials.json /data/blueski-video-ingest/cloudflared-config.yml
             for file in federation_relay_hmac_key federation_relay_access_client_id federation_relay_access_client_secret; do
               path="/data/blueski-video-ingest/$file"
               if [[ ! -e "$path" ]]; then install -m 0400 /dev/null "$path"; fi
