@@ -4,13 +4,14 @@ A purpose-built, bounded durable journal for three allowlisted operations: `reac
 
 ## Protocol
 
-- The Cloudflare Worker authenticates the member and checks post visibility while D1 reads remain available.
-- It attempts the canonical D1 mutation first.
-- Only a specifically classified temporary D1 write-quota/capacity error may submit the validated desired reaction state to this journal.
+- Main authenticates the member and performs the required ownership/privacy reads while D1 reads remain available.
+- Main attempts the canonical D1 mutation or Blogger synchronization first.
+- Only a specifically classified temporary D1 write-quota/capacity error may submit one of the three validated, operation-specific commands.
+- Blogger reconciliation stores only verified blog metadata; Blogger content sync stores only actor ID, verified Google subject and numeric blog ID. No post bodies, media or OAuth credentials enter the journal.
 - The journal validates an HMAC-SHA256 request signature over method, path, timestamp, nonce and exact body digest; rejects stale timestamps and replayed nonces.
 - It fsyncs the bounded state file before returning HTTP 202.
-- The Worker later leases commands, revalidates actor/post/block/private-account state, applies the idempotent desired state to D1, and acknowledges only after the D1 transaction succeeds.
-- The journal never connects to D1 and never executes SQL. Blogger sync commands contain only the actor ID, verified Google subject and numeric blog ID; Main retrieves the canonical post content from Blogger after revalidating the current grant and blog ownership.
+- Main later leases commands, revalidates the actor, current Google grant, blog ownership and privacy, performs the canonical D1 mutation or re-fetches canonical content from the member-owned Blogger blog, and acknowledges only after the operation succeeds.
+- The journal never connects to D1 and never executes SQL.
 
 ## Limits
 
@@ -43,4 +44,4 @@ The service binds only to loopback (default `127.0.0.1:8791`). It must be expose
     go test -race ./cmd/d1-journal
     docker build -f cmd/d1-journal/Dockerfile -t blueski-d1-journal:local .
 
-The root production Compose remains unchanged until the VPS disk, memory, CPU and private ingress route are reviewed. This service is source-only until deployment is separately approved.
+The root Compose declares this bounded service, but that declaration is not evidence of live deployment. The service remains inactive until the VPS disk, memory, CPU, persistent state directory, HMAC agreement and private ingress route are reviewed and verified.
