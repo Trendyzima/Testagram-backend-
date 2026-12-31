@@ -57,6 +57,7 @@ type commandInput struct {
 	Operation string        `json:"operation"`
 	ActorID   string        `json:"actor_id"`
 	GoogleSub string        `json:"google_sub,omitempty"`
+	BlogID    string        `json:"blog_id,omitempty"`
 	PostKey   string        `json:"post_key"`
 	Liked     bool          `json:"liked"`
 	Blogs     []journalBlog `json:"blogs,omitempty"`
@@ -349,10 +350,11 @@ func validJournalCommand(in commandInput) bool {
 	}
 	switch in.Operation {
 	case "reaction.set.v1":
-		return in.PostKey != "" && len(in.PostKey) <= 2048 &&
-			!strings.ContainsAny(in.PostKey, "\r\n\x00") && len(in.Blogs) == 0 && in.GoogleSub == ""
+		return in.GoogleSub == "" && in.BlogID == "" && len(in.Blogs) == 0 && in.PostKey != "" &&
+			len(in.PostKey) <= 2048 && !strings.ContainsAny(in.PostKey, "\r\n\x00")
 	case "blogger.blogs.reconcile.v1":
-		if in.GoogleSub == "" || len(in.GoogleSub) > 255 || strings.ContainsAny(in.GoogleSub, "\r\n\x00") || in.PostKey != "" || in.Liked || len(in.Blogs) == 0 || len(in.Blogs) > 100 {
+		if in.GoogleSub == "" || len(in.GoogleSub) > 255 || strings.ContainsAny(in.GoogleSub, "\r\n\x00") ||
+			in.BlogID != "" || in.PostKey != "" || in.Liked || len(in.Blogs) == 0 || len(in.Blogs) > 100 {
 			return false
 		}
 		seen := make(map[string]struct{}, len(in.Blogs))
@@ -366,12 +368,13 @@ func validJournalCommand(in commandInput) bool {
 			if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" || parsed.User != nil || parsed.Port() != "" {
 				return false
 			}
-			if _, exists := seen[blog.ID]; exists {
-				return false
-			}
+			if _, exists := seen[blog.ID]; exists { return false }
 			seen[blog.ID] = struct{}{}
 		}
 		return true
+	case "blogger.blog.sync.v1":
+		return in.GoogleSub != "" && len(in.GoogleSub) <= 255 && !strings.ContainsAny(in.GoogleSub, "\r\n\x00") &&
+			blogIDPattern.MatchString(in.BlogID) && in.PostKey == "" && !in.Liked && len(in.Blogs) == 0
 	default:
 		return false
 	}
