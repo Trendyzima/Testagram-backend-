@@ -257,6 +257,16 @@ func TestBloggerReconcileCommandPersistsAndIsIdempotent(t *testing.T) {
 	if _, _, err := store.submit(changed, now); err != errConflict { t.Fatalf("changed payload must conflict, got %v", err) }
 }
 
+func TestBloggerReconcileDigestMatchesWorkerJSON(t *testing.T) {
+	now := time.Unix(1798700000, 0).UTC()
+	in := commandInput{CommandID:"blogger_cmd_123456789",Operation:"blogger.blogs.reconcile.v1",ActorID:"user_1234567890",PostKey:"",Liked:false,Blogs:[]journalBlog{{ID:"123456789012345",Name:"My Blog",URL:"https://member.example.ke/",Role:"ADMIN"}},CreatedAt:now.Unix(),ExpiresAt:now.Add(time.Hour).Unix()}
+	got, err := commandDigest(in)
+	if err != nil { t.Fatal(err) }
+	canonical := []byte(`{"command_id":"blogger_cmd_123456789","operation":"blogger.blogs.reconcile.v1","actor_id":"user_1234567890","post_key":"","liked":false,"blogs":[{"id":"123456789012345","name":"My Blog","url":"https://member.example.ke/","role":"ADMIN"}],"created_at":`+strconv.FormatInt(in.CreatedAt,10)+`,"expires_at":`+strconv.FormatInt(in.ExpiresAt,10)+`}`)
+	sum := sha256.Sum256(canonical)
+	if got != hex.EncodeToString(sum[:]) { t.Fatalf("digest mismatch: got %s want %s",got,hex.EncodeToString(sum[:])) }
+}
+
 func TestBloggerReconcileCommandRejectsUnsafePayload(t *testing.T) {
 	now := time.Now().UTC()
 	base := commandInput{
