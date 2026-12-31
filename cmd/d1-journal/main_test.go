@@ -136,14 +136,14 @@ func TestAccessAuthenticatedCommandLeaseAndAck(t *testing.T) {
 		t.Fatalf("submit status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	leaseBody := []byte(`{"lease_id":"lease_123456789012","limit":10}`)
-	req = signedRequest(t, http.MethodPost, "/v1/journal/lease", leaseBody, "nonce_lease_1234567", now.Add(time.Second))
+	req = accessRequest(t, http.MethodPost, "/v1/journal/lease", leaseBody, "nonce_lease_1234567", now.Add(time.Second))
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), input.CommandID) {
 		t.Fatalf("lease status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	ackBody := []byte(`{"command_id":"command_1234567890","lease_id":"lease_123456789012","status":"applied","reason":""}`)
-	req = signedRequest(t, http.MethodPost, "/v1/journal/ack", ackBody, "nonce_ack_12345678", now.Add(2*time.Second))
+	req = accessRequest(t, http.MethodPost, "/v1/journal/ack", ackBody, "nonce_ack_12345678", now.Add(2*time.Second))
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -159,14 +159,14 @@ func TestNonceReplayRejected(t *testing.T) {
 	defer store.Close()
 	now := time.Now().UTC()
 	body, _ := json.Marshal(testInput(now))
-	h := handlers(store, testSecret, nil)
-	req := signedRequest(t, http.MethodPost, "/v1/journal/commands", body, "nonce_replay_123456", now)
+	h := handlers(store, testAccessClientID, testAccessClientSecret, nil)
+	req := accessRequest(t, http.MethodPost, "/v1/journal/commands", body, "nonce_replay_123456", now)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusAccepted {
 		t.Fatal(rec.Code)
 	}
-	req = signedRequest(t, http.MethodPost, "/v1/journal/commands", body, "nonce_replay_123456", now)
+	req = accessRequest(t, http.MethodPost, "/v1/journal/commands", body, "nonce_replay_123456", now)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized {
@@ -182,13 +182,13 @@ func TestJournalRejectsInvalidSignatureAndExpiredCommand(t *testing.T) {
 	defer store.Close()
 	now := time.Now().UTC()
 	body, _ := json.Marshal(testInput(now))
-	h := handlers(store, testSecret, nil)
-	req := signedRequest(t, http.MethodPost, "/v1/journal/commands", body, "nonce_bad_sig_123456", now)
+	h := handlers(store, testAccessClientID, testAccessClientSecret, nil)
+	req := accessRequest(t, http.MethodPost, "/v1/journal/commands", body, "nonce_bad_sig_123456", now)
 	req.Header.Set("CF-Access-Client-Secret", strings.Repeat("0", 32))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("bad signature status=%d", rec.Code)
+		t.Fatalf("bad Access service token status=%d", rec.Code)
 	}
 	in := testInput(now)
 	in.ExpiresAt = now.Add(-time.Second).Unix()
