@@ -22,12 +22,12 @@ func testServer(t *testing.T) *Server {
 	t.Helper()
 	s, err := NewServer(Config{
 		ListenAddr:    "127.0.0.1:0",
-		SpoolDir:      filepath.Join(t.TempDir(), "spool"),
-		SpoolMaxBytes: 1 << 20,
-		SpoolMaxFiles: 10,
+		SpoolDir:           filepath.Join(t.TempDir(), "spool"),
+		SpoolMaxBytes:      1 << 20,
+		SpoolMaxFiles:      10,
 		AccessClientID:     "video-ingest-client-id",
 		AccessClientSecret: "video-ingest-client-secret",
-		FeedBaseURL:   "https://www.blogger.com/feeds",
+		FeedBaseURL:        "https://www.blogger.com/feeds",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -400,7 +400,6 @@ func TestNewServerRejectsMissingVideoIngestAccessCredentials(t *testing.T) {
 		t.Fatalf("missing Access credentials must fail closed, got %v", err)
 	}
 }
-
 
 func TestAcceptedManifestRemainsDrainableAtCriticalSpoolPressure(t *testing.T) {
 	s := testServer(t)
