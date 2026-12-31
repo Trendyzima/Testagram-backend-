@@ -45,13 +45,13 @@ var (
 )
 
 type Config struct {
-	ListenAddr    string
-	SpoolDir      string
-	SpoolMaxBytes int64
-	SpoolMaxFiles int
+	ListenAddr         string
+	SpoolDir           string
+	SpoolMaxBytes      int64
+	SpoolMaxFiles      int
 	AccessClientID     string
 	AccessClientSecret string
-	FeedBaseURL   string
+	FeedBaseURL        string
 
 	FederationRelayEnabled            bool
 	FederationRelaySpoolDir           string
@@ -425,7 +425,7 @@ func NewServer(cfg Config) (*Server, error) {
 			return nil, fmt.Errorf("initialize optional Federation relay spool: %w", err)
 		}
 		auth := &federationrelay.Authenticator{
-			HMACKey: cfg.FederationRelayHMACSecret, AccessClientID:     cfg.FederationRelayAccessClientID,
+			HMACKey: cfg.FederationRelayHMACSecret, AccessClientID: cfg.FederationRelayAccessClientID,
 			AccessClientSecret: cfg.FederationRelayAccessClientSecret,
 		}
 		relayServer, err := federationrelay.NewServer(relaySpool, auth)
@@ -883,9 +883,9 @@ func run() error {
 	relayEnabled := relaySetting == "true"
 	cfg := Config{
 		ListenAddr:              env("INGEST_LISTEN_ADDR", "127.0.0.1:8788"),
-		SpoolDir:           env("INGEST_SPOOL_DIR", "/data/blueski-video-ingest/spool"),
-		SpoolMaxBytes:      envInt("INGEST_SPOOL_MAX_BYTES", 10<<20),
-		SpoolMaxFiles:      int(envInt("INGEST_SPOOL_MAX_FILES", 100)),
+		SpoolDir:                env("INGEST_SPOOL_DIR", "/data/blueski-video-ingest/spool"),
+		SpoolMaxBytes:           envInt("INGEST_SPOOL_MAX_BYTES", 10<<20),
+		SpoolMaxFiles:           int(envInt("INGEST_SPOOL_MAX_FILES", 100)),
 		AccessClientID:          accessClientID,
 		AccessClientSecret:      accessClientSecret,
 		FederationRelayEnabled:  relayEnabled,
