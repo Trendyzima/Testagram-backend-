@@ -39,7 +39,90 @@ const (
 var (
 	idPattern    = regexp.MustCompile(`^[A-Za-z0-9_-]{16,96}$`)
 	actorPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
-	noncePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
+	noncePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+const (
+	maxBodyBytes     = 64 * 1024
+	maxStateBytes    = 1 << 20
+	maxCommands      = 1000
+	maxNonces        = 2000
+	leaseDuration    = 2 * time.Minute
+	commandRetention = 7 * 24 * time.Hour
+	nonceRetention   = 10 * time.Minute
+)
+
+var (
+	idPattern    = regexp.MustCompile(`^[A-Za-z0-9_-]{16,96}$`)
+	actorPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
+	)
+	blogIDPattern = regexp.MustCompile(`^[0-9]{5,30}package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+const (
+	maxBodyBytes     = 64 * 1024
+	maxStateBytes    = 1 << 20
+	maxCommands      = 1000
+	maxNonces        = 2000
+	leaseDuration    = 2 * time.Minute
+	commandRetention = 7 * 24 * time.Hour
+	nonceRetention   = 10 * time.Minute
+)
+
+var (
+	idPattern    = regexp.MustCompile(`^[A-Za-z0-9_-]{16,96}$`)
+	actorPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
+	)
 )
 
 type journalBlog struct {
@@ -340,8 +423,7 @@ func commandDigest(in commandInput) (string, error) {
 
 func validCommandShape(in commandInput) bool {
 	if !idPattern.MatchString(in.CommandID) || !actorPattern.MatchString(in.ActorID) ||
-		in.ExpiresAt <= in.CreatedAt ||
-		in.ExpiresAt-in.CreatedAt > int64(24*time.Hour/time.Second) {
+		in.ExpiresAt <= in.CreatedAt || in.ExpiresAt-in.CreatedAt > int64(24*time.Hour/time.Second) {
 		return false
 	}
 	switch in.Operation {
@@ -355,348 +437,9 @@ func validCommandShape(in commandInput) bool {
 		}
 		seen := make(map[string]struct{}, len(in.Blogs))
 		for _, blog := range in.Blogs {
-			if len(blog.ID) < 5 || len(blog.ID) > 30 || !regexp.MustCompile(`^[0-9]+package main
-
-import (
-	"bytes"
-	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
-	"log"
-	"net"
-	"net/http"
-	"os"
-	"os/signal"
-	"path/filepath"
-	"regexp"
-	"sort"
-	"strconv"
-	"strings"
-	"sync"
-	"syscall"
-	"time"
-)
-
-const (
-	maxBodyBytes     = 64 * 1024
-	maxStateBytes    = 1 << 20
-	maxCommands      = 1000
-	maxNonces        = 2000
-	leaseDuration    = 2 * time.Minute
-	commandRetention = 7 * 24 * time.Hour
-	nonceRetention   = 10 * time.Minute
-)
-
-var (
-	idPattern    = regexp.MustCompile(`^[A-Za-z0-9_-]{16,96}$`)
-	actorPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
-	noncePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
-)
-
-type journalBlog struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	URL  string `json:"url"`
-	Role string `json:"role"`
-}
-
-type commandInput struct {
-	CommandID string        `json:"command_id"`
-	Operation string        `json:"operation"`
-	ActorID   string        `json:"actor_id"`
-	GoogleSub string        `json:"google_sub,omitempty"`
-	PostKey   string        `json:"post_key"`
-	Liked     bool          `json:"liked"`
-	Blogs     []journalBlog `json:"blogs,omitempty"`
-	CreatedAt int64         `json:"created_at"`
-	ExpiresAt int64         `json:"expires_at"`
-}
-
-type commandRecord struct {
-	commandInput
-	PayloadSHA256 string `json:"payload_sha256"`
-	Sequence      uint64 `json:"sequence"`
-	Status        string `json:"status"`
-	LeaseID       string `json:"lease_id,omitempty"`
-	LeaseUntil    int64  `json:"lease_until,omitempty"`
-	Attempts      int    `json:"attempts"`
-	Reason        string `json:"reason,omitempty"`
-	UpdatedAt     int64  `json:"updated_at"`
-}
-
-type nonceRecord struct {
-	Value     string `json:"value"`
-	ExpiresAt int64  `json:"expires_at"`
-}
-
-type journalState struct {
-	Version      int             `json:"version"`
-	NextSequence uint64          `json:"next_sequence"`
-	Commands     []commandRecord `json:"commands"`
-	Nonces       []nonceRecord   `json:"nonces"`
-}
-
-type journalStore struct {
-	mu    sync.Mutex
-	path  string
-	state journalState
-	lock  *os.File
-}
-
-var (
-	errJournalFull = errors.New("journal capacity reached")
-	errConflict    = errors.New("journal conflict")
-	errLeaseBusy   = errors.New("journal lease busy")
-)
-
-func openJournal(path string) (*journalStore, error) {
-	if !filepath.IsAbs(path) {
-		return nil, errors.New("journal state path must be absolute")
-	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return nil, err
-	}
-	if err := os.Chmod(dir, 0700); err != nil {
-		return nil, err
-	}
-	lockPath := path + ".lock"
-	if info, err := os.Lstat(lockPath); err == nil && (!info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0) {
-		return nil, errors.New("journal lock path is not a regular file")
-	} else if err != nil && !os.IsNotExist(err) {
-		return nil, err
-	}
-	lock, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0600)
-	if err != nil {
-		return nil, err
-	}
-	if err := lock.Chmod(0600); err != nil {
-		lock.Close()
-		return nil, err
-	}
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		lock.Close()
-		return nil, errors.New("another journal process owns the state directory")
-	}
-
-	s := &journalStore{path: path, lock: lock, state: journalState{Version: 1, Commands: []commandRecord{}, Nonces: []nonceRecord{}}}
-	if info, err := os.Lstat(path); err == nil {
-		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() > maxStateBytes || info.Mode().Perm()&0077 != 0 {
-			s.Close()
-			return nil, errors.New("journal state file is unsafe or exceeds its size bound")
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			s.Close()
-			return nil, err
-		}
-		if err := decodeStrict(data, &s.state); err != nil {
-			s.Close()
-			return nil, err
-		}
-		if err := validateState(s.state); err != nil {
-			s.Close()
-			return nil, fmt.Errorf("unsafe journal state: %w", err)
-		}
-	} else if !os.IsNotExist(err) {
-		s.Close()
-		return nil, err
-	} else if err := s.persist(s.state); err != nil {
-		s.Close()
-		return nil, err
-	}
-	return s, nil
-}
-
-func (s *journalStore) Close() {
-	if s.lock != nil {
-		_ = syscall.Flock(int(s.lock.Fd()), syscall.LOCK_UN)
-		_ = s.lock.Close()
-		s.lock = nil
-	}
-}
-
-func validateState(st journalState) error {
-	if st.Version != 1 || st.Commands == nil || st.Nonces == nil {
-		return errors.New("unsupported or incomplete journal state")
-	}
-	if len(st.Commands) > maxCommands || len(st.Nonces) > maxNonces {
-		return errors.New("journal state exceeds record limits")
-	}
-	commandIDs := make(map[string]struct{}, len(st.Commands))
-	sequences := make(map[uint64]struct{}, len(st.Commands))
-	var maxSequence uint64
-	for _, command := range st.Commands {
-		if !validCommandShape(command.commandInput) ||
-			command.Sequence == 0 || command.UpdatedAt <= 0 {
-			return errors.New("invalid retained command")
-		}
-		if _, err := hex.DecodeString(command.PayloadSHA256); err != nil || len(command.PayloadSHA256) != 64 {
-			return errors.New("invalid retained command digest")
-		}
-		if _, exists := commandIDs[command.CommandID]; exists {
-			return errors.New("duplicate retained command ID")
-		}
-		if _, exists := sequences[command.Sequence]; exists {
-			return errors.New("duplicate retained sequence")
-		}
-		commandIDs[command.CommandID] = struct{}{}
-		sequences[command.Sequence] = struct{}{}
-		if command.Sequence > maxSequence {
-			maxSequence = command.Sequence
-		}
-		switch command.Status {
-		case "pending":
-			if command.LeaseID != "" || command.LeaseUntil != 0 {
-				return errors.New("pending command has lease metadata")
-			}
-		case "leased":
-			if !idPattern.MatchString(command.LeaseID) || command.LeaseUntil <= 0 {
-				return errors.New("leased command lacks lease metadata")
-			}
-		case "applied", "rejected":
-			if command.LeaseID != "" || command.LeaseUntil != 0 {
-				return errors.New("terminal command retains lease metadata")
-			}
-		default:
-			return errors.New("invalid retained command status")
-		}
-	}
-	if st.NextSequence < maxSequence {
-		return errors.New("journal sequence counter regressed")
-	}
-	nonces := make(map[string]struct{}, len(st.Nonces))
-	for _, nonce := range st.Nonces {
-		if !noncePattern.MatchString(nonce.Value) || nonce.ExpiresAt <= 0 {
-			return errors.New("invalid retained nonce")
-		}
-		if _, exists := nonces[nonce.Value]; exists {
-			return errors.New("duplicate retained nonce")
-		}
-		nonces[nonce.Value] = struct{}{}
-	}
-	return nil
-}
-
-func cloneState(in journalState) (journalState, error) {
-	data, err := json.Marshal(in)
-	if err != nil {
-		return journalState{}, err
-	}
-	var out journalState
-	if err := json.Unmarshal(data, &out); err != nil {
-		return journalState{}, err
-	}
-	return out, nil
-}
-
-func (s *journalStore) update(fn func(*journalState) error) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	next, err := cloneState(s.state)
-	if err != nil {
-		return err
-	}
-	pruneState(&next, time.Now().UTC())
-	if err := fn(&next); err != nil {
-		return err
-	}
-	if err := s.persist(next); err != nil {
-		return err
-	}
-	s.state = next
-	return nil
-}
-
-func pruneState(st *journalState, now time.Time) {
-	nonceCutoff := now.Unix()
-	nonces := st.Nonces[:0]
-	for _, n := range st.Nonces {
-		if n.ExpiresAt > nonceCutoff {
-			nonces = append(nonces, n)
-		}
-	}
-	st.Nonces = nonces
-	commandCutoff := now.Add(-commandRetention).Unix()
-	commands := st.Commands[:0]
-	for _, c := range st.Commands {
-		if (c.Status == "applied" || c.Status == "rejected") && c.UpdatedAt < commandCutoff {
-			continue
-		}
-		commands = append(commands, c)
-	}
-	st.Commands = commands
-}
-
-func (s *journalStore) persist(st journalState) error {
-	data, err := json.Marshal(st)
-	if err != nil {
-		return err
-	}
-	if len(data) > maxStateBytes {
-		return errJournalFull
-	}
-	if info, err := os.Lstat(s.path); err == nil {
-		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
-			return errors.New("journal state path changed to unsafe file")
-		}
-	} else if !os.IsNotExist(err) {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(s.path), ".journal-state-*")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
-	if err := tmp.Chmod(0600); err != nil {
-		tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpName, s.path); err != nil {
-		return err
-	}
-	dir, err := os.Open(filepath.Dir(s.path))
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	return dir.Sync()
-}
-
-func commandDigest(in commandInput) (string, error) {
-	// Match JavaScript JSON.stringify byte-for-byte. Go's default Marshal
-	// escapes HTML-sensitive characters, while the Worker does not.
-	var buffer bytes.Buffer
-	encoder := json.NewEncoder(&buffer)
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(in); err != nil {
-		return "", err
-	}
-	data := bytes.TrimSuffix(buffer.Bytes(), []byte("\n"))
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:]), nil
-}
-
-).MatchString(blog.ID) ||
-				len(blog.Name) > 200 || strings.ContainsAny(blog.Name, "\r\n\x00") ||
-				len(blog.URL) > 2048 || (blog.Role != "ADMIN" && blog.Role != "AUTHOR") {
+			if !blogIDPattern.MatchString(blog.ID) || len(blog.Name) > 200 ||
+				strings.ContainsAny(blog.Name, "\r\n\x00") || len(blog.URL) > 2048 ||
+				(blog.Role != "ADMIN" && blog.Role != "AUTHOR") {
 				return false
 			}
 			parsed, err := url.Parse(blog.URL)
@@ -712,7 +455,6 @@ func commandDigest(in commandInput) (string, error) {
 		return false
 	}
 }
-
 func validateCommand(in commandInput, now time.Time) error {
 	if !validCommandShape(in) {
 		return errors.New("invalid journal command")
