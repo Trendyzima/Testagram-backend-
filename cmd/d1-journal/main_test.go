@@ -520,3 +520,17 @@ func TestBloggerGrantCommandRejectsPlaintextAndMixedPayloads(t *testing.T) {
 		}
 	}
 }
+
+
+func TestBloggerGrantCommandLifetimeMatchesBoundedJournalRetention(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	in := testBloggerGrantInput(now)
+	in.ExpiresAt = in.CreatedAt + int64(commandRetention/time.Second)
+	if err := validateCommand(in, now.Unix()); err != nil {
+		t.Fatalf("seven-day encrypted Blogger grant command should be accepted: %v", err)
+	}
+	in.ExpiresAt++
+	if err := validateCommand(in, now.Unix()); err == nil {
+		t.Fatal("command lifetime beyond journal retention must be rejected")
+	}
+}
