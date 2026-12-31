@@ -527,7 +527,7 @@ func TestBloggerGrantCommandLifetimeMatchesBoundedJournalRetention(t *testing.T)
 		t.Fatalf("seven-day encrypted Blogger grant command should be accepted: %v", err)
 	}
 	in.ExpiresAt++
-	if err := validateCommand(in, now.Unix()); err == nil {
+	if err := validateCommand(in, now); err == nil {
 		t.Fatal("command lifetime beyond journal retention must be rejected")
 	}
 }
