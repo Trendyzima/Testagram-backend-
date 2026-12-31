@@ -6,7 +6,8 @@ This is a bounded continuity sidecar, not a replacement database or a general AP
 
 - Only the registered `reaction.set.v1`, `blogger.blogs.reconcile.v1` and `blogger.blog.sync.v1` operations are journaled; each has a distinct validation and Main-owned replay path. Blogger reconciliation may carry verified blog metadata or a Main-encrypted refresh-token ciphertext for first-time linking. Blogger sync commands contain only the actor ID, verified Google subject and numeric blog ID; Main re-fetches canonical content from the member-owned Blogger blog.
 - The VPS journal persists a command before returning HTTP 202.
-- Journal requests use the existing Worker/VPS HMAC protocol, timestamp window and one-use nonce.
+- D1 journal and video-ingest requests are authenticated with separate Cloudflare Access service-token pairs (`CF-Access-Client-Id` and `CF-Access-Client-Secret`) plus timestamp and one-use nonce validation. The D1 journal and video-ingest services do not use the retired HMAC request keys.
+- The optional Federation relay retains its own distinct HMAC-SHA256 key and its own separate Cloudflare Access service-token pair; it must never reuse either service's Access credentials.
 - D1 read and write exhaustion are tracked independently in a separate aggregate quota-state file.
 - The existing video-ingest service remains the fallback target for all non-continuity paths.
 - No authentication, ownership, payment or private-community decision is delegated to the VPS.
@@ -20,26 +21,28 @@ Provision these through each provider's secret manager; never paste secret value
 | Owner | Secret / setting | Purpose |
 |---|---|---|
 | Main repository Actions secret, staged to Main Worker | `BLUESKI_ACTIONS_WEBHOOK_TOKEN` | GitHub repository-dispatch authentication to this Backend repository. Use a narrowly scoped token with repository Contents: write permission, and an expiry/rotation policy. The Worker deploy workflow preserves the existing value and only stages a missing binding during explicitly approved secret sync. |
-| Main Worker + Backend Actions | `D1_JOURNAL_HMAC_KEY` | Identical random HMAC key for Worker-to-journal request signing and journal verification; at least 32 bytes. |
-| Main Worker + Backend Actions | `VIDEO_INGEST_HMAC_KEY` | Existing video-ingest and wake-ack signing key; preserve the existing value. |
+| Main Worker + Backend Actions | `D1_JOURNAL_ACCESS_CLIENT_ID`, `D1_JOURNAL_ACCESS_CLIENT_SECRET` | Dedicated Cloudflare Access service-token pair for the private journal endpoint. |
+| Main Worker + Backend Actions | `VIDEO_INGEST_ACCESS_CLIENT_ID`, `VIDEO_INGEST_ACCESS_CLIENT_SECRET` | Separate Cloudflare Access service-token pair for private video-ingest requests. |
+| Backend Actions + VPS | `CLOUDFLARE_TUNNEL_ID` | Non-secret UUID of the existing named outbound tunnel. |
+| Backend Actions + VPS | `CLOUDFLARE_TUNNEL_CONFIG_FILE`, `CLOUDFLARE_TUNNEL_CREDENTIALS_FILE` | Protected cloudflared YAML configuration and matching named-tunnel credentials JSON file; these replace the retired tunnel-token environment variable. |
 | Backend Actions | `INSTABOX_API_KEY` | Provider machine wake and lifecycle API authentication. |
-| Backend Actions + VPS | `CLOUDFLARE_TUNNEL_TOKEN` | Existing outbound tunnel identity; preserve the current tunnel and hostname. |
 | Main Worker + Backend Actions | `VIDEO_INGEST_ACCESS_CLIENT_ID`, `VIDEO_INGEST_ACCESS_CLIENT_SECRET` | Existing Access service-token pair for private ingress. |
 | Main Worker | `D1_JOURNAL_ACCESS_CLIENT_ID`, `D1_JOURNAL_ACCESS_CLIENT_SECRET` | Access service-token pair for the journal endpoint. |
 | Backend Actions (only when relay is explicitly enabled) | `FEDERATION_RELAY_HMAC_KEY`, `FEDERATION_RELAY_ACCESS_CLIENT_ID`, `FEDERATION_RELAY_ACCESS_CLIENT_SECRET` | Separate relay credentials; never reuse video-ingest or journal keys. |
 
 The Backend wake workflow also uses `vars.INSTABOX_MACHINE_NAME` (defaults to `lucky-tiger-0935`) and `vars.FEDERATION_RELAY_ENABLED` (defaults to false). GHCR image pulls use the workflow's read-only `GITHUB_TOKEN`.
 
-The Worker dispatch token is not the D1 journal HMAC key. Keep them distinct. The D1 journal and video-ingest HMAC keys must also be distinct. Do not overwrite existing credentials or rotate an existing encryption root as part of this deployment. The GitHub integration used for repository code and CI cannot create or inspect Actions secret values; provisioning must happen through the repository's approved secret-management path. Only secret names and configuration status should be reported.
+The journal and video-ingest Access credentials must be distinct from one another. The optional Federation relay must have its own HMAC key and its own Access pair, distinct from both services. The named tunnel's credentials JSON is separate from all Access credentials. Do not overwrite existing credentials or rotate an existing encryption root as part of this deployment. The GitHub integration used for repository code and CI cannot create or inspect Actions secret values; provisioning must happen through the repository's approved secret-management path. Only secret names and configuration status should be reported.
 
 ## Required VPS preparation
 
 1. Set `VIDEO_INGEST_IMAGE` to the already-approved immutable GHCR image reference.
-2. Keep the existing `INGEST_UID`, `INGEST_GID`, spool paths, federation relay settings and tunnel token unchanged.
+2. Keep the existing `INGEST_UID`, `INGEST_GID`, spool paths and federation relay settings unchanged. Preserve the existing named tunnel ID, hostname and ingress destination; do not create a second tunnel.
 3. Prepare `D1_JOURNAL_STATE_HOST_DIR` (default `/data/blueski-d1-journal`) as a persistent directory owned by the exact `D1_JOURNAL_UID:D1_JOURNAL_GID` configured for the journal container, with mode 0700. The wake workflow derives both values from the unprivileged InstaBox execution identity and uses the same identity when preparing the directory; CI uses 10002:10002 as its isolated fixture. The container intentionally does not chown host storage.
    The public snapshot file is stored separately at `D1_PUBLIC_SNAPSHOT_STATE_PATH=/var/lib/blueski-d1-journal/public-snapshots.json`; it shares the dedicated persistent directory but never shares or rewrites the journal command-state file.
-4. Provide `D1_JOURNAL_HMAC_KEY_FILE` as a protected file containing the same random secret configured as Worker `D1_JOURNAL_HMAC_KEY`. Do not commit or print the secret. The service requires at least 32 bytes. Because this is a file-backed Compose secret, ensure the host file is readable by UID 10002 but not by other users (for example owner 10002, mode 0400); local file-backed secrets inherit host-file permissions.
-5. Confirm the Worker already has its Access service-token values and the existing `D1_JOURNAL_URL=https://ingest.blueski.top/` configuration. Do not enable the Worker flag until ingress is verified.
+4. Provide `D1_JOURNAL_ACCESS_CLIENT_ID_FILE` and `D1_JOURNAL_ACCESS_CLIENT_SECRET_FILE` as protected files for the journal service-token pair. Provide `VIDEO_INGEST_ACCESS_CLIENT_ID_FILE` and `VIDEO_INGEST_ACCESS_CLIENT_SECRET_FILE` as a separate protected pair for video ingestion. Ensure the host files are readable only by the intended container identities (for example owner-specific mode 0400); local file-backed Compose secrets inherit host-file permissions.
+5. Provide `CLOUDFLARE_TUNNEL_ID`, `CLOUDFLARE_TUNNEL_CONFIG_FILE` and `CLOUDFLARE_TUNNEL_CREDENTIALS_FILE`. The YAML config and credentials JSON must describe the same existing named tunnel and route only to the approved gateway. The tunnel ID is an identifier, not a secret; the credentials JSON is sensitive.
+6. Confirm the Worker has the matching Access service-token values and the existing `D1_JOURNAL_URL=https://ingest.blueski.top/` configuration. Do not enable the Worker flag until ingress is verified.
 
 ## Gateway and tunnel compatibility
 
@@ -59,7 +62,7 @@ docker compose up -d d1-journal video-feed-ingest-app video-feed-ingest
 
 Check the journal and gateway locally before enabling Worker fallback. The journal listens only on the Compose network; no host port is published for port 8791. The gateway's host binding remains loopback-only at 127.0.0.1:8788. Keep the existing tunnel service-token policy and verify the public hostname route separately.
 
-Only after the ingress path, journal readiness, HMAC agreement and durable restart behavior are verified should the Worker be configured with `D1_JOURNAL_ENABLED=true`. Never use a production D1 write or migration as a deployment probe.
+Only after the ingress path, Access service-token authentication, nonce replay protection and durable restart behavior are verified should the Worker be configured with `D1_JOURNAL_ENABLED=true`. Never use a production D1 write or migration as a deployment probe.
 
 ## Current limitations
 
@@ -76,8 +79,8 @@ The VPS is a bounded shock absorber, not extra free database capacity. Keep prov
 - **D1:** the Worker classifies exact daily row-read and row-write exhaustion independently. Read and write lifecycle states remain isolated. The quota controller uses warning/critical policy thresholds (70%/90%) only when supplied with fresh usage evidence; estimated or stale counters are advisory/unknown and cannot authorize takeover or failback. A hard-limit error can activate only the exact named resource.
 - **At warning (70%):** defer optional Blogger/YouTube discovery, metadata backfills and nonessential refreshes; coalesce duplicate jobs and avoid increasing concurrency.
 - **At critical (90%):** pause nonessential background writes and scans, reduce scheduled batches, lengthen refresh cadence and preserve capacity for interactive, security and account-critical primary operations.
-- **At hard exhaustion:** do not retry the exhausted D1 resource in a loop. Only the three explicitly allowlisted journal operations are accepted on VPS for row-write exhaustion; Blogger content-sync commands contain no post bodies or media. Read exhaustion is currently signalled and recorded, but there is no public-read snapshot fallback yet; public feed requests therefore fail closed rather than being served from unverified or private data.
-- **VPS storage:** the video spool is byte/file bounded and expires candidates after four hours. The journal is capped at 1,000 commands and a 1 MiB state file; nonces expire after ten minutes and terminal commands after seven days. Pending accepted commands are never evicted to free space. When full, the journal rejects new work instead of silently losing accepted commands.
+- **At hard exhaustion:** do not retry the exhausted D1 resource in a loop. Only the three explicitly allowlisted journal operations are accepted on VPS for row-write exhaustion; Blogger content-sync commands contain no post bodies or media. Read exhaustion is signalled and recorded. A bounded public-only snapshot fallback exists in code but remains disabled until production Access credentials, privacy/deletion invalidation and end-to-end verification are complete; private or owner-scoped reads never use it.
+- **VPS storage:** the video spool is byte/file bounded and expires candidates after four hours. The journal is capped at 1,000 commands and a 16 MiB state file; nonces expire after ten minutes and terminal commands after seven days. Pending accepted commands are never evicted to free space. When full, the journal rejects new work instead of silently losing accepted commands.
 - **Container resources:** video staging is capped at 256 MiB/32 PIDs/0.50 CPU; journal at 128 MiB/16 PIDs/0.25 CPU; gateway at 96 MiB/16 PIDs/0.25 CPU; tunnel at 96 MiB/32 PIDs/0.25 CPU. All remain non-root, read-only, capability-dropped and restart-bounded, with bounded container logs. These are hard ceilings, not quotas to consume routinely.
 - **Blogger and Google:** keep scheduled due-work caps, per-account concurrency and retry backoff. Publishing continues through each member's own Blogger blog; the VPS does not take ownership of media or publishing.
 - **GitHub Actions:** repository events and CI only. No per-member activity is sent to Actions.
