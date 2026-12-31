@@ -654,7 +654,7 @@ func handlers(store *journalStore, accessClientID, accessClientSecret string, li
 			return
 		}
 		now := time.Now().UTC()
-		if err := authorizeRequest(r, body, secret, store, now); err != nil {
+		if err := authorizeRequest(r, accessClientID, accessClientSecret, store, now); err != nil {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 			return
 		}
@@ -689,7 +689,7 @@ func handlers(store *journalStore, accessClientID, accessClientSecret string, li
 			return
 		}
 		now := time.Now().UTC()
-		if err := authorizeRequest(r, body, secret, store, now); err != nil {
+		if err := authorizeRequest(r, accessClientID, accessClientSecret, store, now); err != nil {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 			return
 		}
@@ -719,7 +719,7 @@ func handlers(store *journalStore, accessClientID, accessClientSecret string, li
 			return
 		}
 		now := time.Now().UTC()
-		if err := authorizeRequest(r, body, secret, store, now); err != nil {
+		if err := authorizeRequest(r, accessClientID, accessClientSecret, store, now); err != nil {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 			return
 		}
@@ -754,7 +754,7 @@ func handlers(store *journalStore, accessClientID, accessClientSecret string, li
 			return
 		}
 		now := time.Now().UTC()
-		if err := authorizeRequest(r, body, secret, store, now); err != nil {
+		if err := authorizeRequest(r, accessClientID, accessClientSecret, store, now); err != nil {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 			return
 		}
@@ -788,7 +788,7 @@ func handlers(store *journalStore, accessClientID, accessClientSecret string, li
 			return
 		}
 		now := time.Now().UTC()
-		if err := authorizeRequest(r, body, secret, store, now); err != nil {
+		if err := authorizeRequest(r, accessClientID, accessClientSecret, store, now); err != nil {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 			return
 		}
