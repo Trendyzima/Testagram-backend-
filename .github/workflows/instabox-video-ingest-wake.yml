@@ -226,6 +226,13 @@ jobs:
           echo "Resolved all three immutable VPS image digests from source commit $source_sha."
       - name: Validate wake helper
         run: python3 -m py_compile scripts/instabox-video-ingest-wake.py
+      - name: Wake provider-confirmed idle-paused machine
+        run: python3 scripts/instabox-video-ingest-wake.py
+      - name: Install pinned InstaBox CLI
+        run: |
+          set -euo pipefail
+          npm install --global instabox@0.8.924
+          instabox --version
       - name: Validate existing VPS-local credentials and optional Fusion relay configuration
         env:
           FEDERATION_RELAY_ENABLED: ${{ vars.FEDERATION_RELAY_ENABLED || 'false' }}
@@ -263,13 +270,6 @@ jobs:
               raise SystemExit("Enabled Fusion relay requires its separately scoped relay credentials.")
           PY
           fi
-      - name: Wake provider-confirmed idle-paused machine
-        run: python3 scripts/instabox-video-ingest-wake.py
-      - name: Install pinned InstaBox CLI
-        run: |
-          set -euo pipefail
-          npm install --global instabox@0.8.924
-          instabox --version
       - name: Compute expected deployment fingerprint from VPS-local credentials
         id: release
         env:
@@ -282,7 +282,7 @@ jobs:
           GATEWAY_IMAGE_REF: ${{ steps.image.outputs.gateway_image_ref }}
         run: |
           set -euo pipefail
-          local_hashes="$(instabox exec "$INSTABOX_MACHINE_NAME" -- bash -lc 'sha256sum /data/blueski-video-ingest/ingest_hmac_key /data/blueski-d1-journal/hmac_key /data/blueski-video-ingest/cloudflare_tunnel_token | awk "{print \\$1}" | tr "\\n" " "')"
+          local_hashes="$(instabox exec "$INSTABOX_MACHINE_NAME" -- bash -lc 'sha256sum /data/blueski-video-ingest/ingest_hmac_key /data/blueski-d1-journal/hmac_key /data/blueski-video-ingest/cloudflare_tunnel_token | cut -c1-64 | tr "\\n" " "')"
           [[ "$local_hashes" =~ ^[a-f0-9]{64}[[:space:]][a-f0-9]{64}[[:space:]][a-f0-9]{64} ]] || { echo "Could not fingerprint protected VPS-local credentials."; exit 1; }
           read -r key_hash journal_key_hash tunnel_hash <<< "$local_hashes"
           relay_key_hash=""
@@ -426,7 +426,6 @@ jobs:
             instabox cp "$relay_id_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/federation_relay_access_client_id"
             instabox cp "$relay_secret_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/federation_relay_access_client_secret"
           fi
-          instabox cp "$env_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/.env"
           instabox cp "$env_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/.env"
           instabox cp docker-compose.yml "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/docker-compose.yml"
           instabox exec "$INSTABOX_MACHINE_NAME" -- bash -lc '
