@@ -396,7 +396,7 @@ func validateCommand(in commandInput, now time.Time) error {
 		return errors.New("invalid journal command")
 	}
 	if in.CreatedAt < now.Add(-2*time.Minute).Unix() || in.CreatedAt > now.Add(2*time.Minute).Unix() ||
-		in.ExpiresAt <= now.Unix() || in.ExpiresAt-in.CreatedAt > int64(24*time.Hour/time.Second) ||
+		in.ExpiresAt <= now.Unix() || in.ExpiresAt-in.CreatedAt > int64(commandRetention/time.Second) ||
 		in.ExpiresAt <= in.CreatedAt {
 		return errors.New("invalid journal command lifetime")
 	}
