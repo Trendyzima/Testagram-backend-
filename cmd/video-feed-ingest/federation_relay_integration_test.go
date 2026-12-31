@@ -13,10 +13,10 @@ import (
 
 func TestOptionalFederationRelayIsDisabledByDefault(t *testing.T) {
 	server, err := NewServer(Config{
-		SpoolDir:      t.TempDir(),
-		SpoolMaxBytes: 1 << 20,
-		SpoolMaxFiles: 4,
-		AccessClientID: "video-access-id",
+		SpoolDir:           t.TempDir(),
+		SpoolMaxBytes:      1 << 20,
+		SpoolMaxFiles:      4,
+		AccessClientID:     "video-access-id",
 		AccessClientSecret: "video-access-secret-0123456789",
 	})
 	if err != nil {
