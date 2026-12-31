@@ -25,7 +25,8 @@ func testServer(t *testing.T) *Server {
 		SpoolDir:      filepath.Join(t.TempDir(), "spool"),
 		SpoolMaxBytes: 1 << 20,
 		SpoolMaxFiles: 10,
-		HMACSecret:    bytes.Repeat([]byte("k"), 32),
+		AccessClientID:     "video-ingest-client-id",
+		AccessClientSecret: "video-ingest-client-secret",
 		FeedBaseURL:   "https://www.blogger.com/feeds",
 	})
 	if err != nil {
@@ -34,13 +35,14 @@ func testServer(t *testing.T) *Server {
 	return s
 }
 
-func signedRequest(s *Server, body []byte, now time.Time, nonce string) *http.Request {
+func accessRequest(s *Server, body []byte, now time.Time, nonce string) *http.Request {
 	r := httptest.NewRequest(http.MethodPost, "/v1/jobs", bytes.NewReader(body))
 	ts := now.Unix()
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("X-Testagram-Timestamp", fmtInt(ts))
 	r.Header.Set("X-Testagram-Nonce", nonce)
-	r.Header.Set("X-Testagram-Signature", s.signature(http.MethodPost, "/v1/jobs", fmtInt(ts), nonce, body))
+	r.Header.Set("CF-Access-Client-Id", s.cfg.AccessClientID)
+	r.Header.Set("CF-Access-Client-Secret", s.cfg.AccessClientSecret)
 	return r
 }
 
@@ -123,29 +125,30 @@ func TestSpoolRejectsNewManifestWhenByteQuotaIsReachedWithoutEviction(t *testing
 	}
 }
 
-func TestHMACRejectsTamperingAndReplay(t *testing.T) {
+func TestAccessCredentialsAndNonceRejectUnauthorizedAndReplay(t *testing.T) {
 	s := testServer(t)
 	now := time.Now()
 	body := []byte(`{"job_id":"job_1234567890123456","blog_id":"123456789012345"}`)
-	r := signedRequest(s, body, now, "nonce-123456789012345")
-	if !s.authenticate(r, body, now) {
-		t.Fatal("valid signature rejected")
+	r := accessRequest(s, body, now, "nonce-123456789012345")
+	if !s.authenticate(r, now) {
+		t.Fatal("valid Access service token rejected")
 	}
-	if s.authenticate(r, body, now) {
+	if s.authenticate(r, now) {
 		t.Fatal("replayed nonce accepted")
 	}
-	r2 := signedRequest(s, body, now, "nonce-223456789012345")
-	if s.authenticate(r2, append(body, ' '), now) {
-		t.Fatal("tampered body accepted")
+	r2 := accessRequest(s, body, now, "nonce-223456789012345")
+	r2.Header.Set("CF-Access-Client-Secret", "wrong-service-token")
+	if s.authenticate(r2, now) {
+		t.Fatal("wrong Access service token accepted")
 	}
 }
 
-func TestHMACRejectsExpiredTimestamp(t *testing.T) {
+func TestAccessRejectsExpiredTimestamp(t *testing.T) {
 	s := testServer(t)
 	now := time.Now()
 	body := []byte("{}")
-	r := signedRequest(s, body, now.Add(-signatureSkew-time.Second), "nonce-123456789012345")
-	if s.authenticate(r, body, now) {
+	r := accessRequest(s, body, now.Add(-signatureSkew-time.Second), "nonce-123456789012345")
+	if s.authenticate(r, now) {
 		t.Fatal("expired timestamp accepted")
 	}
 }
@@ -188,7 +191,7 @@ func TestFeedParserReturnsOnlyVideoMetadata(t *testing.T) {
 func TestRequestBodyRejectsUnknownFields(t *testing.T) {
 	s := testServer(t)
 	body := []byte(`{"job_id":"job_1234567890123456","blog_id":"123456789012345","feed_url":"https://attacker.example"}`)
-	r := signedRequest(s, body, time.Now(), "nonce-123456789012345")
+	r := accessRequest(s, body, time.Now(), "nonce-123456789012345")
 	w := httptest.NewRecorder()
 	s.handleJob(w, r)
 	if w.Code != http.StatusBadRequest {
@@ -230,7 +233,7 @@ func TestSpoolDeleteIsIdempotent(t *testing.T) {
 	}
 }
 
-func TestDeleteEndpointRequiresSignedEmptyRequest(t *testing.T) {
+func TestDeleteEndpointRequiresAccessAuthenticatedEmptyRequest(t *testing.T) {
 	s := testServer(t)
 	now := time.Now()
 	m := Manifest{JobID: "job_4234567890123456", BlogID: "123456789012345", CreatedAt: now, ExpiresAt: now.Add(time.Hour)}
@@ -242,7 +245,8 @@ func TestDeleteEndpointRequiresSignedEmptyRequest(t *testing.T) {
 	nonce := "nonce-delete-123456789"
 	r.Header.Set("X-Testagram-Timestamp", ts)
 	r.Header.Set("X-Testagram-Nonce", nonce)
-	r.Header.Set("X-Testagram-Signature", s.signature(http.MethodDelete, r.URL.EscapedPath(), ts, nonce, nil))
+	r.Header.Set("CF-Access-Client-Id", s.cfg.AccessClientID)
+	r.Header.Set("CF-Access-Client-Secret", s.cfg.AccessClientSecret)
 	w := httptest.NewRecorder()
 	s.handleJobDelete(w, r)
 	if w.Code != http.StatusNoContent {
@@ -311,7 +315,7 @@ func TestJobRejectsCRLFConditionalValidators(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := signedRequest(s, body, time.Now(), "nonce-crlf-123456789")
+	r := accessRequest(s, body, time.Now(), "nonce-crlf-123456789")
 	w := httptest.NewRecorder()
 	s.handleJob(w, r)
 	if w.Code != http.StatusBadRequest {
@@ -364,34 +368,39 @@ func TestLoadOptionalSecretTextRejectsSymlinksAndOversizedValues(t *testing.T) {
 	}
 }
 
-func TestLoadHMACSecretFromMountedFile(t *testing.T) {
-	secret := bytes.Repeat([]byte{0x5a}, 32)
-	path := filepath.Join(t.TempDir(), "hmac.key")
-	if err := os.WriteFile(path, secret, 0600); err != nil {
+func TestLoadVideoIngestAccessCredentialsFromMountedFiles(t *testing.T) {
+	dir := t.TempDir()
+	idPath := filepath.Join(dir, "access-client-id")
+	secretPath := filepath.Join(dir, "access-client-secret")
+	if err := os.WriteFile(idPath, []byte("video-client-id\n"), 0400); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("TESTAGRAM_INGEST_HMAC_KEY", "")
-	t.Setenv("TESTAGRAM_INGEST_HMAC_KEY_FILE", path)
-	got, err := loadHMACSecret()
-	if err != nil {
+	if err := os.WriteFile(secretPath, []byte("video-client-secret\n"), 0400); err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(got, secret) {
-		t.Fatal("mounted HMAC secret bytes changed")
+	t.Setenv("VIDEO_INGEST_ACCESS_CLIENT_ID", "")
+	t.Setenv("VIDEO_INGEST_ACCESS_CLIENT_SECRET", "")
+	t.Setenv("VIDEO_INGEST_ACCESS_CLIENT_ID_FILE", idPath)
+	t.Setenv("VIDEO_INGEST_ACCESS_CLIENT_SECRET_FILE", secretPath)
+	id, err := loadOptionalSecretText("VIDEO_INGEST_ACCESS_CLIENT_ID", "VIDEO_INGEST_ACCESS_CLIENT_ID_FILE")
+	if err != nil || id != "video-client-id" {
+		t.Fatalf("video ingest Access client ID load mismatch: %q %v", id, err)
+	}
+	secret, err := loadOptionalSecretText("VIDEO_INGEST_ACCESS_CLIENT_SECRET", "VIDEO_INGEST_ACCESS_CLIENT_SECRET_FILE")
+	if err != nil || secret != "video-client-secret" {
+		t.Fatalf("video ingest Access client secret load mismatch: %q %v", secret, err)
 	}
 }
 
-func TestLoadHMACSecretRejectsShortMountedFile(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "short.key")
-	if err := os.WriteFile(path, []byte("too-short"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("TESTAGRAM_INGEST_HMAC_KEY", "")
-	t.Setenv("TESTAGRAM_INGEST_HMAC_KEY_FILE", path)
-	if _, err := loadHMACSecret(); err == nil {
-		t.Fatal("short mounted HMAC key was accepted")
+func TestNewServerRejectsMissingVideoIngestAccessCredentials(t *testing.T) {
+	_, err := NewServer(Config{
+		SpoolDir: filepath.Join(t.TempDir(), "spool"), SpoolMaxBytes: 1 << 20, SpoolMaxFiles: 10,
+	})
+	if err == nil || !strings.Contains(err.Error(), "Cloudflare Access credentials") {
+		t.Fatalf("missing Access credentials must fail closed, got %v", err)
 	}
 }
+
 
 func TestAcceptedManifestRemainsDrainableAtCriticalSpoolPressure(t *testing.T) {
 	s := testServer(t)
@@ -412,7 +421,7 @@ func TestAcceptedManifestRemainsDrainableAtCriticalSpoolPressure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := signedRequest(s, body, now, "drain_nonce_123456789")
+	req := accessRequest(s, body, now, "drain_nonce_123456789")
 	res := httptest.NewRecorder()
 	s.Handler().ServeHTTP(res, req)
 	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), acceptedID) {
@@ -434,7 +443,7 @@ func TestNewAdmissionPausesAtElevatedPressureWithoutFetching(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := signedRequest(s, body, now, "admission_nonce_123456789")
+	req := accessRequest(s, body, now, "admission_nonce_123456789")
 	res := httptest.NewRecorder()
 	s.Handler().ServeHTTP(res, req)
 	if res.Code != http.StatusTooManyRequests || !strings.Contains(res.Body.String(), "admission paused") {
