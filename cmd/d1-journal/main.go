@@ -54,30 +54,30 @@ type journalBlog struct {
 }
 
 type commandInput struct {
-	CommandID string        `json:"command_id"`
-	Operation string        `json:"operation"`
-	ActorID   string        `json:"actor_id"`
-	GoogleSub string        `json:"google_sub,omitempty"`
-	EncryptedRefreshToken string `json:"encrypted_refresh_token,omitempty"`
-	BlogID    string        `json:"blog_id,omitempty"`
-	PostKey   string        `json:"post_key"`
-	Liked     bool          `json:"liked"`
-	Blogs     []journalBlog `json:"blogs,omitempty"`
-	CreatedAt int64         `json:"created_at"`
-	ExpiresAt int64         `json:"expires_at"`
+	CommandID             string        `json:"command_id"`
+	Operation             string        `json:"operation"`
+	ActorID               string        `json:"actor_id"`
+	GoogleSub             string        `json:"google_sub,omitempty"`
+	EncryptedRefreshToken string        `json:"encrypted_refresh_token,omitempty"`
+	BlogID                string        `json:"blog_id,omitempty"`
+	PostKey               string        `json:"post_key"`
+	Liked                 bool          `json:"liked"`
+	Blogs                 []journalBlog `json:"blogs,omitempty"`
+	CreatedAt             int64         `json:"created_at"`
+	ExpiresAt             int64         `json:"expires_at"`
 }
 
 type commandRecord struct {
 	commandInput
-	PayloadSHA256 string `json:"payload_sha256"`
-	Sequence      uint64 `json:"sequence"`
-	Status        string `json:"status"`
-	LeaseID       string `json:"lease_id,omitempty"`
-	LeaseUntil    int64  `json:"lease_until,omitempty"`
-	Attempts      int    `json:"attempts"`
-	Reason        string `json:"reason,omitempty"`
-	SensitivePayloadRedacted bool `json:"sensitive_payload_redacted,omitempty"`
-	UpdatedAt     int64  `json:"updated_at"`
+	PayloadSHA256            string `json:"payload_sha256"`
+	Sequence                 uint64 `json:"sequence"`
+	Status                   string `json:"status"`
+	LeaseID                  string `json:"lease_id,omitempty"`
+	LeaseUntil               int64  `json:"lease_until,omitempty"`
+	Attempts                 int    `json:"attempts"`
+	Reason                   string `json:"reason,omitempty"`
+	SensitivePayloadRedacted bool   `json:"sensitive_payload_redacted,omitempty"`
+	UpdatedAt                int64  `json:"updated_at"`
 }
 
 type nonceRecord struct {
@@ -377,7 +377,9 @@ func validJournalCommand(in commandInput) bool {
 			if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" || parsed.User != nil || parsed.Port() != "" {
 				return false
 			}
-			if _, exists := seen[blog.ID]; exists { return false }
+			if _, exists := seen[blog.ID]; exists {
+				return false
+			}
 			seen[blog.ID] = struct{}{}
 		}
 		return true
