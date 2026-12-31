@@ -191,7 +191,7 @@ jobs:
               --header "Accept: application/vnd.github+json" \
               --header "X-GitHub-Api-Version: 2022-11-28" \
               "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/video-feed-ingest-image.yml/runs?branch=main&status=success&per_page=20")"
-            source_sha="$(jq -r '[.workflow_runs[] | select(.head_branch == "main" and (.event == "push" or .event == "workflow_dispatch"))] | first | .head_sha // empty' <<< "$releases_json")"
+            source_sha="$(jq -r '[.workflow_runs[] | select(.head_branch == "main" and (.event == "push" or .event == "workflow_dispatch"))] | .[0].head_sha // empty' <<< "$releases_json")"
           fi
           [[ "$source_sha" =~ ^[a-f0-9]{40}$ ]] || {
             echo "Could not identify the latest source commit that builds the complete VPS continuity stack."
