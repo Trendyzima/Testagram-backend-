@@ -14,6 +14,7 @@ class VideoIngestAccessContractTests(unittest.TestCase):
         self.assertIn("CLOUDFLARE_TUNNEL_CREDENTIALS_FILE", compose)
         self.assertIn("--config", compose)
         self.assertIn("CLOUDFLARE_TUNNEL_CONFIG_FILE", compose)
+        self.assertIn("      - --config\n      - /etc/cloudflared/config.yml\n      - run\n", compose)
         self.assertNotIn("TESTAGRAM_INGEST_HMAC_KEY_FILE", compose)
         self.assertNotIn("D1_JOURNAL_HMAC_KEY_FILE", compose)
         self.assertNotIn("CLOUDFLARE_TUNNEL_TOKEN_FILE", compose)
