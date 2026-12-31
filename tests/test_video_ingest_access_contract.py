@@ -38,6 +38,22 @@ class VideoIngestAccessContractTests(unittest.TestCase):
         self.assertNotIn("D1_JOURNAL_HMAC_KEY", workflow)
         self.assertNotIn("X-Testagram-Signature", workflow)
 
+    def test_ci_compose_fixture_uses_access_pairs_and_named_tunnel_files(self):
+        workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        for value in (
+            "D1_JOURNAL_ACCESS_CLIENT_ID_FILE",
+            "D1_JOURNAL_ACCESS_CLIENT_SECRET_FILE",
+            "VIDEO_INGEST_ACCESS_CLIENT_ID_FILE",
+            "VIDEO_INGEST_ACCESS_CLIENT_SECRET_FILE",
+            "CLOUDFLARE_TUNNEL_ID",
+            "CLOUDFLARE_TUNNEL_CONFIG_FILE",
+            "CLOUDFLARE_TUNNEL_CREDENTIALS_FILE",
+        ):
+            self.assertIn(value, workflow)
+        self.assertNotIn("D1_JOURNAL_HMAC_KEY_FILE", workflow)
+        self.assertNotIn("VIDEO_INGEST_HMAC_KEY_FILE", workflow)
+        self.assertNotIn("CLOUDFLARE_TUNNEL_TOKEN_FILE", workflow)
+
     def test_video_ingest_server_authenticates_with_access_and_replay_nonce(self):
         source = (ROOT / "cmd" / "video-feed-ingest" / "main.go").read_text(encoding="utf-8")
         self.assertIn("AccessClientID", source)
