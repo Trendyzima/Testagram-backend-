@@ -125,7 +125,7 @@ func TestPublicSnapshotRejectsPrivateOrUnboundedPayloadShapes(t *testing.T) {
 	}
 }
 
-func TestPublicSnapshotEndpointsRequireSignedRequests(t *testing.T) {
+func TestPublicSnapshotEndpointsRequireAccessAuthenticatedRequests(t *testing.T) {
 	journal, err := openJournal(filepath.Join(t.TempDir(), "journal.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -135,21 +135,21 @@ func TestPublicSnapshotEndpointsRequireSignedRequests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := handlers(journal, testSecret, nil, snapshots)
+	h := handlers(journal, testAccessClientID, testAccessClientSecret, nil, snapshots)
 	now := time.Now().UTC().Truncate(time.Second)
 	input := snapshotPutInput("public-posts:v1:20:1", now)
 	inputBody, err := json.Marshal(input)
 	if err != nil {
 		t.Fatal(err)
 	}
-	put := signedRequest(t, http.MethodPost, "/v1/continuity/public-snapshots/put", inputBody, "nonce_snapshot_put_123", now)
+	put := accessRequest(t, http.MethodPost, "/v1/continuity/public-snapshots/put", inputBody, "nonce_snapshot_put_123", now)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, put)
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("put status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	getBody := []byte(`{"scope":"public-posts","key":"public-posts:v1:20:1"}`)
-	get := signedRequest(t, http.MethodPost, "/v1/continuity/public-snapshots/get", getBody, "nonce_snapshot_get_123", now.Add(time.Second))
+	get := accessRequest(t, http.MethodPost, "/v1/continuity/public-snapshots/get", getBody, "nonce_snapshot_get_123", now.Add(time.Second))
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, get)
 	if rec.Code != http.StatusOK {
