@@ -12,6 +12,10 @@ on:
         type: boolean
   repository_dispatch:
     types: [blueski-vps-wake]
+  workflow_run:
+    workflows: ["Publish immutable Blueski VPS continuity images"]
+    types: [completed]
+    branches: [main]
 
 permissions:
   contents: read
@@ -50,6 +54,19 @@ jobs:
             exit 0
           fi
           echo "force_wake=false" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then
+            if [[ "${{ github.event.workflow_run.conclusion }}" != "success" || "${{ github.event.workflow_run.head_branch }}" != "main" ]]; then
+              echo "Continuity image release did not complete successfully on main; no machine action taken."
+              echo "pending=false" >> "$GITHUB_OUTPUT"
+              echo "source=release" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "A verified main-branch continuity image release completed; deploying its immutable images to InstaBox."
+            echo "pending=true" >> "$GITHUB_OUTPUT"
+            echo "force_wake=true" >> "$GITHUB_OUTPUT"
+            echo "source=release" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [[ "$GITHUB_EVENT_NAME" == "repository_dispatch" ]]; then
             request_id="$DISPATCH_REQUEST_ID"
             requested_at="$DISPATCH_REQUESTED_AT"
@@ -162,7 +179,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          source_sha="$(git log -1 --format=%H -- cmd/video-feed-ingest cmd/d1-journal cmd/continuity-gateway internal/federationrelay internal/quota cmd/video-feed-ingest/Dockerfile cmd/d1-journal/Dockerfile cmd/continuity-gateway/Dockerfile go.mod go.sum docker-compose.yml .github/workflows/video-feed-ingest-image.yml)"
+          source_sha="$(git log -1 --format=%H -- cmd/video-feed-ingest cmd/d1-journal cmd/continuity-gateway internal/federationrelay internal/quota cmd/video-feed-ingest/Dockerfile cmd/d1-journal/Dockerfile cmd/continuity-gateway/Dockerfile go.mod go.sum docker-compose.yml .github/workflows/video-feed-ingest-image.yml .github/workflows/instabox-video-ingest-wake.yml)"
           [[ "$source_sha" =~ ^[a-f0-9]{40}$ ]] || {
             echo "Could not identify the latest source commit that builds the complete VPS continuity stack."
             exit 1
