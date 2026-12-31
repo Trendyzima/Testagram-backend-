@@ -365,3 +365,51 @@ func TestBloggerReconcileCommandRejectsUnsafePayload(t *testing.T) {
 		t.Fatalf("valid Blogger custom-domain HTTP URL rejected: %v", err)
 	}
 }
+
+func testBloggerSyncInput(now time.Time) commandInput {
+	return commandInput{
+		CommandID: "blogger_sync_123456789",
+		Operation: "blogger.blog.sync.v1",
+		ActorID: "user_1234567890",
+		GoogleSub: "google-subject-123456789",
+		BlogID: "123456789012345",
+		PostKey: "",
+		Liked: false,
+		CreatedAt: now.Unix(),
+		ExpiresAt: now.Add(24 * time.Hour).Unix(),
+	}
+}
+
+func TestBloggerSyncCommandPersistsAndIsIdempotent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	store, err := openJournal(path)
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+	now := time.Now().UTC()
+	in := testBloggerSyncInput(now)
+	first, duplicate, err := store.submit(in, now)
+	if err != nil || duplicate || first.Status != "pending" { t.Fatalf("first submit: %#v duplicate=%v err=%v", first, duplicate, err) }
+	second, duplicate, err := store.submit(in, now.Add(3*time.Minute))
+	if err != nil || !duplicate || second.PayloadSHA256 != first.PayloadSHA256 { t.Fatalf("duplicate submit: %#v duplicate=%v err=%v", second, duplicate, err) }
+}
+
+func TestBloggerSyncDigestMatchesWorkerJSON(t *testing.T) {
+	now := time.Unix(1798700000, 0).UTC()
+	in := testBloggerSyncInput(now)
+	got, err := commandDigest(in)
+	if err != nil { t.Fatal(err) }
+	canonical := []byte("{\"command_id\":\"blogger_sync_123456789\",\"operation\":\"blogger.blog.sync.v1\",\"actor_id\":\"user_1234567890\",\"google_sub\":\"google-subject-123456789\",\"blog_id\":\"123456789012345\",\"post_key\":\"\",\"liked\":false,\"created_at\":" + strconv.FormatInt(in.CreatedAt, 10) + ",\"expires_at\":" + strconv.FormatInt(in.ExpiresAt, 10) + "}")
+	sum := sha256.Sum256(canonical)
+	if got != hex.EncodeToString(sum[:]) { t.Fatalf("digest mismatch: got %s want %s", got, hex.EncodeToString(sum[:])) }
+}
+
+func TestBloggerSyncRejectsUnsafePayload(t *testing.T) {
+	now := time.Now().UTC()
+	base := testBloggerSyncInput(now)
+	cases := []commandInput{base}
+	badID := base; badID.BlogID = "not-a-blog"; cases = append(cases, badID)
+	missingSubject := base; missingSubject.GoogleSub = ""; cases = append(cases, missingSubject)
+	mixedPost := base; mixedPost.PostKey = "https://example.test/post"; cases = append(cases, mixedPost)
+	mixedBlogs := base; mixedBlogs.Blogs = []journalBlog{{ID: "123456789012345", Name: "Blog", URL: "https://example.test", Role: "AUTHOR"}}; cases = append(cases, mixedBlogs)
+	for i, in := range cases { if i == 0 { continue }; if err := validateCommand(in, now); err == nil { t.Fatalf("unsafe Blogger sync payload %d accepted", i) } }
+}
