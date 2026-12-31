@@ -1,0 +1,60 @@
+import pathlib
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+
+class VideoIngestAccessContractTests(unittest.TestCase):
+    def test_compose_uses_scoped_access_and_named_tunnel_credentials(self):
+        compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+        self.assertIn("VIDEO_INGEST_ACCESS_CLIENT_ID_FILE", compose)
+        self.assertIn("VIDEO_INGEST_ACCESS_CLIENT_SECRET_FILE", compose)
+        self.assertIn("D1_JOURNAL_ACCESS_CLIENT_ID_FILE", compose)
+        self.assertIn("D1_JOURNAL_ACCESS_CLIENT_SECRET_FILE", compose)
+        self.assertIn("CLOUDFLARE_TUNNEL_CREDENTIALS_FILE", compose)
+        self.assertIn("--credentials-file", compose)
+        self.assertNotIn("TESTAGRAM_INGEST_HMAC_KEY_FILE", compose)
+        self.assertNotIn("D1_JOURNAL_HMAC_KEY_FILE", compose)
+        self.assertNotIn("CLOUDFLARE_TUNNEL_TOKEN_FILE", compose)
+        self.assertNotIn("--token-file", compose)
+
+    def test_wake_workflow_provisions_access_pairs_and_scoped_tunnel_json(self):
+        workflow = (ROOT / ".github" / "workflows" / "instabox-video-ingest-wake.yml").read_text(encoding="utf-8")
+        for value in (
+            "VIDEO_INGEST_ACCESS_CLIENT_ID",
+            "VIDEO_INGEST_ACCESS_CLIENT_SECRET",
+            "D1_JOURNAL_ACCESS_CLIENT_ID",
+            "D1_JOURNAL_ACCESS_CLIENT_SECRET",
+            "CLOUDFLARE_TUNNEL_CREDENTIALS_JSON",
+            "CLOUDFLARE_TUNNEL_ID",
+            "CF-Access-Client-Id",
+            "CF-Access-Client-Secret",
+        ):
+            self.assertIn(value, workflow)
+        self.assertNotIn("CLOUDFLARE_TUNNEL_TOKEN", workflow)
+        self.assertNotIn("TESTAGRAM_INGEST_HMAC_KEY", workflow)
+        self.assertNotIn("D1_JOURNAL_HMAC_KEY", workflow)
+        self.assertNotIn("X-Testagram-Signature", workflow)
+
+    def test_video_ingest_server_authenticates_with_access_and_replay_nonce(self):
+        source = (ROOT / "cmd" / "video-feed-ingest" / "main.go").read_text(encoding="utf-8")
+        self.assertIn("AccessClientID", source)
+        self.assertIn("AccessClientSecret", source)
+        self.assertIn('r.Header.Get("CF-Access-Client-Id")', source)
+        self.assertIn('r.Header.Get("CF-Access-Client-Secret")', source)
+        self.assertIn('r.Header.Get("X-Testagram-Nonce")', source)
+        self.assertIn("subtle.ConstantTimeCompare", source)
+        self.assertNotIn("cfg.HMACSecret", source)
+        self.assertNotIn("TESTAGRAM_INGEST_HMAC_KEY", source)
+
+    def test_d1_journal_server_uses_access_service_token_not_hmac(self):
+        source = (ROOT / "cmd" / "d1-journal" / "main.go").read_text(encoding="utf-8")
+        self.assertIn("D1_JOURNAL_ACCESS_CLIENT_ID", source)
+        self.assertIn("D1_JOURNAL_ACCESS_CLIENT_SECRET", source)
+        self.assertIn('r.Header.Get("CF-Access-Client-Id")', source)
+        self.assertIn('r.Header.Get("CF-Access-Client-Secret")', source)
+        self.assertNotIn("D1_JOURNAL_HMAC_KEY", source)
+
+
+if __name__ == "__main__":
+    unittest.main()
