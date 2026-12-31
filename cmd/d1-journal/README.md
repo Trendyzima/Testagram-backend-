@@ -7,11 +7,11 @@ A purpose-built, bounded durable journal for three allowlisted operations: `reac
 - Main authenticates the member and performs the required ownership/privacy reads while D1 reads remain available.
 - Main attempts the canonical D1 mutation or Blogger synchronization first.
 - Only a specifically classified temporary D1 write-quota/capacity error may submit one of the three validated, operation-specific commands.
-- Blogger reconciliation stores only verified blog metadata; Blogger content sync stores only actor ID, verified Google subject and numeric blog ID. No post bodies, media or OAuth credentials enter the journal.
+- Blogger reconciliation stores only verified blog metadata; Blogger content sync stores only actor ID, verified Google subject and numeric blog ID. No post bodies or media enter the journal. First-time Blogger grant continuity may carry an AES-GCM refresh-token ciphertext created by Main; the VPS has no decryption key, and the ciphertext is erased from the journal record after applied/rejected acknowledgement.
 - The journal validates an HMAC-SHA256 request signature over method, path, timestamp, nonce and exact body digest; rejects stale timestamps and replayed nonces.
 - It fsyncs the bounded state file before returning HTTP 202.
 - Main later leases commands, revalidates the actor, current Google grant, blog ownership and privacy, performs the canonical D1 mutation or re-fetches canonical content from the member-owned Blogger blog, and acknowledges only after the operation succeeds.
-- The journal never connects to D1 and never executes SQL.
+- The journal never connects to D1 and never executes SQL. Encrypted grant commands expire within 24 hours; terminal acknowledgements redact the ciphertext while retaining the non-secret command digest and status.
 
 ## Limits
 
