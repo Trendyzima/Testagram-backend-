@@ -327,7 +327,7 @@ func TestBloggerReconcileCommandRejectsUnsafePayload(t *testing.T) {
 	badRole.Blogs = []journalBlog{{ID: "123456789012345", Name: "Blog", URL: "https://example.com", Role: "READER"}}
 	cases = append(cases, badRole)
 	badURL := base
-	badURL.Blogs = []journalBlog{{ID: "123456789012345", Name: "Blog", URL: "http://example.com", Role: "ADMIN"}}
+	badURL.Blogs = []journalBlog{{ID: "123456789012345", Name: "Blog", URL: "javascript:alert(1)", Role: "ADMIN"}}
 	cases = append(cases, badURL)
 	badID := base
 	badID.Blogs = []journalBlog{{ID: "not-a-blog", Name: "Blog", URL: "https://example.com", Role: "ADMIN"}}
