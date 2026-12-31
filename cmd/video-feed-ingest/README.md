@@ -40,7 +40,7 @@ This is the only workload this repository may provide to the Blueski/Testagram p
 - INGEST_SPOOL_MAX_BYTES: default 10485760.
 - INGEST_SPOOL_MAX_FILES: default 100.
 
-The private origin must use HTTPS and Cloudflare Access. Main sends the dedicated Access service-token pair with timestamp/nonce headers; the worker validates those credentials and rejects stale or replayed requests. The named Cloudflare Tunnel routes only `ingest.blueski.top` to `http://video-feed-ingest:8788` on the private Compose network. The connector uses a tunnel UUID plus a scoped credentials JSON file mounted at `/run/secrets/cloudflare_tunnel_credentials`; it does not use a tunnel-token environment variable. Configure the `ingest.blueski.top` Access application to accept both separately scoped service tokens: the video-ingest pair for `/v1/jobs` and the D1-journal pair for `/v1/continuity/*`. Give Main the matching pair for each service. No video-ingest or D1-journal HMAC key is used.
+The private origin must use HTTPS and Cloudflare Access. Main sends the dedicated Access service-token pair with timestamp/nonce headers; the worker validates those credentials and rejects stale or replayed requests. The named Cloudflare Tunnel routes only `ingest.blueski.top` to `http://video-feed-ingest:8788` on the private Compose network. The connector uses a tunnel UUID plus a tunnel-scoped credentials JSON file mounted at `/run/secrets/cloudflare_tunnel_credentials`, with an explicit local ingress config mapping `ingest.blueski.top` to the private gateway. It does not use a tunnel-token environment variable. The JSON must belong to the existing tunnel UUID currently routed to `ingest.blueski.top`; do not deploy until that matching credential is available. Configure the `ingest.blueski.top` Access application to accept both separately scoped service tokens: the video-ingest pair for `/v1/jobs` and the D1-journal pair for `/v1/continuity/*`. Give Main the matching pair for each service. No video-ingest or D1-journal HMAC key is used.
 
 ## Persistent VPS spool preflight
 
@@ -103,6 +103,6 @@ Configure these Actions secrets in the Backend repository, matching the dedicate
 - `VIDEO_INGEST_ACCESS_CLIENT_SECRET`
 - `D1_JOURNAL_ACCESS_CLIENT_ID`
 - `D1_JOURNAL_ACCESS_CLIENT_SECRET`
-- `CLOUDFLARE_TUNNEL_CREDENTIALS_JSON` (the named tunnel credentials JSON, not a tunnel token)
+- `CLOUDFLARE_TUNNEL_CREDENTIALS_JSON` (the tunnel-scoped credentials JSON for the existing `ingest.blueski.top` tunnel, not a broad tunnel token)
 
 Configure the Actions variable `CLOUDFLARE_TUNNEL_ID` to the UUID inside that JSON. The wake workflow validates that the IDs match before transferring the credentials. The former `VIDEO_INGEST_HMAC_KEY`, `D1_JOURNAL_HMAC_KEY` and `CLOUDFLARE_TUNNEL_TOKEN` are no longer consumed by the active stack.
