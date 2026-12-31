@@ -37,6 +37,67 @@ func testInput(now time.Time) commandInput {
 	return commandInput{CommandID: "command_1234567890", Operation: "reaction.set.v1", ActorID: "user_1234567890", PostKey: "https://blog.example/2026/12/post.html", Liked: true, CreatedAt: now.Unix(), ExpiresAt: now.Add(time.Hour).Unix()}
 }
 
+func testBloggerInput(now time.Time) commandInput {
+	return commandInput{
+		CommandID: "blogger_command_123456789",
+		Operation: "blogger.blogs.reconcile.v1",
+		ActorID: "user_1234567890",
+		GoogleSub: "google-subject-123456789",
+		Blogs: []journalBlog{
+			{ID: "123456789012345", Name: "Member blog", URL: "https://creator.example/blog", Role: "AUTHOR"},
+			{ID: "223456789012345", Name: "Second blog", URL: "https://second.example/blog", Role: "ADMIN"},
+		},
+		CreatedAt: now.Unix(),
+		ExpiresAt: now.Add(24 * time.Hour).Unix(),
+	}
+}
+
+func TestBloggerReconciliationDigestMatchesWorkerJSONString(t *testing.T) {
+	now := time.Now().UTC()
+	in := testBloggerInput(now)
+	got, err := commandDigest(in)
+	if err != nil { t.Fatal(err) }
+	canonical := []byte(`{"command_id":"blogger_command_123456789","operation":"blogger.blogs.reconcile.v1","actor_id":"user_1234567890","google_sub":"google-subject-123456789","post_key":"","liked":false,"blogs":[{"id":"123456789012345","name":"Member blog","url":"https://creator.example/blog","role":"AUTHOR"},{"id":"223456789012345","name":"Second blog","url":"https://second.example/blog","role":"ADMIN"}],"created_at":` + strconv.FormatInt(in.CreatedAt, 10) + `,"expires_at":` + strconv.FormatInt(in.ExpiresAt, 10) + `}`)
+	sum := sha256.Sum256(canonical)
+	if got != hex.EncodeToString(sum[:]) { t.Fatalf("digest mismatch: got %s want %s", got, hex.EncodeToString(sum[:])) }
+}
+
+func TestBloggerReconciliationCommandPersistsAndIsIdempotent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	store, err := openJournal(path)
+	if err != nil { t.Fatal(err) }
+	now := time.Now().UTC()
+	in := testBloggerInput(now)
+	first, duplicate, err := store.submit(in, now)
+	if err != nil || duplicate || first.Status != "pending" { t.Fatalf("first submit: %#v duplicate=%v err=%v", first, duplicate, err) }
+	store.Close()
+	reopened, err := openJournal(path)
+	if err != nil { t.Fatal(err) }
+	defer reopened.Close()
+	second, duplicate, err := reopened.submit(in, now.Add(3*time.Minute))
+	if err != nil || !duplicate || second.PayloadSHA256 != first.PayloadSHA256 { t.Fatalf("duplicate submit: %#v duplicate=%v err=%v", second, duplicate, err) }
+}
+
+func TestBloggerReconciliationRejectsInvalidOwnershipMetadata(t *testing.T) {
+	now := time.Now().UTC()
+	valid := testBloggerInput(now)
+	cases := []struct { name string; mutate func(*commandInput) }{
+		{"reader role", func(in *commandInput) { in.Blogs[0].Role = "READER" }},
+		{"duplicate blog", func(in *commandInput) { in.Blogs[1].ID = in.Blogs[0].ID }},
+		{"missing Google subject", func(in *commandInput) { in.GoogleSub = "" }},
+		{"URL credentials", func(in *commandInput) { in.Blogs[0].URL = "https://user:pass@creator.example/blog" }},
+		{"reaction payload mixed in", func(in *commandInput) { in.PostKey = "https://example.test/post" }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			in := valid
+			in.Blogs = append([]journalBlog(nil), valid.Blogs...)
+			tc.mutate(&in)
+			if err := validateCommand(in, now); err == nil { t.Fatal("invalid Blogger reconciliation command accepted") }
+		})
+	}
+}
+
 func TestCommandDigestMatchesWorkerJSONStringForHTMLCharacters(t *testing.T) {
 	now := time.Now().UTC()
 	in := testInput(now)
