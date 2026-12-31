@@ -40,6 +40,11 @@ func testInput(now time.Time) commandInput {
 func TestCommandDigestMatchesWorkerJSONStringForHTMLCharacters(t *testing.T) {
 	now := time.Now().UTC()
 	in := testInput(now)
+	badReaction := in
+	badReaction.GoogleSub = "unexpected-google-subject"
+	if err := validateCommand(badReaction, now); err == nil {
+		t.Fatal("reaction command accepted Blogger-only Google identity metadata")
+	}
 	in.PostKey = "https://example.test/post?q=<x>&next=1"
 	got, err := commandDigest(in)
 	if err != nil {
@@ -234,5 +239,129 @@ func TestOnlyLiteralLoopbackAddressesAccepted(t *testing.T) {
 		if got != want {
 			t.Fatalf("%s got %v want %v", addr, got, want)
 		}
+	}
+}
+
+func TestBloggerReconcileCommandPersistsAndIsIdempotent(t *testing.T) {
+	store, err := openJournal(filepath.Join(t.TempDir(), "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	now := time.Now().UTC()
+	in := commandInput{
+		CommandID: "blogger_cmd_123456789",
+		Operation: "blogger.blogs.reconcile.v1",
+		ActorID:   "user_1234567890",
+		GoogleSub: "google-subject-123456789",
+		PostKey:   "",
+		Liked:     false,
+		Blogs: []journalBlog{{
+			ID:   "123456789012345",
+			Name: "My Blog",
+			URL:  "https://member.example.ke/",
+			Role: "ADMIN",
+		}},
+		CreatedAt: now.Unix(),
+		ExpiresAt: now.Add(time.Hour).Unix(),
+	}
+	first, duplicate, err := store.submit(in, now)
+	if err != nil || duplicate || first.Status != "pending" {
+		t.Fatalf("submit: %#v duplicate=%v err=%v", first, duplicate, err)
+	}
+	second, duplicate, err := store.submit(in, now)
+	if err != nil || !duplicate || second.CommandID != first.CommandID {
+		t.Fatalf("duplicate: %#v duplicate=%v err=%v", second, duplicate, err)
+	}
+	changed := in
+	changed.Blogs = []journalBlog{{
+		ID:   "987654321098765",
+		Name: "Different",
+		URL:  "https://other.example/",
+		Role: "AUTHOR",
+	}}
+	if _, _, err := store.submit(changed, now); err != errConflict {
+		t.Fatalf("changed payload must conflict, got %v", err)
+	}
+}
+
+func TestBloggerReconcileDigestMatchesWorkerJSON(t *testing.T) {
+	now := time.Unix(1798700000, 0).UTC()
+	in := commandInput{
+		CommandID: "blogger_cmd_123456789",
+		Operation: "blogger.blogs.reconcile.v1",
+		ActorID:   "user_1234567890",
+		GoogleSub: "google-subject-123456789",
+		PostKey:   "",
+		Liked:     false,
+		Blogs: []journalBlog{{
+			ID:   "123456789012345",
+			Name: "My Blog",
+			URL:  "https://member.example.ke/",
+			Role: "ADMIN",
+		}},
+		CreatedAt: now.Unix(),
+		ExpiresAt: now.Add(time.Hour).Unix(),
+	}
+	got, err := commandDigest(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	canonical := []byte(`{"command_id":"blogger_cmd_123456789","operation":"blogger.blogs.reconcile.v1","actor_id":"user_1234567890","google_sub":"google-subject-123456789","post_key":"","liked":false,"blogs":[{"id":"123456789012345","name":"My Blog","url":"https://member.example.ke/","role":"ADMIN"}],"created_at":` + strconv.FormatInt(in.CreatedAt, 10) + `,"expires_at":` + strconv.FormatInt(in.ExpiresAt, 10) + `}`)
+	sum := sha256.Sum256(canonical)
+	if got != hex.EncodeToString(sum[:]) {
+		t.Fatalf("digest mismatch: got %s want %s", got, hex.EncodeToString(sum[:]))
+	}
+}
+
+func TestBloggerReconcileCommandRejectsUnsafePayload(t *testing.T) {
+	now := time.Now().UTC()
+	base := commandInput{
+		CommandID: "blogger_cmd_123456789",
+		Operation: "blogger.blogs.reconcile.v1",
+		ActorID:   "user_1234567890",
+		GoogleSub: "google-subject-123456789",
+		Blogs: []journalBlog{{
+			ID:   "123456789012345",
+			Name: "My Blog",
+			URL:  "https://member.example/",
+			Role: "ADMIN",
+		}},
+		CreatedAt: now.Unix(),
+		ExpiresAt: now.Add(time.Hour).Unix(),
+	}
+	cases := []commandInput{base}
+	badRole := base
+	badRole.Blogs = []journalBlog{{ID: "123456789012345", Name: "Blog", URL: "https://example.com", Role: "READER"}}
+	cases = append(cases, badRole)
+	badURL := base
+	badURL.Blogs = []journalBlog{{ID: "123456789012345", Name: "Blog", URL: "javascript:alert(1)", Role: "ADMIN"}}
+	cases = append(cases, badURL)
+	badID := base
+	badID.Blogs = []journalBlog{{ID: "not-a-blog", Name: "Blog", URL: "https://example.com", Role: "ADMIN"}}
+	cases = append(cases, badID)
+	duplicate := base
+	duplicate.Blogs = []journalBlog{
+		{ID: "123456789012345", Name: "A", URL: "https://a.example", Role: "ADMIN"},
+		{ID: "123456789012345", Name: "B", URL: "https://b.example", Role: "AUTHOR"},
+	}
+	cases = append(cases, duplicate)
+	for i, in := range cases {
+		if i == 0 {
+			continue
+		}
+		if err := validateCommand(in, now); err == nil {
+			t.Fatalf("unsafe payload %d accepted", i)
+		}
+	}
+	missingSubject := base
+	missingSubject.GoogleSub = ""
+	if err := validateCommand(missingSubject, now); err == nil {
+		t.Fatal("Blogger command without verified Google subject accepted")
+	}
+	httpCustomDomain := base
+	httpCustomDomain.Blogs = []journalBlog{{ID: "123456789012345", Name: "Custom domain", URL: "http://creator.example/blog", Role: "AUTHOR"}}
+	if err := validateCommand(httpCustomDomain, now); err != nil {
+		t.Fatalf("valid Blogger custom-domain HTTP URL rejected: %v", err)
 	}
 }

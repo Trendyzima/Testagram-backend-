@@ -13,6 +13,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -28,8 +29,8 @@ import (
 )
 
 const (
-	maxBodyBytes     = 8 * 1024
-	maxStateBytes    = 1 << 20
+	maxBodyBytes     = 64 * 1024
+	maxStateBytes    = 16 << 20
 	maxCommands      = 1000
 	maxNonces        = 2000
 	leaseDuration    = 2 * time.Minute
@@ -38,19 +39,29 @@ const (
 )
 
 var (
-	idPattern    = regexp.MustCompile(`^[A-Za-z0-9_-]{16,96}$`)
-	actorPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
-	noncePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
+	idPattern     = regexp.MustCompile(`^[A-Za-z0-9_-]{16,96}$`)
+	actorPattern  = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
+	noncePattern  = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
+	blogIDPattern = regexp.MustCompile(`^[0-9]{5,30}$`)
 )
 
+type journalBlog struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	URL  string `json:"url"`
+	Role string `json:"role"`
+}
+
 type commandInput struct {
-	CommandID string `json:"command_id"`
-	Operation string `json:"operation"`
-	ActorID   string `json:"actor_id"`
-	PostKey   string `json:"post_key"`
-	Liked     bool   `json:"liked"`
-	CreatedAt int64  `json:"created_at"`
-	ExpiresAt int64  `json:"expires_at"`
+	CommandID string        `json:"command_id"`
+	Operation string        `json:"operation"`
+	ActorID   string        `json:"actor_id"`
+	GoogleSub string        `json:"google_sub,omitempty"`
+	PostKey   string        `json:"post_key"`
+	Liked     bool          `json:"liked"`
+	Blogs     []journalBlog `json:"blogs,omitempty"`
+	CreatedAt int64         `json:"created_at"`
+	ExpiresAt int64         `json:"expires_at"`
 }
 
 type commandRecord struct {
@@ -168,9 +179,7 @@ func validateState(st journalState) error {
 	sequences := make(map[uint64]struct{}, len(st.Commands))
 	var maxSequence uint64
 	for _, command := range st.Commands {
-		if !idPattern.MatchString(command.CommandID) || command.Operation != "reaction.set.v1" ||
-			!actorPattern.MatchString(command.ActorID) || command.PostKey == "" ||
-			len(command.PostKey) > 2048 || strings.ContainsAny(command.PostKey, "\r\n\x00") ||
+		if !idPattern.MatchString(command.CommandID) || !validJournalCommand(command.commandInput) ||
 			command.ExpiresAt <= command.CreatedAt ||
 			command.ExpiresAt-command.CreatedAt > int64(24*time.Hour/time.Second) ||
 			command.Sequence == 0 || command.UpdatedAt <= 0 {
@@ -334,10 +343,42 @@ func commandDigest(in commandInput) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
+func validJournalCommand(in commandInput) bool {
+	if !idPattern.MatchString(in.CommandID) || !actorPattern.MatchString(in.ActorID) {
+		return false
+	}
+	switch in.Operation {
+	case "reaction.set.v1":
+		return in.PostKey != "" && len(in.PostKey) <= 2048 &&
+			!strings.ContainsAny(in.PostKey, "\r\n\x00") && len(in.Blogs) == 0 && in.GoogleSub == ""
+	case "blogger.blogs.reconcile.v1":
+		if in.GoogleSub == "" || len(in.GoogleSub) > 255 || strings.ContainsAny(in.GoogleSub, "\r\n\x00") || in.PostKey != "" || in.Liked || len(in.Blogs) == 0 || len(in.Blogs) > 100 {
+			return false
+		}
+		seen := make(map[string]struct{}, len(in.Blogs))
+		for _, blog := range in.Blogs {
+			if len(blog.ID) < 5 || len(blog.ID) > 30 || !blogIDPattern.MatchString(blog.ID) ||
+				len(blog.Name) > 200 || strings.ContainsAny(blog.Name, "\r\n\x00") || len(blog.URL) > 2048 ||
+				(blog.Role != "ADMIN" && blog.Role != "AUTHOR") {
+				return false
+			}
+			parsed, err := url.Parse(blog.URL)
+			if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" || parsed.User != nil || parsed.Port() != "" {
+				return false
+			}
+			if _, exists := seen[blog.ID]; exists {
+				return false
+			}
+			seen[blog.ID] = struct{}{}
+		}
+		return true
+	default:
+		return false
+	}
+}
+
 func validateCommand(in commandInput, now time.Time) error {
-	if !idPattern.MatchString(in.CommandID) || in.Operation != "reaction.set.v1" ||
-		!actorPattern.MatchString(in.ActorID) || in.PostKey == "" || len(in.PostKey) > 2048 ||
-		strings.ContainsAny(in.PostKey, "\r\n\x00") {
+	if !validJournalCommand(in) {
 		return errors.New("invalid journal command")
 	}
 	if in.CreatedAt < now.Add(-2*time.Minute).Unix() || in.CreatedAt > now.Add(2*time.Minute).Unix() ||
