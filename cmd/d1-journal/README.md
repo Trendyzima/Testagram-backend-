@@ -1,6 +1,6 @@
 # Blueski D1 command journal
 
-A purpose-built, bounded durable journal for one allowlisted operation: `reaction.set.v1` (Like/Unlike). It is not a product API, general SQL mirror, identity service, or alternate application backend.
+A purpose-built, bounded durable journal for two allowlisted operations: `reaction.set.v1` (Like/Unlike) and `blogger.blogs.reconcile.v1` (verified member-owned Blogger blog discovery). It is not a product API, general SQL mirror, identity service, or alternate application backend.
 
 ## Protocol
 
