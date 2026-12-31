@@ -27,7 +27,7 @@ import (
 )
 
 const (
-	maxBodyBytes     = 64 * 1024
+	maxBodyBytes     = 8 * 1024
 	maxStateBytes    = 1 << 20
 	maxCommands      = 1000
 	maxNonces        = 2000
@@ -39,90 +39,8 @@ const (
 var (
 	idPattern    = regexp.MustCompile(`^[A-Za-z0-9_-]{16,96}$`)
 	actorPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
-	noncePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}package main
-
-import (
-	"bytes"
-	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
-	"log"
-	"net"
-	"net/http"
-	"net/url"
-	"os"
-	"os/signal"
-	"path/filepath"
-	"regexp"
-	"sort"
-	"strconv"
-	"strings"
-	"sync"
-	"syscall"
-	"time"
-)
-
-const (
-	maxBodyBytes     = 64 * 1024
-	maxStateBytes    = 1 << 20
-	maxCommands      = 1000
-	maxNonces        = 2000
-	leaseDuration    = 2 * time.Minute
-	commandRetention = 7 * 24 * time.Hour
-	nonceRetention   = 10 * time.Minute
-)
-
-var (
-	idPattern    = regexp.MustCompile(`^[A-Za-z0-9_-]{16,96}$`)
-	actorPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
-	)
-	blogIDPattern = regexp.MustCompile(`^[0-9]{5,30}package main
-
-import (
-	"bytes"
-	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
-	"log"
-	"net"
-	"net/http"
-	"net/url"
-	"os"
-	"os/signal"
-	"path/filepath"
-	"regexp"
-	"sort"
-	"strconv"
-	"strings"
-	"sync"
-	"syscall"
-	"time"
-)
-
-const (
-	maxBodyBytes     = 64 * 1024
-	maxStateBytes    = 1 << 20
-	maxCommands      = 1000
-	maxNonces        = 2000
-	leaseDuration    = 2 * time.Minute
-	commandRetention = 7 * 24 * time.Hour
-	nonceRetention   = 10 * time.Minute
-)
-
-var (
-	idPattern    = regexp.MustCompile(`^[A-Za-z0-9_-]{16,96}$`)
-	actorPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
-	)
+	noncePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
+	blogIDPattern = regexp.MustCompile("^[0-9]{5,30}$")
 )
 
 type journalBlog struct {
@@ -259,7 +177,11 @@ func validateState(st journalState) error {
 	sequences := make(map[uint64]struct{}, len(st.Commands))
 	var maxSequence uint64
 	for _, command := range st.Commands {
-		if !validCommandShape(command.commandInput) ||
+		if !idPattern.MatchString(command.CommandID) || command.Operation != "reaction.set.v1" ||
+			!actorPattern.MatchString(command.ActorID) || command.PostKey == "" ||
+			len(command.PostKey) > 2048 || strings.ContainsAny(command.PostKey, "\r\n\x00") ||
+			command.ExpiresAt <= command.CreatedAt ||
+			command.ExpiresAt-command.CreatedAt > int64(24*time.Hour/time.Second) ||
 			command.Sequence == 0 || command.UpdatedAt <= 0 {
 			return errors.New("invalid retained command")
 		}
@@ -466,6 +388,7 @@ func validateCommand(in commandInput, now time.Time) error {
 	}
 	return nil
 }
+
 func (s *journalStore) submit(in commandInput, now time.Time) (commandRecord, bool, error) {
 	digest, err := commandDigest(in)
 	if err != nil {
