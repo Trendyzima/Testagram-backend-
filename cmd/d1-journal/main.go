@@ -394,7 +394,7 @@ func validJournalCommand(in commandInput) bool {
 	switch in.Operation {
 	case "reaction.set.v1":
 		return in.PostKey != "" && len(in.PostKey) <= 2048 &&
-			!strings.ContainsAny(in.PostKey, "\r\n\x00") && len(in.Blogs) == 0
+			!strings.ContainsAny(in.PostKey, "\r\n\x00") && len(in.Blogs) == 0 && in.GoogleSub == ""
 	case "blogger.blogs.reconcile.v1":
 		if in.GoogleSub == "" || len(in.GoogleSub) > 255 || strings.ContainsAny(in.GoogleSub, "\r\n\x00") || in.PostKey != "" || in.Liked || len(in.Blogs) == 0 || len(in.Blogs) > 100 {
 			return false
