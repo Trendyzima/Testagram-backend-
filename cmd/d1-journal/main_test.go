@@ -413,3 +413,64 @@ func TestBloggerSyncRejectsUnsafePayload(t *testing.T) {
 	mixedBlogs := base; mixedBlogs.Blogs = []journalBlog{{ID: "123456789012345", Name: "Blog", URL: "https://example.test", Role: "AUTHOR"}}; cases = append(cases, mixedBlogs)
 	for i, in := range cases { if i == 0 { continue }; if err := validateCommand(in, now); err == nil { t.Fatalf("unsafe Blogger sync payload %d accepted", i) } }
 }
+
+
+func testBloggerGrantInput(now time.Time) commandInput {
+	return commandInput{
+		CommandID: "blogger_grant_123456789",
+		Operation: "blogger.blogs.reconcile.v1",
+		ActorID: "user_1234567890",
+		GoogleSub: "google-subject-123456789",
+		EncryptedRefreshToken: strings.Repeat("A", 64),
+		PostKey: "",
+		Liked: false,
+		CreatedAt: now.Unix(),
+		ExpiresAt: now.Add(24 * time.Hour).Unix(),
+	}
+}
+
+func TestBloggerGrantCommandPersistsAndRedactsEncryptedTokenAfterAck(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	store, err := openJournal(path)
+	if err != nil { t.Fatal(err) }
+	now := time.Now().UTC()
+	in := testBloggerGrantInput(now)
+	first, duplicate, err := store.submit(in, now)
+	if err != nil || duplicate || first.Status != "pending" { t.Fatalf("submit: %#v duplicate=%v err=%v", first, duplicate, err) }
+	second, duplicate, err := store.submit(in, now.Add(3*time.Minute))
+	if err != nil || !duplicate || second.PayloadSHA256 != first.PayloadSHA256 { t.Fatalf("duplicate: %#v duplicate=%v err=%v", second, duplicate, err) }
+	leased, err := store.lease("lease_123456789012", 1, now.Add(4*time.Minute))
+	if err != nil || len(leased) != 1 || leased[0].EncryptedRefreshToken != in.EncryptedRefreshToken { t.Fatalf("lease: %#v err=%v", leased, err) }
+	if err := store.acknowledge(in.CommandID, "lease_123456789012", "applied", "", now.Add(5*time.Minute)); err != nil { t.Fatal(err) }
+	record := store.snapshot().Commands[0]
+	if record.EncryptedRefreshToken != "" || !record.SensitivePayloadRedacted { t.Fatalf("terminal grant retained ciphertext: %#v", record) }
+	store.Close()
+	reopened, err := openJournal(path)
+	if err != nil { t.Fatalf("redacted journal state must reopen safely: %v", err) }
+	defer reopened.Close()
+	if got := reopened.snapshot().Commands[0]; got.EncryptedRefreshToken != "" || !got.SensitivePayloadRedacted { t.Fatalf("reopened terminal record retained ciphertext: %#v", got) }
+}
+
+func TestBloggerGrantCommandDigestMatchesWorkerJSON(t *testing.T) {
+	now := time.Unix(1798700000, 0).UTC()
+	in := testBloggerGrantInput(now)
+	got, err := commandDigest(in)
+	if err != nil { t.Fatal(err) }
+	canonical := []byte("{\"command_id\":\"blogger_grant_123456789\",\"operation\":\"blogger.blogs.reconcile.v1\",\"actor_id\":\"user_1234567890\",\"google_sub\":\"google-subject-123456789\",\"encrypted_refresh_token\":\"" + in.EncryptedRefreshToken + "\",\"post_key\":\"\",\"liked\":false,\"created_at\":" + strconv.FormatInt(in.CreatedAt, 10) + ",\"expires_at\":" + strconv.FormatInt(in.ExpiresAt, 10) + "}")
+	sum := sha256.Sum256(canonical)
+	if got != hex.EncodeToString(sum[:]) { t.Fatalf("digest mismatch: got %s want %s", got, hex.EncodeToString(sum[:])) }
+}
+
+func TestBloggerGrantCommandRejectsPlaintextAndMixedPayloads(t *testing.T) {
+	now := time.Now().UTC()
+	base := testBloggerGrantInput(now)
+	badPlaintext := base
+	badPlaintext.EncryptedRefreshToken = "plain-google-refresh-token"
+	mixedBlogs := base
+	mixedBlogs.Blogs = []journalBlog{{ID:"123456789012345",Name:"Blog",URL:"https://example.test",Role:"ADMIN"}}
+	missingSubject := base
+	missingSubject.GoogleSub = ""
+	for i, in := range []commandInput{badPlaintext,mixedBlogs,missingSubject} {
+		if err := validateCommand(in, now); err == nil { t.Fatalf("unsafe grant payload %d accepted", i) }
+	}
+}
