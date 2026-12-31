@@ -233,12 +233,14 @@ jobs:
           set -euo pipefail
           npm install --global instabox@0.8.924
           instabox --version
-      - name: Validate dedicated Access credentials and existing tunnel file
+      - name: Validate dedicated Access credentials and scoped tunnel credentials
         env:
           VIDEO_INGEST_ACCESS_CLIENT_ID: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_ID }}
           VIDEO_INGEST_ACCESS_CLIENT_SECRET: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_SECRET }}
           D1_JOURNAL_ACCESS_CLIENT_ID: ${{ secrets.D1_JOURNAL_ACCESS_CLIENT_ID }}
           D1_JOURNAL_ACCESS_CLIENT_SECRET: ${{ secrets.D1_JOURNAL_ACCESS_CLIENT_SECRET }}
+          CLOUDFLARE_TUNNEL_ID: ${{ vars.CLOUDFLARE_TUNNEL_ID }}
+          CLOUDFLARE_TUNNEL_CREDENTIALS_JSON: ${{ secrets.CLOUDFLARE_TUNNEL_CREDENTIALS_JSON }}
           FEDERATION_RELAY_ENABLED: ${{ vars.FEDERATION_RELAY_ENABLED || 'false' }}
           FEDERATION_RELAY_HMAC_KEY: ${{ secrets.FEDERATION_RELAY_HMAC_KEY }}
           FEDERATION_RELAY_ACCESS_CLIENT_ID: ${{ secrets.FEDERATION_RELAY_ACCESS_CLIENT_ID }}
@@ -246,7 +248,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import os
+          import json, os
           names = ("VIDEO_INGEST_ACCESS_CLIENT_ID", "VIDEO_INGEST_ACCESS_CLIENT_SECRET",
                    "D1_JOURNAL_ACCESS_CLIENT_ID", "D1_JOURNAL_ACCESS_CLIENT_SECRET")
           values = {name: os.environ.get(name, "") for name in names}
@@ -256,6 +258,13 @@ jobs:
               raise SystemExit("Access client secrets must be at least 20 characters.")
           if values["VIDEO_INGEST_ACCESS_CLIENT_ID"] == values["D1_JOURNAL_ACCESS_CLIENT_ID"] or values["VIDEO_INGEST_ACCESS_CLIENT_SECRET"] == values["D1_JOURNAL_ACCESS_CLIENT_SECRET"]:
               raise SystemExit("Video-ingest and D1-journal Access service tokens must be separately scoped.")
+          tunnel_id = os.environ.get("CLOUDFLARE_TUNNEL_ID", "")
+          try:
+              credentials = json.loads(os.environ.get("CLOUDFLARE_TUNNEL_CREDENTIALS_JSON", ""))
+          except Exception as exc:
+              raise SystemExit("CLOUDFLARE_TUNNEL_CREDENTIALS_JSON must be valid named-tunnel credentials JSON.") from exc
+          if not tunnel_id or credentials.get("TunnelID") != tunnel_id or not credentials.get("AccountTag") or len(str(credentials.get("TunnelSecret", ""))) < 32:
+              raise SystemExit("Named tunnel ID and scoped credentials JSON do not match or are incomplete.")
           enabled = os.environ.get("FEDERATION_RELAY_ENABLED", "false").lower()
           if enabled not in ("true", "false"):
               raise SystemExit("FEDERATION_RELAY_ENABLED must be true or false.")
@@ -268,16 +277,6 @@ jobs:
               if relay[1] in (values["VIDEO_INGEST_ACCESS_CLIENT_ID"], values["D1_JOURNAL_ACCESS_CLIENT_ID"]) or relay[2] in (values["VIDEO_INGEST_ACCESS_CLIENT_SECRET"], values["D1_JOURNAL_ACCESS_CLIENT_SECRET"]):
                   raise SystemExit("Federation relay Access credentials must be distinct from video-ingest and D1-journal credentials.")
           PY
-          instabox exec "$INSTABOX_MACHINE_NAME" -- bash -lc '
-            set -euo pipefail
-            file="/data/blueski-video-ingest/cloudflare_tunnel_token"
-            [[ -f "$file" && ! -L "$file" ]] || { echo "Required protected tunnel credential file is absent or unsafe."; exit 1; }
-            size="$(wc -c < "$file")"
-            (( size >= 1 )) || { echo "Protected tunnel credential file is empty."; exit 1; }
-            mode="$(stat -c "%a" "$file")"
-            (( (8#$mode & 077) == 0 )) || { echo "Tunnel credential file permissions are too broad."; exit 1; }
-            echo "PASS: existing tunnel credential is protected; service-to-service auth uses dedicated Access tokens."
-          '
       - name: Compute expected deployment fingerprint from protected Access credentials
         id: release
         env:
@@ -285,6 +284,8 @@ jobs:
           VIDEO_INGEST_ACCESS_CLIENT_SECRET: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_SECRET }}
           D1_JOURNAL_ACCESS_CLIENT_ID: ${{ secrets.D1_JOURNAL_ACCESS_CLIENT_ID }}
           D1_JOURNAL_ACCESS_CLIENT_SECRET: ${{ secrets.D1_JOURNAL_ACCESS_CLIENT_SECRET }}
+          CLOUDFLARE_TUNNEL_ID: ${{ vars.CLOUDFLARE_TUNNEL_ID }}
+          CLOUDFLARE_TUNNEL_CREDENTIALS_JSON: ${{ secrets.CLOUDFLARE_TUNNEL_CREDENTIALS_JSON }}
           FEDERATION_RELAY_ENABLED: ${{ vars.FEDERATION_RELAY_ENABLED || 'false' }}
           FEDERATION_RELAY_HMAC_KEY: ${{ secrets.FEDERATION_RELAY_HMAC_KEY }}
           FEDERATION_RELAY_ACCESS_CLIENT_ID: ${{ secrets.FEDERATION_RELAY_ACCESS_CLIENT_ID }}
@@ -294,8 +295,7 @@ jobs:
           GATEWAY_IMAGE_REF: ${{ steps.image.outputs.gateway_image_ref }}
         run: |
           set -euo pipefail
-          tunnel_hash="$(instabox exec "$INSTABOX_MACHINE_NAME" -- bash -lc 'sha256sum /data/blueski-video-ingest/cloudflare_tunnel_token | cut -d" " -f1')"
-          [[ "$tunnel_hash" =~ ^[a-f0-9]{64}$ ]] || { echo "Could not fingerprint protected tunnel credential."; exit 1; }
+          tunnel_hash="$(printf '%s' "$CLOUDFLARE_TUNNEL_CREDENTIALS_JSON" | sha256sum | awk '{print $1}')"
           video_id_hash="$(printf '%s' "$VIDEO_INGEST_ACCESS_CLIENT_ID" | sha256sum | awk '{print $1}')"
           video_secret_hash="$(printf '%s' "$VIDEO_INGEST_ACCESS_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
           journal_id_hash="$(printf '%s' "$D1_JOURNAL_ACCESS_CLIENT_ID" | sha256sum | awk '{print $1}')"
@@ -308,7 +308,7 @@ jobs:
             relay_id_hash="$(printf '%s' "$FEDERATION_RELAY_ACCESS_CLIENT_ID" | sha256sum | awk '{print $1}')"
             relay_secret_hash="$(printf '%s' "$FEDERATION_RELAY_ACCESS_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
           fi
-          release_hash="$({ sha256sum docker-compose.yml scripts/prepare-instabox-video-ingest-storage.sh; printf '%s\n' "$video_id_hash" "$video_secret_hash" "$journal_id_hash" "$journal_secret_hash" "$tunnel_hash" "$FEDERATION_RELAY_ENABLED" "$relay_key_hash" "$relay_id_hash" "$relay_secret_hash" "video-image=$VIDEO_IMAGE_REF" "journal-image=$JOURNAL_IMAGE_REF" "gateway-image=$GATEWAY_IMAGE_REF" "compose-cli=5.8.1"; } | sha256sum | awk '{print $1}')"
+          release_hash="$({ sha256sum docker-compose.yml scripts/prepare-instabox-video-ingest-storage.sh; printf '%s\n' "$CLOUDFLARE_TUNNEL_ID" "$tunnel_hash" "$video_id_hash" "$video_secret_hash" "$journal_id_hash" "$journal_secret_hash" "$FEDERATION_RELAY_ENABLED" "$relay_key_hash" "$relay_id_hash" "$relay_secret_hash" "video-image=$VIDEO_IMAGE_REF" "journal-image=$JOURNAL_IMAGE_REF" "gateway-image=$GATEWAY_IMAGE_REF" "compose-cli=5.8.1"; } | sha256sum | awk '{print $1}')"
           echo "release_sha=$release_hash" >> "$GITHUB_OUTPUT"
       - name: Check whether the complete continuity stack and tunnel are already healthy
         id: stack
@@ -337,7 +337,7 @@ jobs:
             echo "provision_needed=true" >> "$GITHUB_OUTPUT"
             echo "An approved continuity service or tunnel is absent/unhealthy; provisioning only the bounded Compose stack."
           fi
-      - name: Transfer Access credentials and pinned Compose configuration
+      - name: Transfer Access and scoped tunnel credentials with pinned Compose configuration
         if: steps.stack.outputs.provision_needed == 'true'
         id: transfer
         env:
@@ -345,6 +345,8 @@ jobs:
           VIDEO_INGEST_ACCESS_CLIENT_SECRET: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_SECRET }}
           D1_JOURNAL_ACCESS_CLIENT_ID: ${{ secrets.D1_JOURNAL_ACCESS_CLIENT_ID }}
           D1_JOURNAL_ACCESS_CLIENT_SECRET: ${{ secrets.D1_JOURNAL_ACCESS_CLIENT_SECRET }}
+          CLOUDFLARE_TUNNEL_ID: ${{ vars.CLOUDFLARE_TUNNEL_ID }}
+          CLOUDFLARE_TUNNEL_CREDENTIALS_JSON: ${{ secrets.CLOUDFLARE_TUNNEL_CREDENTIALS_JSON }}
           FEDERATION_RELAY_ENABLED: ${{ vars.FEDERATION_RELAY_ENABLED || 'false' }}
           FEDERATION_RELAY_HMAC_KEY: ${{ secrets.FEDERATION_RELAY_HMAC_KEY }}
           FEDERATION_RELAY_ACCESS_CLIENT_ID: ${{ secrets.FEDERATION_RELAY_ACCESS_CLIENT_ID }}
@@ -400,16 +402,18 @@ jobs:
           video_secret_file="$RUNNER_TEMP/blueski-video-access-secret"
           journal_id_file="$RUNNER_TEMP/blueski-journal-access-id"
           journal_secret_file="$RUNNER_TEMP/blueski-journal-access-secret"
+          tunnel_credentials_file="$RUNNER_TEMP/blueski-cloudflare-tunnel-credentials.json"
           relay_key_file="$RUNNER_TEMP/blueski-federation-relay-hmac-key"
           relay_id_file="$RUNNER_TEMP/blueski-federation-relay-access-id"
           relay_secret_file="$RUNNER_TEMP/blueski-federation-relay-access-secret"
           env_file="$RUNNER_TEMP/blueski-video-ingest.env"
-          trap 'rm -f "$video_id_file" "$video_secret_file" "$journal_id_file" "$journal_secret_file" "$relay_key_file" "$relay_id_file" "$relay_secret_file" "$env_file"' EXIT
+          trap 'rm -f "$video_id_file" "$video_secret_file" "$journal_id_file" "$journal_secret_file" "$tunnel_credentials_file" "$relay_key_file" "$relay_id_file" "$relay_secret_file" "$env_file"' EXIT
           printf '%s' "$VIDEO_INGEST_ACCESS_CLIENT_ID" > "$video_id_file"
           printf '%s' "$VIDEO_INGEST_ACCESS_CLIENT_SECRET" > "$video_secret_file"
           printf '%s' "$D1_JOURNAL_ACCESS_CLIENT_ID" > "$journal_id_file"
           printf '%s' "$D1_JOURNAL_ACCESS_CLIENT_SECRET" > "$journal_secret_file"
-          chmod 0600 "$video_id_file" "$video_secret_file" "$journal_id_file" "$journal_secret_file"
+          printf '%s' "$CLOUDFLARE_TUNNEL_CREDENTIALS_JSON" > "$tunnel_credentials_file"
+          chmod 0600 "$video_id_file" "$video_secret_file" "$journal_id_file" "$journal_secret_file" "$tunnel_credentials_file"
           if [[ "$FEDERATION_RELAY_ENABLED" == "true" ]]; then
             printf '%s' "$FEDERATION_RELAY_HMAC_KEY" > "$relay_key_file"
             printf '%s' "$FEDERATION_RELAY_ACCESS_CLIENT_ID" > "$relay_id_file"
@@ -429,7 +433,8 @@ jobs:
           D1_JOURNAL_ACCESS_CLIENT_SECRET_FILE=/data/blueski-d1-journal/access_client_secret
           VIDEO_INGEST_ACCESS_CLIENT_ID_FILE=/data/blueski-video-ingest/access_client_id
           VIDEO_INGEST_ACCESS_CLIENT_SECRET_FILE=/data/blueski-video-ingest/access_client_secret
-          CLOUDFLARE_TUNNEL_TOKEN_FILE=/data/blueski-video-ingest/cloudflare_tunnel_token
+          CLOUDFLARE_TUNNEL_ID=$CLOUDFLARE_TUNNEL_ID
+          CLOUDFLARE_TUNNEL_CREDENTIALS_FILE=/data/blueski-video-ingest/cloudflare_tunnel_credentials.json
           FEDERATION_RELAY_ENABLED=$FEDERATION_RELAY_ENABLED
           FEDERATION_RELAY_HMAC_KEY_HOST_FILE=/data/blueski-video-ingest/federation_relay_hmac_key
           FEDERATION_RELAY_ACCESS_CLIENT_ID_HOST_FILE=/data/blueski-video-ingest/federation_relay_access_client_id
@@ -440,6 +445,7 @@ jobs:
           instabox cp "$video_secret_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/access_client_secret"
           instabox cp "$journal_id_file" "$INSTABOX_MACHINE_NAME:/data/blueski-d1-journal/access_client_id"
           instabox cp "$journal_secret_file" "$INSTABOX_MACHINE_NAME:/data/blueski-d1-journal/access_client_secret"
+          instabox cp "$tunnel_credentials_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/cloudflare_tunnel_credentials.json"
           if [[ "$FEDERATION_RELAY_ENABLED" == "true" ]]; then
             instabox cp "$relay_key_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/federation_relay_hmac_key"
             instabox cp "$relay_id_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/federation_relay_access_client_id"
@@ -449,7 +455,7 @@ jobs:
           instabox cp docker-compose.yml "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/docker-compose.yml"
           instabox exec "$INSTABOX_MACHINE_NAME" -- bash -lc '
             set -euo pipefail
-            chmod 0400 /data/blueski-video-ingest/access_client_id /data/blueski-video-ingest/access_client_secret /data/blueski-d1-journal/access_client_id /data/blueski-d1-journal/access_client_secret /data/blueski-video-ingest/cloudflare_tunnel_token
+            chmod 0400 /data/blueski-video-ingest/access_client_id /data/blueski-video-ingest/access_client_secret /data/blueski-d1-journal/access_client_id /data/blueski-d1-journal/access_client_secret /data/blueski-video-ingest/cloudflare_tunnel_credentials.json
             for file in federation_relay_hmac_key federation_relay_access_client_id federation_relay_access_client_secret; do
               path="/data/blueski-video-ingest/$file"
               if [[ ! -e "$path" ]]; then install -m 0400 /dev/null "$path"; fi
@@ -480,7 +486,7 @@ jobs:
             test "$(docker inspect --format "{{.State.Health.Status}}" blueski-d1-journal)" = healthy
             test "$(docker inspect --format "{{.State.Health.Status}}" testagram-video-feed-ingest)" = healthy
             # Access-token-only services are healthy; retire obsolete HMAC files.
-            rm -f /data/blueski-video-ingest/ingest_hmac_key /data/blueski-d1-journal/hmac_key
+            rm -f /data/blueski-video-ingest/ingest_hmac_key /data/blueski-d1-journal/hmac_key /data/blueski-video-ingest/cloudflare_tunnel_token
             docker compose --env-file /data/blueski-video-ingest/.env -f /data/blueski-video-ingest/docker-compose.yml ps
           '
       - name: Record deployed release fingerprint
