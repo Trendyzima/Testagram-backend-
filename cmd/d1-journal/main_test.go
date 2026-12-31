@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -17,19 +16,17 @@ import (
 	"time"
 )
 
-const testSecret = "0123456789abcdef0123456789abcdef"
+const testAccessClientID = "testagram-access-client"
+const testAccessClientSecret = "0123456789abcdef0123456789abcdef"
 
-func signedRequest(t *testing.T, method, path string, body []byte, nonce string, now time.Time) *http.Request {
+func accessRequest(t *testing.T, method, path string, body []byte, nonce string, now time.Time) *http.Request {
 	t.Helper()
 	req := httptest.NewRequest(method, path, bytes.NewReader(body))
 	ts := strconv.FormatInt(now.Unix(), 10)
-	sum := sha256.Sum256(body)
-	canonical := strings.Join([]string{method, path, ts, nonce, hex.EncodeToString(sum[:])}, "\n")
-	mac := hmac.New(sha256.New, []byte(testSecret))
-	_, _ = mac.Write([]byte(canonical))
 	req.Header.Set("X-Testagram-Timestamp", ts)
 	req.Header.Set("X-Testagram-Nonce", nonce)
-	req.Header.Set("X-Testagram-Signature", hex.EncodeToString(mac.Sum(nil)))
+	req.Header.Set("CF-Access-Client-Id", testAccessClientID)
+	req.Header.Set("CF-Access-Client-Secret", testAccessClientSecret)
 	return req
 }
 
@@ -122,17 +119,17 @@ func TestExpiredPendingCommandStillLeasesForD1RecoveryCheck(t *testing.T) {
 	}
 }
 
-func TestSignedCommandLeaseAndAck(t *testing.T) {
+func TestAccessAuthenticatedCommandLeaseAndAck(t *testing.T) {
 	store, err := openJournal(filepath.Join(t.TempDir(), "state.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	h := handlers(store, testSecret, nil)
+	h := handlers(store, testAccessClientID, testAccessClientSecret, nil)
 	now := time.Now().UTC()
 	input := testInput(now)
 	body, _ := json.Marshal(input)
-	req := signedRequest(t, http.MethodPost, "/v1/journal/commands", body, "nonce_submit_123456", now)
+	req := accessRequest(t, http.MethodPost, "/v1/journal/commands", body, "nonce_submit_123456", now)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusAccepted {
@@ -187,7 +184,7 @@ func TestJournalRejectsInvalidSignatureAndExpiredCommand(t *testing.T) {
 	body, _ := json.Marshal(testInput(now))
 	h := handlers(store, testSecret, nil)
 	req := signedRequest(t, http.MethodPost, "/v1/journal/commands", body, "nonce_bad_sig_123456", now)
-	req.Header.Set("X-Testagram-Signature", strings.Repeat("0", 64))
+	req.Header.Set("CF-Access-Client-Secret", strings.Repeat("0", 32))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized {
