@@ -32,7 +32,6 @@ func TestOptionalFederationRelayIsDisabledByDefault(t *testing.T) {
 
 func TestOptionalFederationRelayUsesSeparateHMACAndAccessCredentials(t *testing.T) {
 	now := time.Now().UTC()
-	videoKey := []byte("video-ingest-secret-0123456789abcdef")
 	relayKey := []byte("federation-relay-secret-0123456789abcdef")
 	cfg := Config{
 		SpoolDir:                          t.TempDir(),
