@@ -1,6 +1,6 @@
 # Blueski/Testagram — bounded video-staging organ
 
-> **Architecture status (2026-12-26):** This is one of the ten integrated platform repositories. Its only approved product role is an optional, bounded Blogger video-feed metadata ingestion and temporary staging worker. It is not the platform backend, public API, identity authority, durable database, media origin, playback proxy, or federation host.
+> **Architecture status (2026-12-31):** This is one of the ten integrated platform repositories. Its approved roles are an optional, bounded Blogger video-feed metadata ingestion worker and a separate, narrowly allowlisted D1 command-continuity journal for `reaction.set.v1` and `blogger.blogs.reconcile.v1`. The journal stores only bounded command metadata, never SQL, post bodies, media bytes, OAuth tokens, sessions or payment/security decisions. This repository is not the platform backend, public API, identity authority, general database, media origin, playback proxy, or federation host.
 
 ## Platform ownership
 
@@ -13,19 +13,23 @@
 
 The platform is being built as a new system. Historical Go/PostgreSQL services, old schemas and archived deployment experiments in this repository are not product dependencies or data sources for the new platform. Do not import their data, transplant their services, or start their old stacks.
 
-## Approved worker boundary
+## Approved bounded service boundaries
+
+### Blogger video-feed ingestion
 
 The worker reads public Blogger Atom feed metadata for a specific member-connected blog and returns candidate post IDs and metadata to Main for independent verification.
 
-It must never:
-- download, store, transcode, proxy, re-host or serve video bytes;
-- accept arbitrary feed URLs or enumerate unrelated Blogger blogs;
-- hold member Google/Blogger OAuth credentials or cookies;
-- connect to PostgreSQL or become a product database;
-- own identity, authorization, public feeds, federation, notifications or API routes;
-- become necessary for login, publishing, ordinary feeds, federation or playback.
+It must never download, store, transcode, proxy, re-host or serve video bytes; accept arbitrary feed URLs; hold member OAuth credentials; or become necessary for login, publishing, ordinary feeds, federation or playback.
 
-Main owns durable queue state in Cloudflare D1 and independently verifies each candidate against the member's connected blog and exact Blogger post. If this worker sleeps, fails or reaches quota, Main continues serving already verified content and defers only new discovery.
+### D1 command-continuity journal
+
+The separate `cmd/d1-journal` service durably journals only these explicit, idempotent commands:
+- `reaction.set.v1` — a desired Like/Unlike state after Main has authenticated the member and checked post visibility.
+- `blogger.blogs.reconcile.v1` — a verified member's bounded list of writable Blogger blog metadata, bound to the verified Google subject.
+
+The journal never executes SQL, authenticates members, decides post visibility, stores OAuth tokens, accepts arbitrary mutations, or becomes a general database. Main revalidates the actor, current Google grant, blog ownership and privacy before applying a leased command to D1. Acknowledgment occurs only after Main verifies the D1 commit. The journal has bounded file/record/body sizes, expiry, idempotency, leases and fail-closed admission when full.
+
+Both services are optional. If either is unavailable, Main remains the sole product runtime and must not falsely acknowledge an operation that was not durably accepted. Existing Blogger content remains on each member's own Blogger blog.
 
 ## Implementation
 
