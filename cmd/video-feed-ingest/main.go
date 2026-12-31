@@ -3,8 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
+		"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
@@ -49,7 +49,8 @@ type Config struct {
 	SpoolDir      string
 	SpoolMaxBytes int64
 	SpoolMaxFiles int
-	HMACSecret    []byte
+	AccessClientID     string
+	AccessClientSecret string
 	FeedBaseURL   string
 
 	FederationRelayEnabled            bool
@@ -391,8 +392,8 @@ type Server struct {
 }
 
 func NewServer(cfg Config) (*Server, error) {
-	if len(cfg.HMACSecret) < 32 {
-		return nil, errors.New("HMAC secret must be at least 32 bytes")
+	if cfg.AccessClientID == "" || cfg.AccessClientSecret == "" {
+		return nil, errors.New("video ingest requires dedicated Cloudflare Access credentials")
 	}
 	if cfg.FeedBaseURL == "" {
 		cfg.FeedBaseURL = "https://www.blogger.com/feeds"
@@ -411,9 +412,9 @@ func NewServer(cfg Config) (*Server, error) {
 		sem:    make(chan struct{}, 1), nonces: make(map[string]time.Time), blogFetch: make(map[string]time.Time),
 	}
 	if cfg.FederationRelayEnabled {
-		if len(cfg.FederationRelayHMACSecret) < 32 || bytes.Equal(cfg.FederationRelayHMACSecret, cfg.HMACSecret) ||
+		if len(cfg.FederationRelayHMACSecret) < 32 ||
 			cfg.FederationRelayAccessClientID == "" || cfg.FederationRelayAccessClientSecret == "" {
-			return nil, errors.New("optional Federation relay requires a separate HMAC key and dedicated Access credentials")
+			return nil, errors.New("optional Federation relay requires its own HMAC key and dedicated Access credentials")
 		}
 		relaySpool, err := federationrelay.NewSpool(cfg.FederationRelaySpoolDir, federationrelay.MaxSpoolBytes, federationrelay.MaxRecords)
 		if err != nil {
@@ -442,29 +443,21 @@ func NewServer(cfg Config) (*Server, error) {
 	return server, nil
 }
 
-func (s *Server) signature(method, path, timestamp, nonce string, body []byte) string {
-	digest := sha256.Sum256(body)
-	canonical := strings.Join([]string{method, path, timestamp, nonce, hex.EncodeToString(digest[:])}, "\n")
-	mac := hmac.New(sha256.New, s.cfg.HMACSecret)
-	_, _ = mac.Write([]byte(canonical))
-	return hex.EncodeToString(mac.Sum(nil))
-}
-
-func (s *Server) authenticate(r *http.Request, body []byte, now time.Time) bool {
+func (s *Server) authenticate(r *http.Request, now time.Time) bool {
+	clientID := r.Header.Get("CF-Access-Client-Id")
+	clientSecret := r.Header.Get("CF-Access-Client-Secret")
+	if subtle.ConstantTimeCompare([]byte(clientID), []byte(s.cfg.AccessClientID)) != 1 ||
+		subtle.ConstantTimeCompare([]byte(clientSecret), []byte(s.cfg.AccessClientSecret)) != 1 {
+		return false
+	}
 	ts := r.Header.Get("X-Testagram-Timestamp")
 	nonce := r.Header.Get("X-Testagram-Nonce")
-	sig := r.Header.Get("X-Testagram-Signature")
 	unix, err := strconv.ParseInt(ts, 10, 64)
-	if err != nil || nonce == "" || len(nonce) < 16 || len(nonce) > 128 || len(sig) != 64 {
+	if err != nil || len(nonce) < 16 || len(nonce) > 128 {
 		return false
 	}
 	requestTime := time.Unix(unix, 0)
 	if requestTime.Before(now.Add(-signatureSkew)) || requestTime.After(now.Add(signatureSkew)) {
-		return false
-	}
-	expected, err := hex.DecodeString(s.signature(r.Method, r.URL.EscapedPath(), ts, nonce, body))
-	actual, decodeErr := hex.DecodeString(sig)
-	if err != nil || decodeErr != nil || !hmac.Equal(expected, actual) {
 		return false
 	}
 	s.nonceMu.Lock()
@@ -519,7 +512,7 @@ func (s *Server) handleJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now()
-	if !s.authenticate(r, body, now) {
+	if !s.authenticate(r, now) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -604,7 +597,7 @@ func (s *Server) handleJobDelete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "delete body must be empty", http.StatusBadRequest)
 		return
 	}
-	if !s.authenticate(r, body, time.Now()) {
+	if !s.authenticate(r, time.Now()) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -823,24 +816,6 @@ func envInt(name string, fallback int64) int64 {
 	return parsed
 }
 
-func loadHMACSecret() ([]byte, error) {
-	if secretFile := strings.TrimSpace(os.Getenv("TESTAGRAM_INGEST_HMAC_KEY_FILE")); secretFile != "" {
-		secret, err := os.ReadFile(secretFile)
-		if err != nil {
-			return nil, fmt.Errorf("read TESTAGRAM_INGEST_HMAC_KEY_FILE: %w", err)
-		}
-		if len(secret) < 32 {
-			return nil, errors.New("HMAC key file must contain at least 32 raw bytes")
-		}
-		return secret, nil
-	}
-	secret := []byte(os.Getenv("TESTAGRAM_INGEST_HMAC_KEY"))
-	if len(secret) < 32 {
-		return nil, errors.New("TESTAGRAM_INGEST_HMAC_KEY or TESTAGRAM_INGEST_HMAC_KEY_FILE must provide at least 32 bytes")
-	}
-	return secret, nil
-}
-
 func loadOptionalRelaySecret(envName, fileEnv string) ([]byte, error) {
 	if path := strings.TrimSpace(os.Getenv(fileEnv)); path != "" {
 		value, err := os.ReadFile(path)
@@ -886,9 +861,16 @@ func loadOptionalSecretText(envName, fileEnv string) (string, error) {
 }
 
 func run() error {
-	secret, err := loadHMACSecret()
+	accessClientID, err := loadOptionalSecretText("VIDEO_INGEST_ACCESS_CLIENT_ID", "VIDEO_INGEST_ACCESS_CLIENT_ID_FILE")
 	if err != nil {
 		return err
+	}
+	accessClientSecret, err := loadOptionalSecretText("VIDEO_INGEST_ACCESS_CLIENT_SECRET", "VIDEO_INGEST_ACCESS_CLIENT_SECRET_FILE")
+	if err != nil {
+		return err
+	}
+	if accessClientID == "" || accessClientSecret == "" {
+		return errors.New("VIDEO_INGEST_ACCESS_CLIENT_ID and VIDEO_INGEST_ACCESS_CLIENT_SECRET are required")
 	}
 	relaySetting := strings.ToLower(strings.TrimSpace(os.Getenv("FEDERATION_RELAY_ENABLED")))
 	if relaySetting != "" && relaySetting != "true" && relaySetting != "false" {
@@ -900,7 +882,8 @@ func run() error {
 		SpoolDir:                env("INGEST_SPOOL_DIR", "/data/blueski-video-ingest/spool"),
 		SpoolMaxBytes:           envInt("INGEST_SPOOL_MAX_BYTES", 10<<20),
 		SpoolMaxFiles:           int(envInt("INGEST_SPOOL_MAX_FILES", 100)),
-		HMACSecret:              secret,
+		AccessClientID:          accessClientID,
+		AccessClientSecret:      accessClientSecret,
 		FederationRelayEnabled:  relayEnabled,
 		FederationRelaySpoolDir: env("FEDERATION_RELAY_SPOOL_DIR", "/data/blueski-federation-relay/spool"),
 		FederationRelayMainURL:  env("FEDERATION_RELAY_MAIN_URL", "https://api.blueski.top"),
