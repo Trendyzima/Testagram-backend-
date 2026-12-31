@@ -248,6 +248,7 @@ func TestBloggerReconcileCommandPersistsAndIsIdempotent(t *testing.T) {
 		CommandID: "blogger_cmd_123456789",
 		Operation: "blogger.blogs.reconcile.v1",
 		ActorID:   "user_1234567890",
+		GoogleSub: "google-subject-123456789",
 		PostKey:   "",
 		Liked:     false,
 		Blogs: []journalBlog{{
@@ -346,6 +347,9 @@ func TestBloggerReconcileCommandRejectsUnsafePayload(t *testing.T) {
 			t.Fatalf("unsafe payload %d accepted", i)
 		}
 	}
+	missingSubject := base
+	missingSubject.GoogleSub = ""
+	if err := validateCommand(missingSubject, now); err == nil { t.Fatal("Blogger command without verified Google subject accepted") }
 	httpCustomDomain := base
 	httpCustomDomain.Blogs = []journalBlog{{ID: "123456789012345", Name: "Custom domain", URL: "http://creator.example/blog", Role: "AUTHOR"}}
 	if err := validateCommand(httpCustomDomain, now); err != nil {
