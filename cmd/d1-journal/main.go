@@ -356,7 +356,7 @@ func validJournalCommand(in commandInput) bool {
 		seen := make(map[string]struct{}, len(in.Blogs))
 		for _, blog := range in.Blogs {
 			if len(blog.ID) < 5 || len(blog.ID) > 30 || !regexp.MustCompile("^[0-9]+$").MatchString(blog.ID) ||
-				len(blog.Name) > 200 || strings.ContainsAny(blog.Name, "\\r\\n\\x00") || len(blog.URL) > 2048 ||
+				len(blog.Name) > 200 || strings.ContainsAny(blog.Name, "\r\n\x00") || len(blog.URL) > 2048 ||
 				(blog.Role != "ADMIN" && blog.Role != "AUTHOR") {
 				return false
 			}
