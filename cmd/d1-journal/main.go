@@ -455,6 +455,7 @@ func validCommandShape(in commandInput) bool {
 		return false
 	}
 }
+
 func validateCommand(in commandInput, now time.Time) error {
 	if !validCommandShape(in) {
 		return errors.New("invalid journal command")
@@ -465,7 +466,6 @@ func validateCommand(in commandInput, now time.Time) error {
 	}
 	return nil
 }
-
 func (s *journalStore) submit(in commandInput, now time.Time) (commandRecord, bool, error) {
 	digest, err := commandDigest(in)
 	if err != nil {
