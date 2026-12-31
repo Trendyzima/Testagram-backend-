@@ -226,48 +226,43 @@ jobs:
           echo "Resolved all three immutable VPS image digests from source commit $source_sha."
       - name: Validate wake helper
         run: python3 -m py_compile scripts/instabox-video-ingest-wake.py
-      - name: Validate continuity, ingest and optional relay provisioning secrets
+      - name: Validate existing VPS-local credentials and optional Fusion relay configuration
         env:
-          INSTABOX_API_KEY: ${{ secrets.INSTABOX_API_KEY }}
-          VIDEO_INGEST_HMAC_KEY: ${{ secrets.VIDEO_INGEST_HMAC_KEY }}
-          D1_JOURNAL_HMAC_KEY: ${{ secrets.D1_JOURNAL_HMAC_KEY }}
-          CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
-          VIDEO_INGEST_ACCESS_CLIENT_ID: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_ID }}
-          VIDEO_INGEST_ACCESS_CLIENT_SECRET: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_SECRET }}
+          FEDERATION_RELAY_ENABLED: ${{ vars.FEDERATION_RELAY_ENABLED || 'false' }}
           FEDERATION_RELAY_HMAC_KEY: ${{ secrets.FEDERATION_RELAY_HMAC_KEY }}
           FEDERATION_RELAY_ACCESS_CLIENT_ID: ${{ secrets.FEDERATION_RELAY_ACCESS_CLIENT_ID }}
           FEDERATION_RELAY_ACCESS_CLIENT_SECRET: ${{ secrets.FEDERATION_RELAY_ACCESS_CLIENT_SECRET }}
         run: |
-          python3 - <<'PY'
+          set -euo pipefail
+          instabox exec "$INSTABOX_MACHINE_NAME" -- bash -lc '
+            set -euo pipefail
+            for item in "/data/blueski-video-ingest/ingest_hmac_key:32" "/data/blueski-d1-journal/hmac_key:32" "/data/blueski-video-ingest/cloudflare_tunnel_token:1"; do
+              file="${item%:*}"
+              minimum="${item##*:}"
+              [[ -f "$file" && ! -L "$file" ]] || { echo "Required protected VPS credential file is absent or unsafe: $file"; exit 1; }
+              size="$(wc -c < "$file")"
+              (( size >= minimum )) || { echo "Protected VPS credential file is too short: $file"; exit 1; }
+              mode="$(stat -c "%a" "$file")"
+              (( (8#$mode & 077) == 0 )) || { echo "Protected VPS credential file permissions are too broad: $file"; exit 1; }
+            done
+            [[ "$(sha256sum /data/blueski-video-ingest/ingest_hmac_key | cut -d" " -f1)" != "$(sha256sum /data/blueski-d1-journal/hmac_key | cut -d" " -f1)" ]] || {
+              echo "Video-ingest and D1-journal keys must remain distinct."
+              exit 1
+            }
+            echo "PASS: existing VPS-local ingest, journal and tunnel credentials are present and protected."
+          '
+          enabled="$FEDERATION_RELAY_ENABLED"
+          [[ "$enabled" == "true" || "$enabled" == "false" ]] || { echo "FEDERATION_RELAY_ENABLED must be true or false."; exit 1; }
+          if [[ "$enabled" == "true" ]]; then
+            python3 - <<'PY'
           import os
-          required = ["INSTABOX_API_KEY", "VIDEO_INGEST_HMAC_KEY", "D1_JOURNAL_HMAC_KEY", "CLOUDFLARE_TUNNEL_TOKEN",
-                      "VIDEO_INGEST_ACCESS_CLIENT_ID", "VIDEO_INGEST_ACCESS_CLIENT_SECRET"]
-          missing = [name for name in required if not os.environ.get(name, "").strip()]
-          if missing:
-              raise SystemExit("Missing backend repository secrets: " + ", ".join(missing))
-          if len(os.environ["VIDEO_INGEST_HMAC_KEY"].encode("utf-8")) < 32:
-              raise SystemExit("VIDEO_INGEST_HMAC_KEY must contain at least 32 UTF-8 bytes.")
-          if len(os.environ["D1_JOURNAL_HMAC_KEY"].encode("utf-8")) < 32:
-              raise SystemExit("D1_JOURNAL_HMAC_KEY must contain at least 32 UTF-8 bytes.")
-          if os.environ["D1_JOURNAL_HMAC_KEY"] == os.environ["VIDEO_INGEST_HMAC_KEY"]:
-              raise SystemExit("D1 journal and video-ingest HMAC keys must be distinct.")
-          enabled = os.environ.get("FEDERATION_RELAY_ENABLED", "false").strip()
-          if enabled not in ("true", "false"):
-              raise SystemExit("FEDERATION_RELAY_ENABLED must be true or false.")
-          relay_names = ["FEDERATION_RELAY_HMAC_KEY", "FEDERATION_RELAY_ACCESS_CLIENT_ID", "FEDERATION_RELAY_ACCESS_CLIENT_SECRET"]
-          relay_values = {name: os.environ.get(name, "").strip() for name in relay_names}
-          if enabled == "true":
-              absent = [name for name, value in relay_values.items() if not value]
-              if absent:
-                  raise SystemExit("Federation relay is enabled but required backend secrets are missing: " + ", ".join(absent))
-              if len(relay_values["FEDERATION_RELAY_HMAC_KEY"].encode("utf-8")) < 32:
-                  raise SystemExit("FEDERATION_RELAY_HMAC_KEY must contain at least 32 UTF-8 bytes.")
-              if relay_values["FEDERATION_RELAY_HMAC_KEY"] == os.environ["VIDEO_INGEST_HMAC_KEY"]:
-                  raise SystemExit("Federation relay HMAC key must be distinct from the video-ingest HMAC key.")
-              if relay_values["FEDERATION_RELAY_ACCESS_CLIENT_ID"] == os.environ["VIDEO_INGEST_ACCESS_CLIENT_ID"] or relay_values["FEDERATION_RELAY_ACCESS_CLIENT_SECRET"] == os.environ["VIDEO_INGEST_ACCESS_CLIENT_SECRET"]:
-                  raise SystemExit("Federation relay Access credentials must be distinct from video-ingest Access credentials.")
-          print("PASS: required provisioning secrets and optional relay configuration are consistent; values were not printed.")
+          values = [os.environ.get("FEDERATION_RELAY_HMAC_KEY", ""),
+                    os.environ.get("FEDERATION_RELAY_ACCESS_CLIENT_ID", ""),
+                    os.environ.get("FEDERATION_RELAY_ACCESS_CLIENT_SECRET", "")]
+          if any(not x.strip() for x in values) or len(values[0].encode()) < 32:
+              raise SystemExit("Enabled Fusion relay requires its separately scoped relay credentials.")
           PY
+          fi
       - name: Wake provider-confirmed idle-paused machine
         run: python3 scripts/instabox-video-ingest-wake.py
       - name: Install pinned InstaBox CLI
@@ -275,12 +270,10 @@ jobs:
           set -euo pipefail
           npm install --global instabox@0.8.924
           instabox --version
-      - name: Compute expected deployment fingerprint
+      - name: Compute expected deployment fingerprint from VPS-local credentials
         id: release
         env:
-          VIDEO_INGEST_HMAC_KEY: ${{ secrets.VIDEO_INGEST_HMAC_KEY }}
-          D1_JOURNAL_HMAC_KEY: ${{ secrets.D1_JOURNAL_HMAC_KEY }}
-          CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
+          FEDERATION_RELAY_ENABLED: ${{ vars.FEDERATION_RELAY_ENABLED || 'false' }}
           FEDERATION_RELAY_HMAC_KEY: ${{ secrets.FEDERATION_RELAY_HMAC_KEY }}
           FEDERATION_RELAY_ACCESS_CLIENT_ID: ${{ secrets.FEDERATION_RELAY_ACCESS_CLIENT_ID }}
           FEDERATION_RELAY_ACCESS_CLIENT_SECRET: ${{ secrets.FEDERATION_RELAY_ACCESS_CLIENT_SECRET }}
@@ -289,9 +282,9 @@ jobs:
           GATEWAY_IMAGE_REF: ${{ steps.image.outputs.gateway_image_ref }}
         run: |
           set -euo pipefail
-          key_hash="$(printf '%s' "$VIDEO_INGEST_HMAC_KEY" | sha256sum | awk '{print $1}')"
-          journal_key_hash="$(printf '%s' "$D1_JOURNAL_HMAC_KEY" | sha256sum | awk '{print $1}')"
-          tunnel_hash="$(printf '%s' "$CLOUDFLARE_TUNNEL_TOKEN" | sha256sum | awk '{print $1}')"
+          local_hashes="$(instabox exec "$INSTABOX_MACHINE_NAME" -- bash -lc 'sha256sum /data/blueski-video-ingest/ingest_hmac_key /data/blueski-d1-journal/hmac_key /data/blueski-video-ingest/cloudflare_tunnel_token | awk "{print \\$1}" | tr "\\n" " "')"
+          [[ "$local_hashes" =~ ^[a-f0-9]{64}[[:space:]][a-f0-9]{64}[[:space:]][a-f0-9]{64} ]] || { echo "Could not fingerprint protected VPS-local credentials."; exit 1; }
+          read -r key_hash journal_key_hash tunnel_hash <<< "$local_hashes"
           relay_key_hash=""
           relay_id_hash=""
           relay_secret_hash=""
@@ -333,9 +326,6 @@ jobs:
         if: steps.stack.outputs.provision_needed == 'true'
         id: transfer
         env:
-          VIDEO_INGEST_HMAC_KEY: ${{ secrets.VIDEO_INGEST_HMAC_KEY }}
-          D1_JOURNAL_HMAC_KEY: ${{ secrets.D1_JOURNAL_HMAC_KEY }}
-          CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
           FEDERATION_RELAY_HMAC_KEY: ${{ secrets.FEDERATION_RELAY_HMAC_KEY }}
           FEDERATION_RELAY_ACCESS_CLIENT_ID: ${{ secrets.FEDERATION_RELAY_ACCESS_CLIENT_ID }}
           FEDERATION_RELAY_ACCESS_CLIENT_SECRET: ${{ secrets.FEDERATION_RELAY_ACCESS_CLIENT_SECRET }}
@@ -395,36 +385,24 @@ jobs:
             docker info --format "{{.Architecture}}"
           '
 
-          key_file="$RUNNER_TEMP/blueski-ingest-hmac-key"
-          tunnel_file="$RUNNER_TEMP/blueski-cloudflare-tunnel-token"
-          journal_key_file="$RUNNER_TEMP/blueski-d1-journal-hmac-key"
           relay_key_file="$RUNNER_TEMP/blueski-federation-relay-hmac-key"
           relay_id_file="$RUNNER_TEMP/blueski-federation-relay-access-id"
           relay_secret_file="$RUNNER_TEMP/blueski-federation-relay-access-secret"
           env_file="$RUNNER_TEMP/blueski-video-ingest.env"
-          trap 'rm -f "$key_file" "$tunnel_file" "$journal_key_file" "$relay_key_file" "$relay_id_file" "$relay_secret_file" "$env_file"' EXIT
-          python3 - <<'PY'
+          trap 'rm -f "$relay_key_file" "$relay_id_file" "$relay_secret_file" "$env_file"' EXIT
+          if [[ "$FEDERATION_RELAY_ENABLED" == "true" ]]; then
+            python3 - <<'PY'
           import os
           from pathlib import Path
           root = Path(os.environ["RUNNER_TEMP"])
-          key = root / "blueski-ingest-hmac-key"
-          tunnel = root / "blueski-cloudflare-tunnel-token"
-          key.write_bytes(os.environ["VIDEO_INGEST_HMAC_KEY"].encode("utf-8"))
-          tunnel.write_bytes(os.environ["CLOUDFLARE_TUNNEL_TOKEN"].encode("utf-8"))
-          journal_key = root / "blueski-d1-journal-hmac-key"
-          journal_key.write_bytes(os.environ["D1_JOURNAL_HMAC_KEY"].encode("utf-8"))
-          key.chmod(0o600)
-          tunnel.chmod(0o600)
-          journal_key.chmod(0o600)
-          if os.environ["FEDERATION_RELAY_ENABLED"] == "true":
-              relay_key = root / "blueski-federation-relay-hmac-key"
-              relay_id = root / "blueski-federation-relay-access-id"
-              relay_secret = root / "blueski-federation-relay-access-secret"
-              relay_key.write_bytes(os.environ["FEDERATION_RELAY_HMAC_KEY"].encode("utf-8"))
-              relay_id.write_bytes(os.environ["FEDERATION_RELAY_ACCESS_CLIENT_ID"].encode("utf-8"))
-              relay_secret.write_bytes(os.environ["FEDERATION_RELAY_ACCESS_CLIENT_SECRET"].encode("utf-8"))
-              for path in (relay_key, relay_id, relay_secret): path.chmod(0o600)
+          for filename, variable in (("blueski-federation-relay-hmac-key", "FEDERATION_RELAY_HMAC_KEY"),
+                                     ("blueski-federation-relay-access-id", "FEDERATION_RELAY_ACCESS_CLIENT_ID"),
+                                     ("blueski-federation-relay-access-secret", "FEDERATION_RELAY_ACCESS_CLIENT_SECRET")):
+              path = root / filename
+              path.write_bytes(os.environ[variable].encode("utf-8"))
+              path.chmod(0o600)
           PY
+          fi
           cat > "$env_file" <<EOF
           VIDEO_INGEST_IMAGE=$VIDEO_IMAGE_REF
           D1_JOURNAL_IMAGE=$JOURNAL_IMAGE_REF
@@ -443,15 +421,12 @@ jobs:
           FEDERATION_RELAY_ACCESS_CLIENT_SECRET_HOST_FILE=/data/blueski-video-ingest/federation_relay_access_client_secret
           EOF
           chmod 0600 "$env_file"
-
-          instabox cp "$key_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/ingest_hmac_key"
-          instabox cp "$tunnel_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/cloudflare_tunnel_token"
-          instabox cp "$journal_key_file" "$INSTABOX_MACHINE_NAME:/data/blueski-d1-journal/hmac_key"
           if [[ "$FEDERATION_RELAY_ENABLED" == "true" ]]; then
             instabox cp "$relay_key_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/federation_relay_hmac_key"
             instabox cp "$relay_id_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/federation_relay_access_client_id"
             instabox cp "$relay_secret_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/federation_relay_access_client_secret"
           fi
+          instabox cp "$env_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/.env"
           instabox cp "$env_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/.env"
           instabox cp docker-compose.yml "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/docker-compose.yml"
           instabox exec "$INSTABOX_MACHINE_NAME" -- bash -lc '
@@ -495,33 +470,21 @@ jobs:
         run: |
           set -euo pipefail
           instabox exec "$INSTABOX_MACHINE_NAME" -- bash -lc "printf '%s\n' '$RELEASE_SHA' > /data/blueski-video-ingest/.release.tmp && chmod 0600 /data/blueski-video-ingest/.release.tmp && mv /data/blueski-video-ingest/.release.tmp /data/blueski-video-ingest/.release"
-      - name: Verify the private Cloudflare Access route end to end
-        env:
-          VIDEO_INGEST_ACCESS_CLIENT_ID: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_ID }}
-          VIDEO_INGEST_ACCESS_CLIENT_SECRET: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_SECRET }}
+      - name: Verify local continuity stack and private tunnel process
         run: |
           set -euo pipefail
-          verified=false
-          for attempt in $(seq 1 12); do
-            if response="$(curl --fail --silent --show-error --max-time 10 \
-              -H "CF-Access-Client-Id: $VIDEO_INGEST_ACCESS_CLIENT_ID" \
-              -H "CF-Access-Client-Secret: $VIDEO_INGEST_ACCESS_CLIENT_SECRET" \
-              https://ingest.blueski.top/readyz 2>/dev/null)" &&
-              printf '%s' "$response" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("ready") is True and d.get("role")=="metadata-ingest" else 1)'; then
-              verified=true
-              break
-            fi
-            sleep 5
-          done
-          [[ "$verified" == "true" ]] || {
-            echo "Cloudflare Access probe failed. Confirm the tunnel's remote ingress route is http://video-feed-ingest:8788 and the service-token policy matches the supplied credentials."
-            exit 1
-          }
-          echo "PASS: private Cloudflare Access route reaches the ready metadata-only VPS worker."
+          instabox exec "$INSTABOX_MACHINE_NAME" -- bash -lc '
+            set -euo pipefail
+            test "$(docker inspect --format "{{.State.Running}}" blueski-video-ingest-tunnel)" = true
+            test "$(docker inspect --format "{{.State.Health.Status}}" blueski-d1-journal)" = healthy
+            test "$(docker inspect --format "{{.State.Health.Status}}" testagram-video-feed-ingest)" = healthy
+            curl --fail --silent --show-error --max-time 8 http://127.0.0.1:8788/readyz |
+              python3 -c "import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get(\"ready\") is True and d.get(\"role\")==\"metadata-ingest\" else 1)"
+          '
+          echo "PASS: local worker, D1 journal, gateway and outbound tunnel process are healthy. External Access policy remains enforced independently."
       - name: Acknowledge the completed wake request in Main D1
         if: needs.check.outputs.source == 'queue'
         env:
-          VIDEO_INGEST_HMAC_KEY: ${{ secrets.VIDEO_INGEST_HMAC_KEY }}
           REQUEST_ID: ${{ needs.check.outputs.request_id }}
           REQUESTED_AT: ${{ needs.check.outputs.requested_at }}
         shell: bash
@@ -531,21 +494,11 @@ jobs:
           import json, os
           print(json.dumps({"request_id": os.environ["REQUEST_ID"], "requested_at": os.environ["REQUESTED_AT"]}, separators=(",", ":")))
           PY
-          python3 - <<'PY' > wake-ack-headers.env
-          import hashlib, hmac, os, time, uuid
-          from pathlib import Path
-          body = Path("wake-ack.json").read_text()
-          path = "/api/internal/instabox/wake/ack"
-          timestamp = str(int(time.time()))
-          nonce = uuid.uuid4().hex
-          digest = hashlib.sha256(body.encode()).hexdigest()
-          canonical = "\n".join(["POST", path, timestamp, nonce, digest])
-          signature = hmac.new(os.environ["VIDEO_INGEST_HMAC_KEY"].encode(), canonical.encode(), hashlib.sha256).hexdigest()
-          print("TIMESTAMP=" + timestamp)
-          print("NONCE=" + nonce)
-          print("SIGNATURE=" + signature)
-          PY
-          source wake-ack-headers.env
+          headers="$(cat wake-ack.json | instabox exec "$INSTABOX_MACHINE_NAME" --stdin -- bash -lc '
+            set -euo pipefail
+            python3 -c '\''import hashlib,hmac,sys,time,uuid; body=sys.stdin.buffer.read(); key=open("/data/blueski-video-ingest/ingest_hmac_key","rb").read(); path="/api/internal/instabox/wake/ack"; timestamp=str(int(time.time())); nonce=uuid.uuid4().hex; digest=hashlib.sha256(body).hexdigest(); canonical="\\n".join(["POST",path,timestamp,nonce,digest]).encode(); signature=hmac.new(key,canonical,hashlib.sha256).hexdigest(); print(timestamp+" "+nonce+" "+signature)'\''
+          ')"
+          read -r TIMESTAMP NONCE SIGNATURE <<< "$headers"
           curl --fail --silent --show-error --max-time 12 \
             --request POST "https://api.blueski.top/api/internal/instabox/wake/ack" \
             --header "Content-Type: application/json" \
@@ -562,6 +515,6 @@ jobs:
             echo "- Uses InstaBox's documented auto-resume behavior: a harmless authenticated POST /v1/machines/{id}/exec command wakes a provider-confirmed auto-paused machine."
             echo "- Requires the provider autoSuspendedAt marker and respects max-run cooldowns."
             echo "- If the isolated worker or tunnel is missing/unhealthy, it provisions only the two approved Compose services using immutable image digests and protected secret files."
-            echo "- Verifies D1 journal and gateway container health, ingest readiness and the external Cloudflare Access route at ingest.blueski.top."
+            echo "- Reuses protected VPS-local HMAC and tunnel credential files; verifies D1 journal, gateway, worker readiness and the running outbound tunnel without exporting service credentials to GitHub Actions."
             echo "- Does not stop, restart, replace, prune, or modify unrelated VPS workloads."
           } >> "$GITHUB_STEP_SUMMARY"
