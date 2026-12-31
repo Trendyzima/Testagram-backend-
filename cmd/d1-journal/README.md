@@ -1,6 +1,6 @@
 # Blueski D1 command journal
 
-A purpose-built, bounded durable journal for two allowlisted operations: `reaction.set.v1` (Like/Unlike) and `blogger.blogs.reconcile.v1` (verified member-owned Blogger blog discovery). It is not a product API, general SQL mirror, identity service, or alternate application backend.
+A purpose-built, bounded durable journal for three allowlisted operations: `reaction.set.v1` (Like/Unlike), `blogger.blogs.reconcile.v1` (verified member-owned Blogger blog discovery), and `blogger.blog.sync.v1` (a member/blog reference for Main to re-fetch canonical Blogger content after D1 recovers). It is not a product API, general SQL mirror, identity service, or alternate application backend.
 
 ## Protocol
 
@@ -10,7 +10,7 @@ A purpose-built, bounded durable journal for two allowlisted operations: `reacti
 - The journal validates an HMAC-SHA256 request signature over method, path, timestamp, nonce and exact body digest; rejects stale timestamps and replayed nonces.
 - It fsyncs the bounded state file before returning HTTP 202.
 - The Worker later leases commands, revalidates actor/post/block/private-account state, applies the idempotent desired state to D1, and acknowledges only after the D1 transaction succeeds.
-- The journal never connects to D1 and never executes SQL.
+- The journal never connects to D1 and never executes SQL. Blogger sync commands contain only the actor ID, verified Google subject and numeric blog ID; Main retrieves the canonical post content from Blogger after revalidating the current grant and blog ownership.
 
 ## Limits
 
