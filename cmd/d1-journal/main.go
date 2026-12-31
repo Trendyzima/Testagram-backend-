@@ -42,7 +42,96 @@ var (
 	idPattern     = regexp.MustCompile(`^[A-Za-z0-9_-]{16,96}$`)
 	actorPattern  = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
 	noncePattern  = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
-	blogIDPattern = regexp.MustCompile(`^[0-9]{5,30}$`)
+	blogIDPattern = regexp.MustCompile(`^[0-9]{5,30}package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/Trendyzima/Testagram-backend-/internal/quota"
+)
+
+const (
+	maxBodyBytes     = 64 * 1024
+	maxStateBytes    = 16 << 20
+	maxCommands      = 1000
+	maxNonces        = 2000
+	leaseDuration    = 2 * time.Minute
+	commandRetention = 7 * 24 * time.Hour
+	nonceRetention   = 10 * time.Minute
+)
+
+var (
+	idPattern     = regexp.MustCompile(`^[A-Za-z0-9_-]{16,96}$`)
+	actorPattern  = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
+	noncePattern  = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
+	)
+	encryptedRefreshTokenPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{40,8192}package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/Trendyzima/Testagram-backend-/internal/quota"
+)
+
+const (
+	maxBodyBytes     = 64 * 1024
+	maxStateBytes    = 16 << 20
+	maxCommands      = 1000
+	maxNonces        = 2000
+	leaseDuration    = 2 * time.Minute
+	commandRetention = 7 * 24 * time.Hour
+	nonceRetention   = 10 * time.Minute
+)
+
+var (
+	idPattern     = regexp.MustCompile(`^[A-Za-z0-9_-]{16,96}$`)
+	actorPattern  = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
+	noncePattern  = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
+	)
 )
 
 type journalBlog struct {
@@ -57,6 +146,7 @@ type commandInput struct {
 	Operation string        `json:"operation"`
 	ActorID   string        `json:"actor_id"`
 	GoogleSub string        `json:"google_sub,omitempty"`
+	EncryptedRefreshToken string `json:"encrypted_refresh_token,omitempty"`
 	BlogID    string        `json:"blog_id,omitempty"`
 	PostKey   string        `json:"post_key"`
 	Liked     bool          `json:"liked"`
@@ -74,6 +164,7 @@ type commandRecord struct {
 	LeaseUntil    int64  `json:"lease_until,omitempty"`
 	Attempts      int    `json:"attempts"`
 	Reason        string `json:"reason,omitempty"`
+	SensitivePayloadRedacted bool `json:"sensitive_payload_redacted,omitempty"`
 	UpdatedAt     int64  `json:"updated_at"`
 }
 
@@ -180,7 +271,7 @@ func validateState(st journalState) error {
 	sequences := make(map[uint64]struct{}, len(st.Commands))
 	var maxSequence uint64
 	for _, command := range st.Commands {
-		if !idPattern.MatchString(command.CommandID) || !validJournalCommand(command.commandInput) ||
+		if !idPattern.MatchString(command.CommandID) || (!validJournalCommand(command.commandInput) && !(command.SensitivePayloadRedacted && command.Status != "pending" && command.Status != "leased" && command.Operation == "blogger.blogs.reconcile.v1" && command.GoogleSub != "" && command.EncryptedRefreshToken == "" && command.BlogID == "" && command.PostKey == "" && !command.Liked && len(command.Blogs) == 0)) ||
 			command.ExpiresAt <= command.CreatedAt ||
 			command.ExpiresAt-command.CreatedAt > int64(24*time.Hour/time.Second) ||
 			command.Sequence == 0 || command.UpdatedAt <= 0 {
@@ -350,11 +441,17 @@ func validJournalCommand(in commandInput) bool {
 	}
 	switch in.Operation {
 	case "reaction.set.v1":
-		return in.GoogleSub == "" && in.BlogID == "" && len(in.Blogs) == 0 && in.PostKey != "" &&
+		return in.GoogleSub == "" && in.EncryptedRefreshToken == "" && in.BlogID == "" && len(in.Blogs) == 0 && in.PostKey != "" &&
 			len(in.PostKey) <= 2048 && !strings.ContainsAny(in.PostKey, "\r\n\x00")
 	case "blogger.blogs.reconcile.v1":
 		if in.GoogleSub == "" || len(in.GoogleSub) > 255 || strings.ContainsAny(in.GoogleSub, "\r\n\x00") ||
-			in.BlogID != "" || in.PostKey != "" || in.Liked || len(in.Blogs) == 0 || len(in.Blogs) > 100 {
+			in.BlogID != "" || in.PostKey != "" || in.Liked {
+			return false
+		}
+		if in.EncryptedRefreshToken != "" {
+			return encryptedRefreshTokenPattern.MatchString(in.EncryptedRefreshToken) && len(in.Blogs) == 0
+		}
+		if len(in.Blogs) == 0 || len(in.Blogs) > 100 {
 			return false
 		}
 		seen := make(map[string]struct{}, len(in.Blogs))
@@ -373,7 +470,7 @@ func validJournalCommand(in commandInput) bool {
 		}
 		return true
 	case "blogger.blog.sync.v1":
-		return in.GoogleSub != "" && len(in.GoogleSub) <= 255 && !strings.ContainsAny(in.GoogleSub, "\r\n\x00") &&
+		return in.GoogleSub != "" && in.EncryptedRefreshToken == "" && len(in.GoogleSub) <= 255 && !strings.ContainsAny(in.GoogleSub, "\r\n\x00") &&
 			blogIDPattern.MatchString(in.BlogID) && in.PostKey == "" && !in.Liked && len(in.Blogs) == 0
 	default:
 		return false
@@ -497,6 +594,10 @@ func (s *journalStore) acknowledge(commandID, leaseID, status, reason string, no
 				return errConflict
 			}
 			c.Status, c.Reason, c.LeaseID, c.LeaseUntil, c.UpdatedAt = status, reason, "", 0, now.Unix()
+			if c.EncryptedRefreshToken != "" {
+				c.EncryptedRefreshToken = ""
+				c.SensitivePayloadRedacted = true
+			}
 			return nil
 		}
 		return errors.New("journal command not found")
