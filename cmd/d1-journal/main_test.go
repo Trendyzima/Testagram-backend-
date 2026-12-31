@@ -40,6 +40,11 @@ func testInput(now time.Time) commandInput {
 func TestCommandDigestMatchesWorkerJSONStringForHTMLCharacters(t *testing.T) {
 	now := time.Now().UTC()
 	in := testInput(now)
+	badReaction := in
+	badReaction.GoogleSub = "unexpected-google-subject"
+	if err := validateCommand(badReaction, now); err == nil {
+		t.Fatal("reaction command accepted Blogger-only Google identity metadata")
+	}
 	in.PostKey = "https://example.test/post?q=<x>&next=1"
 	got, err := commandDigest(in)
 	if err != nil {
