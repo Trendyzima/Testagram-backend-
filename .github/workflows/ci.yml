@@ -155,8 +155,8 @@ jobs:
           if "cloudflare/cloudflared@sha256:" not in tunnel.get("image", ""):
               raise SystemExit("Cloudflare Tunnel image must be pinned by immutable digest")
           command=tunnel.get("command", [])
-          if "--token-file" not in command or "/run/secrets/cloudflare_tunnel_token" not in command:
-              raise SystemExit("Cloudflare Tunnel must read its token from a mounted secret file")
+          if "--config" not in command or "/etc/cloudflared/config.yml" not in command or not any(v.get("target") == "/etc/cloudflared/config.yml" and v.get("read_only") is True for v in tunnel.get("volumes", [])):
+              raise SystemExit("Cloudflare Tunnel must read its protected named-tunnel config and credentials file")
           print("Four-service VPS continuity contract verified: bounded video staging, private durable journal, restricted gateway and outbound-only pinned tunnel.")
           PY
       - name: Validate Testagram-native API routes and runtime dependency boundary
