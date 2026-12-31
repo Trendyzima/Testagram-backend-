@@ -361,7 +361,7 @@ func validJournalCommand(in commandInput) bool {
 				return false
 			}
 			parsed, err := url.Parse(blog.URL)
-			if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil {
+			if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" || parsed.User != nil {
 				return false
 			}
 			if _, exists := seen[blog.ID]; exists {
