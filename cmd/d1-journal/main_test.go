@@ -518,7 +518,6 @@ func TestBloggerGrantCommandRejectsPlaintextAndMixedPayloads(t *testing.T) {
 	}
 }
 
-
 func TestBloggerGrantCommandLifetimeMatchesBoundedJournalRetention(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	in := testBloggerGrantInput(now)
@@ -568,4 +567,3 @@ func TestLoadD1JournalAccessCredentialsRejectUnsafeFile(t *testing.T) {
 		t.Fatal("group/world-readable credential file was accepted")
 	}
 }
-
