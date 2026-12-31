@@ -703,9 +703,7 @@ func commandDigest(in commandInput) (string, error) {
 				return false
 			}
 			parsed, err := url.Parse(blog.URL)
-			if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil ||
-				(parsed.Hostname() != "blogger.com" && !strings.HasSuffix(parsed.Hostname(), ".blogspot.com") &&
-				 !strings.HasSuffix(parsed.Hostname(), ".blogspot.co.ke")) {
+			if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil {
 				return false
 			}
 			if _, exists := seen[blog.ID]; exists { return false }
