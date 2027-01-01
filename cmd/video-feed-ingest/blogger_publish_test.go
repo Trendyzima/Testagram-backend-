@@ -384,7 +384,7 @@ func TestBloggerPublishRejectsQueryAndWhitespaceBearingAccessToken(t *testing.T)
 	input.AccessToken = "token with whitespace"
 	response := servePublish(srv, input)
 	if response.Code != http.StatusBadRequest { t.Fatalf("space-bearing token status=%d body=%s", response.Code, response.Body.String()) }
-	input.AccessToken = "token\\twith-tab"
+	input.AccessToken = "token\twith-tab"
 	response = servePublish(srv, input)
 	if response.Code != http.StatusBadRequest { t.Fatalf("tab-bearing token status=%d body=%s", response.Code, response.Body.String()) }
 }
