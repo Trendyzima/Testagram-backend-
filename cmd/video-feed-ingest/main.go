@@ -61,6 +61,12 @@ type Config struct {
 	FederationRelayAccessClientID     string
 	FederationRelayAccessClientSecret string
 	FederationRelayMainURL            string
+
+	BloggerPublishRelayEnabled       bool
+	BloggerPublishStateDir           string
+	BloggerPublishAccessClientID     string
+	BloggerPublishAccessClientSecret string
+	BloggerPublishHMACSecret         []byte
 }
 
 type Candidate struct {
@@ -399,6 +405,10 @@ type Server struct {
 	relayHandler http.Handler
 	relayWorker  *federationrelay.Worker
 	relaySpool   *federationrelay.Spool
+
+	publishNonceStore    *nonceStore
+	publishSem           chan struct{}
+	bloggerPublishClient *http.Client
 }
 
 func NewServer(cfg Config) (*Server, error) {
@@ -424,6 +434,31 @@ func NewServer(cfg Config) (*Server, error) {
 		cfg: cfg, spool: spool, fetchBase: strings.TrimRight(cfg.FeedBaseURL, "/"), nonceStore: nonceStore,
 		client: &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }},
 		sem:    make(chan struct{}, 1), blogFetch: make(map[string]time.Time),
+	}
+	if cfg.BloggerPublishRelayEnabled {
+		if strings.TrimSpace(cfg.BloggerPublishStateDir) == "" ||
+			cfg.BloggerPublishAccessClientID == "" || len(cfg.BloggerPublishAccessClientSecret) < 20 ||
+			len(cfg.BloggerPublishHMACSecret) < 32 {
+			return nil, errors.New("Blogger publishing relay requires dedicated Access/HMAC credentials and a persistent state directory")
+		}
+		if subtle.ConstantTimeCompare([]byte(cfg.BloggerPublishAccessClientID), []byte(cfg.AccessClientID)) == 1 ||
+			subtle.ConstantTimeCompare([]byte(cfg.BloggerPublishAccessClientSecret), []byte(cfg.AccessClientSecret)) == 1 ||
+			hmac.Equal(cfg.BloggerPublishHMACSecret, cfg.HMACSecret) {
+			return nil, errors.New("Blogger publishing credentials must be distinct from video-ingest credentials")
+		}
+		if err := os.MkdirAll(cfg.BloggerPublishStateDir, 0700); err != nil {
+			return nil, fmt.Errorf("initialize Blogger publishing state: %w", err)
+		}
+		if err := os.Chmod(cfg.BloggerPublishStateDir, 0700); err != nil {
+			return nil, fmt.Errorf("secure Blogger publishing state: %w", err)
+		}
+		publishNonceStore, err := newNonceStore(filepath.Join(cfg.BloggerPublishStateDir, "auth-nonces"))
+		if err != nil {
+			return nil, fmt.Errorf("initialize Blogger publishing replay protection: %w", err)
+		}
+		server.publishNonceStore = publishNonceStore
+		server.publishSem = make(chan struct{}, 4)
+		server.bloggerPublishClient = &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
 	}
 	if cfg.FederationRelayEnabled {
 		if len(cfg.FederationRelayHMACSecret) < 32 ||
@@ -828,7 +863,10 @@ func (s *Server) Handler() http.Handler {
 			"spool_max_bytes": s.cfg.SpoolMaxBytes, "spool_max_files": s.cfg.SpoolMaxFiles,
 		})
 	})
-	if s.cfg.BloggerPublishRelayEnabled {\n\t\tmux.Handle("/v1/publish", s.bloggerPublishHandler())\n\t}\n\tmux.HandleFunc("/v1/jobs", s.handleJob)
+		if s.cfg.BloggerPublishRelayEnabled {
+		mux.Handle("/v1/publish", s.bloggerPublishHandler())
+	}
+	mux.HandleFunc("/v1/jobs", s.handleJob)
 	mux.HandleFunc("/v1/jobs/", s.handleJobDelete)
 	if s.relayHandler != nil {
 		mux.Handle("/v1/relay/", s.relayHandler)
@@ -908,6 +946,22 @@ func run() error {
 	if accessClientID == "" || accessClientSecret == "" || len(hmacSecret) < 32 {
 		return errors.New("VIDEO_INGEST_HMAC_KEY and dedicated Access client ID/secret are required")
 	}
+	publishSetting := strings.ToLower(strings.TrimSpace(os.Getenv("BLOGGER_PUBLISH_RELAY_ENABLED")))
+	if publishSetting != "" && publishSetting != "true" && publishSetting != "false" {
+		return errors.New("BLOGGER_PUBLISH_RELAY_ENABLED must be exactly true or false")
+	}
+	publishEnabled := publishSetting == "true"
+	var publishAccessID, publishAccessSecret string
+	var publishHMAC []byte
+	if publishEnabled {
+		publishAccessID, err = loadOptionalSecretText("BLOGGER_PUBLISH_ACCESS_CLIENT_ID", "BLOGGER_PUBLISH_ACCESS_CLIENT_ID_FILE")
+		if err != nil { return err }
+		publishAccessSecret, err = loadOptionalSecretText("BLOGGER_PUBLISH_ACCESS_CLIENT_SECRET", "BLOGGER_PUBLISH_ACCESS_CLIENT_SECRET_FILE")
+		if err != nil { return err }
+		publishHMAC, err = loadOptionalRelaySecret("BLOGGER_PUBLISH_HMAC_KEY", "BLOGGER_PUBLISH_HMAC_KEY_FILE")
+		if err != nil { return err }
+		if publishAccessID == "" || publishAccessSecret == "" { return errors.New("Blogger publishing relay requires dedicated Access client ID and secret") }
+	}
 	relaySetting := strings.ToLower(strings.TrimSpace(os.Getenv("FEDERATION_RELAY_ENABLED")))
 	if relaySetting != "" && relaySetting != "true" && relaySetting != "false" {
 		return errors.New("FEDERATION_RELAY_ENABLED must be exactly true or false")
@@ -923,7 +977,12 @@ func run() error {
 		HMACSecret:              hmacSecret,
 		FederationRelayEnabled:  relayEnabled,
 		FederationRelaySpoolDir: env("FEDERATION_RELAY_SPOOL_DIR", "/data/blueski-federation-relay/spool"),
-		FederationRelayMainURL:  env("FEDERATION_RELAY_MAIN_URL", "https://api.blueski.top"),\n\t\tBloggerPublishRelayEnabled: publishEnabled,\n\t\tBloggerPublishStateDir: env("BLOGGER_PUBLISH_STATE_DIR", "/data/blueski-blogger-publish/state"),\n\t\tBloggerPublishAccessClientID: publishAccessID,\n\t\tBloggerPublishAccessClientSecret: publishAccessSecret,\n\t\tBloggerPublishHMACSecret: publishHMAC,
+		FederationRelayMainURL:  env("FEDERATION_RELAY_MAIN_URL", "https://api.blueski.top"),
+		BloggerPublishRelayEnabled: publishEnabled,
+		BloggerPublishStateDir: env("BLOGGER_PUBLISH_STATE_DIR", "/data/blueski-blogger-publish/state"),
+		BloggerPublishAccessClientID: publishAccessID,
+		BloggerPublishAccessClientSecret: publishAccessSecret,
+		BloggerPublishHMACSecret: publishHMAC,
 	}
 	if relayEnabled {
 		cfg.FederationRelayHMACSecret, err = loadOptionalRelaySecret("FEDERATION_RELAY_HMAC_KEY", "FEDERATION_RELAY_HMAC_KEY_FILE")
