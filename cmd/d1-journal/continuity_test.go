@@ -5,7 +5,6 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -14,13 +13,8 @@ import (
 
 func accessContinuityRequest(t *testing.T, body string, now time.Time) *http.Request {
 	t.Helper()
-	path := "/v1/continuity/quota-signal"
-	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
-	req.Header.Set("X-Testagram-Timestamp", strconv.FormatInt(now.Unix(), 10))
-	req.Header.Set("X-Testagram-Nonce", "continuity-test-nonce-0001")
-	req.Header.Set("CF-Access-Client-Id", testAccessClientID)
-	req.Header.Set("CF-Access-Client-Secret", testAccessClientSecret)
-	return req
+	return accessRequest(t, http.MethodPost, "/v1/continuity/quota-signal",
+		[]byte(body), "continuity-test-nonce-0001", now)
 }
 
 func TestAccessAuthenticatedQuotaSignalActivatesOnlyNamedD1Resource(t *testing.T) {
@@ -35,7 +29,7 @@ func TestAccessAuthenticatedQuotaSignalActivatesOnlyNamedD1Resource(t *testing.T
 	body := `{"resource":"d1.rows_written","window":"daily","observed_at":` + strconv.FormatInt(now.Unix(), 10) + `}`
 	req := accessContinuityRequest(t, body, now)
 	recorder := httptest.NewRecorder()
-	handlers(journal, testAccessClientID, testAccessClientSecret, lifecycle).ServeHTTP(recorder, req)
+	handlers(journal, testJournalHMACKey, testAccessClientID, testAccessClientSecret, lifecycle).ServeHTTP(recorder, req)
 	if recorder.Code != http.StatusAccepted {
 		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
@@ -60,7 +54,7 @@ func TestQuotaSignalRejectsUnconfiguredLifecycleAndBadAccessCredentials(t *testi
 	defer journal.Close()
 	body := `{"resource":"d1.rows_read","window":"daily","observed_at":` + strconv.FormatInt(now.Unix(), 10) + `}`
 	recorder := httptest.NewRecorder()
-	handlers(journal, testAccessClientID, testAccessClientSecret, nil).ServeHTTP(recorder, accessContinuityRequest(t, body, now))
+	handlers(journal, testJournalHMACKey, testAccessClientID, testAccessClientSecret, nil).ServeHTTP(recorder, accessContinuityRequest(t, body, now))
 	if recorder.Code != http.StatusServiceUnavailable {
 		t.Fatalf("unconfigured status=%d", recorder.Code)
 	}
@@ -69,7 +63,7 @@ func TestQuotaSignalRejectsUnconfiguredLifecycleAndBadAccessCredentials(t *testi
 	bad := accessContinuityRequest(t, body, now)
 	bad.Header.Set("CF-Access-Client-Secret", "incorrect-access-secret")
 	recorder = httptest.NewRecorder()
-	handlers(journal, testAccessClientID, testAccessClientSecret, lifecycle).ServeHTTP(recorder, bad)
+	handlers(journal, testJournalHMACKey, testAccessClientID, testAccessClientSecret, lifecycle).ServeHTTP(recorder, bad)
 	if recorder.Code != http.StatusUnauthorized {
 		t.Fatalf("bad Access token status=%d", recorder.Code)
 	}
