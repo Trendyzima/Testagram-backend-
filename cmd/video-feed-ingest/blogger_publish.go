@@ -249,7 +249,8 @@ func (s *Server) publishToBlogger(ctx context.Context, input bloggerPublishReque
 		// second insert merely because the first process or response disappeared.
 		if input.SourcePostID != "" {
 			post, found, lookupErr := s.getBloggerPost(ctx, input.AccessToken, input.BlogID, input.SourcePostID)
-			if lookupErr == nil && found && (post.Blog.ID == "" || post.Blog.ID == input.BlogID) && bloggerPostHasOperation(post, input.IdempotencyKey) {
+			if lookupErr != nil { return classifyBloggerPublishError(lookupErr) }
+			if found && (post.Blog.ID == "" || post.Blog.ID == input.BlogID) && bloggerPostHasOperation(post, input.IdempotencyKey) {
 				if !input.Draft && post.Published == "" {
 					if err := s.bloggerRequest(ctx, input.AccessToken, http.MethodPost, "blogs/"+url.PathEscape(input.BlogID)+"/posts/"+url.PathEscape(input.SourcePostID)+"/publish", nil, &post); err != nil { return classifyBloggerPublishError(err) }
 				}
@@ -257,20 +258,24 @@ func (s *Server) publishToBlogger(ctx context.Context, input bloggerPublishReque
 			}
 		} else {
 			post, found, scanErr := s.findBloggerOperation(ctx, input.AccessToken, input.BlogID, input.IdempotencyKey)
-			if scanErr == nil && found {
-				return s.completeBloggerPublishState(statePath, state, post, input.Draft)
-			}
+			if scanErr != nil { return classifyBloggerPublishError(scanErr) }
+			if found { return s.completeBloggerPublishState(statePath, state, post, input.Draft) }
 		}
 		return bloggerPublishReceipt{PublishStatus: "unknown", Error: "previous provider attempt requires reconciliation; no second insert was issued"}, http.StatusConflict
 	}
 
 	if input.SourcePostID != "" {
 		post, found, lookupErr := s.getBloggerPost(ctx, input.AccessToken, input.BlogID, input.SourcePostID)
-		if lookupErr != nil || !found {
-			if lookupErr != nil { clearBloggerPublishState(statePath) }
-			return bloggerPublishReceipt{PublishStatus: "unknown", FailureStage: "provider", Error: "source post could not be verified"}, http.StatusBadGateway
+		if lookupErr != nil {
+			clearBloggerPublishState(statePath)
+			return classifyBloggerPublishError(lookupErr)
+		}
+		if !found {
+			clearBloggerPublishState(statePath)
+			return bloggerPublishReceipt{PublishStatus: "failed", FailureStage: "provider", Error: "source post was not found in the member-owned blog"}, http.StatusNotFound
 		}
 		if post.Blog.ID != "" && post.Blog.ID != input.BlogID {
+			clearBloggerPublishState(statePath)
 			return bloggerPublishReceipt{PublishStatus: "failed", FailureStage: "provider", Error: "source post blog mismatch"}, http.StatusConflict
 		}
 		patch := map[string]any{
@@ -294,7 +299,7 @@ func (s *Server) publishToBlogger(ctx context.Context, input bloggerPublishReque
 		existing, found, scanErr := s.findBloggerOperation(ctx, input.AccessToken, input.BlogID, input.IdempotencyKey)
 		if scanErr != nil {
 			clearBloggerPublishState(statePath)
-			return bloggerPublishReceipt{PublishStatus: "failed", FailureStage: "provider", Error: "complete duplicate scan could not be established"}, http.StatusBadGateway
+			return classifyBloggerPublishError(scanErr)
 		}
 		if found {
 			return s.completeBloggerPublishState(statePath, state, existing, input.Draft)
