@@ -144,6 +144,11 @@ func TestAccessCredentialsAndNonceRejectUnauthorizedAndReplay(t *testing.T) {
 	if s.authenticate(r2, body, now) {
 		t.Fatal("wrong Access service token accepted")
 	}
+	r3 := accessRequest(s, body, now, "nonce-323456789012345")
+	r3.Header.Set("X-Testagram-Signature", strings.Repeat("0", 64))
+	if s.authenticate(r3, body, now) {
+		t.Fatal("invalid HMAC signature accepted")
+	}
 }
 
 func TestAccessRejectsExpiredTimestamp(t *testing.T) {
