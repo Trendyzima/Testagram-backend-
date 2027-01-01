@@ -200,7 +200,7 @@ func (s *Server) handleBloggerPublish(w http.ResponseWriter, r *http.Request) {
 	duplicate, err := s.findBloggerPublishDuplicate(ctx, input, input.IdempotencyKey)
 	if err != nil {
 		if err.Error() == "blogger_rate_limited" {
-			writeJSON(w, http.StatusTooManyRequests, map[string]any{"publishStatus": "failed", "retryable": true, "error": "Blogger is rate limited; no new post was inserted"})
+			writeJSON(w, http.StatusTooManyRequests, map[string]any{"publishStatus": "failed", "retryable": true, "failureStage": "provider", "error": "Blogger is rate limited; no new post was inserted"})
 			return
 		}
 		writeJSON(w, http.StatusBadGateway, map[string]any{"publishStatus": "unknown", "error": "Blogger duplicate preflight could not be completed; no new post was inserted"})
@@ -246,7 +246,7 @@ func (s *Server) handleBloggerPublish(w http.ResponseWriter, r *http.Request) {
 		if status == http.StatusRequestTimeout || status >= 500 {
 			publishStatus = "unknown"
 		}
-		writeJSON(w, status, map[string]any{"publishStatus": publishStatus, "retryable": status == http.StatusTooManyRequests, "upstreamStatus": status, "error": "Blogger rejected or did not confirm the publishing request"})
+		writeJSON(w, status, map[string]any{"publishStatus": publishStatus, "retryable": status == http.StatusTooManyRequests, "failureStage": "provider", "upstreamStatus": status, "error": "Blogger rejected or did not confirm the publishing request"})
 		return
 	}
 	var post bloggerPublishPost
