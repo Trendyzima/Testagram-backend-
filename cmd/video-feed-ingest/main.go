@@ -384,17 +384,17 @@ func (s *Spool) Put(m Manifest, now time.Time) error {
 }
 
 type Server struct {
-	cfg       Config
-	spool     *Spool
-	client    *http.Client
-	fetchBase string
-	sem       chan struct{}
+	cfg        Config
+	spool      *Spool
+	client     *http.Client
+	fetchBase  string
+	sem        chan struct{}
 	nonceStore *nonceStore
-	jobMu     sync.Mutex
-	rateMu    sync.Mutex
-	blogFetch map[string]time.Time
-	windowAt  time.Time
-	windowN   int
+	jobMu      sync.Mutex
+	rateMu     sync.Mutex
+	blogFetch  map[string]time.Time
+	windowAt   time.Time
+	windowN    int
 
 	relayHandler http.Handler
 	relayWorker  *federationrelay.Worker
