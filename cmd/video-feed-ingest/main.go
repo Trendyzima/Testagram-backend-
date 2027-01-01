@@ -393,20 +393,20 @@ type publishKeyLock struct {
 }
 
 type Server struct {
-	cfg             Config
-	spool           *Spool
-	client          *http.Client
-	fetchBase       string
-	sem             chan struct{}
-	publishSem      chan struct{}
-	nonceStore      *nonceStore
-	jobMu           sync.Mutex
-	publishLocksMu  sync.Mutex
-	publishLocks    map[string]*publishKeyLock
-	rateMu          sync.Mutex
-	blogFetch       map[string]time.Time
-	windowAt        time.Time
-	windowN         int
+	cfg            Config
+	spool          *Spool
+	client         *http.Client
+	fetchBase      string
+	sem            chan struct{}
+	publishSem     chan struct{}
+	nonceStore     *nonceStore
+	jobMu          sync.Mutex
+	publishLocksMu sync.Mutex
+	publishLocks   map[string]*publishKeyLock
+	rateMu         sync.Mutex
+	blogFetch      map[string]time.Time
+	windowAt       time.Time
+	windowN        int
 
 	relayHandler http.Handler
 	relayWorker  *federationrelay.Worker
@@ -481,7 +481,7 @@ func NewServer(cfg Config) (*Server, error) {
 	server := &Server{
 		cfg: cfg, spool: spool, fetchBase: strings.TrimRight(cfg.FeedBaseURL, "/"), nonceStore: nonceStore,
 		client: &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }},
-		sem: make(chan struct{}, 1), publishSem: make(chan struct{}, 4), publishLocks: make(map[string]*publishKeyLock), blogFetch: make(map[string]time.Time),
+		sem:    make(chan struct{}, 1), publishSem: make(chan struct{}, 4), publishLocks: make(map[string]*publishKeyLock), blogFetch: make(map[string]time.Time),
 	}
 	if cfg.FederationRelayEnabled {
 		if len(cfg.FederationRelayHMACSecret) < 32 ||
