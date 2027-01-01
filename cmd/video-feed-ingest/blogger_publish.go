@@ -510,6 +510,23 @@ func sanitizeBloggerPublishStateDir(dir string) error {
 			}
 			return errors.New("unexpected directory in Blogger publishing state")
 		}
+		if strings.HasPrefix(entry.Name(), ".") && strings.HasSuffix(entry.Name(), ".tmp") {
+			info, err := entry.Info()
+			if err != nil {
+				return err
+			}
+			if !info.Mode().IsRegular() {
+				return errors.New("invalid temporary Blogger publishing state file")
+			}
+			// Only remove old orphaned atomic-replacement files. A recent temp
+			// file may belong to another live relay instance during a rollout.
+			if time.Since(info.ModTime()) > 10*time.Minute {
+				if err := os.Remove(filepath.Join(dir, entry.Name())); err != nil {
+					return err
+				}
+			}
+			continue
+		}
 		if !strings.HasSuffix(entry.Name(), ".json") {
 			continue
 		}
