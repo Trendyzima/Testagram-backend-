@@ -262,3 +262,65 @@ func TestBloggerPublishRejectsOperationKeyReusedForDifferentPayload(t *testing.T
 	if second.Code != http.StatusConflict { t.Fatalf("changed payload status=%d body=%s", second.Code, second.Body.String()) }
 	if inserts.Load() != 1 { t.Fatalf("provider inserts=%d, want one", inserts.Load()) }
 }
+
+
+func TestBloggerPublishFailsClosedWhenDuplicateScanIsIncomplete(t *testing.T) {
+	input := publishTestInput()
+	var inserts atomic.Int32
+	var pages atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			pages.Add(1)
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{}, "nextPageToken": "next-page"})
+			return
+		}
+		inserts.Add(1)
+		http.Error(w, "insert must not happen", http.StatusInternalServerError)
+	}))
+	defer provider.Close()
+	srv := newPublishTestServer(t, filepath.Join(t.TempDir(), "publisher-state"), nil)
+	srv.bloggerPublishClient = rewriteBloggerOriginClient(provider.Client(), provider.URL)
+	response := servePublish(srv, input)
+	if response.Code != http.StatusBadGateway { t.Fatalf("status=%d body=%s", response.Code, response.Body.String()) }
+	if pages.Load() != maxBloggerPublishPages { t.Fatalf("pages=%d, want %d", pages.Load(), maxBloggerPublishPages) }
+	if inserts.Load() != 0 { t.Fatalf("provider inserts=%d after incomplete scan", inserts.Load()) }
+}
+
+func TestBloggerPublishFailsClosedWhenMultiplePostsShareOperationKey(t *testing.T) {
+	input := publishTestInput()
+	var inserts atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			items := []any{
+				map[string]any{"id": "987654321098765", "customMetaData": input.CustomMetadata, "blog": map[string]string{"id": input.BlogID}},
+				map[string]any{"id": "987654321098766", "customMetaData": input.CustomMetadata, "blog": map[string]string{"id": input.BlogID}},
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": items})
+			return
+		}
+		inserts.Add(1)
+		http.Error(w, "insert must not happen", http.StatusInternalServerError)
+	}))
+	defer provider.Close()
+	srv := newPublishTestServer(t, filepath.Join(t.TempDir(), "publisher-state"), nil)
+	srv.bloggerPublishClient = rewriteBloggerOriginClient(provider.Client(), provider.URL)
+	response := servePublish(srv, input)
+	if response.Code != http.StatusBadGateway { t.Fatalf("status=%d body=%s", response.Code, response.Body.String()) }
+	if inserts.Load() != 0 { t.Fatalf("provider inserts=%d after duplicate collision", inserts.Load()) }
+}
+
+func TestBloggerPublishProviderQuotaDuringPreflightIsNotRelayCapacity(t *testing.T) {
+	input := publishTestInput()
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "45")
+		http.Error(w, "quota", http.StatusTooManyRequests)
+	}))
+	defer provider.Close()
+	srv := newPublishTestServer(t, filepath.Join(t.TempDir(), "publisher-state"), nil)
+	srv.bloggerPublishClient = rewriteBloggerOriginClient(provider.Client(), provider.URL)
+	response := servePublish(srv, input)
+	if response.Code != http.StatusTooManyRequests { t.Fatalf("status=%d body=%s", response.Code, response.Body.String()) }
+	var receipt bloggerPublishReceipt
+	if err := json.Unmarshal(response.Body.Bytes(), &receipt); err != nil { t.Fatal(err) }
+	if receipt.FailureStage != "provider" || receipt.RetryAfter != "45" { t.Fatalf("provider quota misclassified: %+v", receipt) }
+}
