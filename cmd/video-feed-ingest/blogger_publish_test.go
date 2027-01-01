@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -144,6 +145,43 @@ func TestBloggerPublishStartupRemovesLegacyPersistedPayloadFields(t *testing.T) 
 	if state.Status != "completed" || state.PostID != "987654321098765" ||
 		state.PostURL != "https://owner.blogspot.com/2027/01/legacy.html" {
 		t.Fatalf("sanitization changed the durable receipt: %+v", state)
+	}
+}
+
+func TestBloggerPublishDuplicateScanUsesDocumentedLabelsWithoutCustomMetadata(t *testing.T) {
+	const marker = "tgpub_12345678901234567890123456789012"
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("unexpected provider method %s", r.Method)
+			http.Error(w, "unexpected", http.StatusMethodNotAllowed)
+			return
+		}
+		if got := r.URL.Query().Get("labels"); got != marker {
+			t.Errorf("labels query=%q, want %q", got, marker)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"items": []any{map[string]any{
+				"id": "987654321098766",
+				"url": "https://example.blogspot.com/2027/01/label-recovery.html",
+				"title": "Label recovery",
+				"published": time.Now().UTC().Format(time.RFC3339),
+				"labels": []string{marker},
+				"blog": map[string]string{"id": publishTestBlogID},
+			}},
+		})
+	}))
+	defer provider.Close()
+	s := newPublishTestServer(t, filepath.Join(t.TempDir(), "publisher-state"), provider.Client())
+	s.bloggerPublishClient = rewriteBloggerOriginClient(provider.Client(), provider.URL)
+
+	post, found, err := s.findBloggerOperation(
+		context.Background(), publishTestToken, publishTestBlogID, publishTestKey, marker,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !found || post.ID != "987654321098766" || post.CustomMetaData != "" {
+		t.Fatalf("expected label-only duplicate recovery, found=%v post=%+v", found, post)
 	}
 }
 
