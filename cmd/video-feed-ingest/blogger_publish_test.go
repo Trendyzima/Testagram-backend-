@@ -262,3 +262,26 @@ func TestNewServerRejectsPublishCredentialsReusedFromVideoIngest(t *testing.T) {
 		t.Fatal("expected publish HMAC key reused from video-ingest to be rejected")
 	}
 }
+
+func TestHybridBloggerPublishFailsClosedWhenMultiplePostsShareOperationKey(t *testing.T) {
+	s := testServer(t)
+	calls := 0
+	s.client.Transport = bloggerPublishRoundTripper(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if r.Method != http.MethodGet {
+			t.Fatal("multiple operation-key matches must never trigger a Blogger insert")
+		}
+		metadata, _ := json.Marshal(map[string]string{"blueskiPublishKey": "blueski_operation_123456789"})
+		payload, _ := json.Marshal(map[string]any{"items": []any{
+			map[string]any{"id": "123456789012346", "url": "https://owner.blogspot.com/2027/01/one.html", "customMetaData": string(metadata), "blog": map[string]string{"id": "123456789012345"}},
+			map[string]any{"id": "123456789012347", "url": "https://owner.blogspot.com/2027/01/two.html", "customMetaData": string(metadata), "blog": map[string]string{"id": "123456789012345"}},
+		}})
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(payload))}, nil
+	})
+	r := signedPublishRequest(t, s, validBloggerPublishRequest(), "publish-nonce-823456789")
+	w := httptest.NewRecorder()
+	s.handleBloggerPublish(w, r)
+	if w.Code != http.StatusBadGateway || calls != 1 || !strings.Contains(w.Body.String(), `"publishStatus":"unknown"`) {
+		t.Fatalf("expected ambiguous duplicate state to fail closed without insert, status=%d calls=%d body=%s", w.Code, calls, w.Body.String())
+	}
+}
