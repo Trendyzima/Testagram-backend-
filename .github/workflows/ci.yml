@@ -71,16 +71,20 @@ jobs:
           bash -n scripts/prepare-instabox-video-ingest-storage.sh
           D1_ID_FILE=$(mktemp)
           D1_SECRET_FILE=$(mktemp)
+          D1_HMAC_FILE=$(mktemp)
           VIDEO_ID_FILE=$(mktemp)
           VIDEO_SECRET_FILE=$(mktemp)
+          VIDEO_HMAC_FILE=$(mktemp)
           TUNNEL_CONFIG_FILE=$(mktemp)
           TUNNEL_CREDENTIALS_FILE=$(mktemp)
           TUNNEL_ID=00000000-0000-4000-8000-000000000001
-          trap 'rm -f "$D1_ID_FILE" "$D1_SECRET_FILE" "$VIDEO_ID_FILE" "$VIDEO_SECRET_FILE" "$TUNNEL_CONFIG_FILE" "$TUNNEL_CREDENTIALS_FILE"' EXIT
+          trap 'rm -f "$D1_ID_FILE" "$D1_SECRET_FILE" "$D1_HMAC_FILE" "$VIDEO_ID_FILE" "$VIDEO_SECRET_FILE" "$VIDEO_HMAC_FILE" "$TUNNEL_CONFIG_FILE" "$TUNNEL_CREDENTIALS_FILE"' EXIT
           printf '%s' 'ci-d1-journal-access-client-id' > "$D1_ID_FILE"
           printf '%s' 'ci-d1-journal-access-client-secret-0123456789' > "$D1_SECRET_FILE"
+          printf '%s' 'ci-d1-journal-hmac-key-0123456789abcdef' > "$D1_HMAC_FILE"
           printf '%s' 'ci-video-ingest-access-client-id' > "$VIDEO_ID_FILE"
           printf '%s' 'ci-video-ingest-access-client-secret-0123456789' > "$VIDEO_SECRET_FILE"
+          printf '%s' 'ci-video-ingest-hmac-key-0123456789abcdef' > "$VIDEO_HMAC_FILE"
           cat > "$TUNNEL_CONFIG_FILE" <<EOF
           tunnel: $TUNNEL_ID
           credentials-file: /run/secrets/cloudflare_tunnel_credentials
@@ -90,15 +94,17 @@ jobs:
             - service: http_status:404
           EOF
           printf '{"AccountTag":"ci","TunnelSecret":"Y2ktb25seS10dW5uZWwtc2VjcmV0","TunnelID":"%s"}' "$TUNNEL_ID" > "$TUNNEL_CREDENTIALS_FILE"
-          chmod 0400 "$D1_ID_FILE" "$D1_SECRET_FILE" "$VIDEO_ID_FILE" "$VIDEO_SECRET_FILE" "$TUNNEL_CONFIG_FILE" "$TUNNEL_CREDENTIALS_FILE"
+          chmod 0400 "$D1_ID_FILE" "$D1_SECRET_FILE" "$D1_HMAC_FILE" "$VIDEO_ID_FILE" "$VIDEO_SECRET_FILE" "$VIDEO_HMAC_FILE" "$TUNNEL_CONFIG_FILE" "$TUNNEL_CREDENTIALS_FILE"
           export VIDEO_INGEST_IMAGE=ghcr.io/trendyzima/testagram-video-feed-ingest:ci
           export D1_JOURNAL_IMAGE=ghcr.io/trendyzima/blueski-d1-journal:ci
           export CONTINUITY_GATEWAY_IMAGE=ghcr.io/trendyzima/blueski-continuity-gateway:ci
           export INGEST_UID=10001 INGEST_GID=10001 D1_JOURNAL_UID=10002 D1_JOURNAL_GID=10002
           export D1_JOURNAL_ACCESS_CLIENT_ID_FILE="$D1_ID_FILE"
           export D1_JOURNAL_ACCESS_CLIENT_SECRET_FILE="$D1_SECRET_FILE"
+          export D1_JOURNAL_HMAC_KEY_FILE="$D1_HMAC_FILE"
           export VIDEO_INGEST_ACCESS_CLIENT_ID_FILE="$VIDEO_ID_FILE"
           export VIDEO_INGEST_ACCESS_CLIENT_SECRET_FILE="$VIDEO_SECRET_FILE"
+          export VIDEO_INGEST_HMAC_KEY_FILE="$VIDEO_HMAC_FILE"
           export CLOUDFLARE_TUNNEL_ID="$TUNNEL_ID"
           export CLOUDFLARE_TUNNEL_CONFIG_FILE="$TUNNEL_CONFIG_FILE"
           export CLOUDFLARE_TUNNEL_CREDENTIALS_FILE="$TUNNEL_CREDENTIALS_FILE"
@@ -121,6 +127,11 @@ jobs:
               raise SystemExit("Video staging worker must remain bounded to 256 MiB and 32 PIDs")
           if worker.get("ports") or "8789" not in worker.get("expose", []):
               raise SystemExit("Video staging worker must remain private on container port 8789")
+          worker_env=worker.get("environment", {})
+          worker_secrets=worker.get("secrets", [])
+          worker_secret_sources={s if isinstance(s, str) else s.get("source") for s in worker_secrets if isinstance(s, (str, dict))}
+          if "video_ingest_hmac_key" not in worker_secret_sources or "VIDEO_INGEST_HMAC_KEY_FILE" not in worker_env:
+              raise SystemExit("Video staging worker must receive its dedicated HMAC key only through a mounted secret")
           if not any(v.get("source") == "/data/blueski-video-ingest/spool" for v in worker.get("volumes", [])):
               raise SystemExit("Video spool must use the persistent /data filesystem")
           if journal.get("read_only") is not True or journal.get("cap_drop") != ["ALL"] or journal.get("user") != "10002:10002":
@@ -134,8 +145,8 @@ jobs:
               raise SystemExit("Public snapshots must use a separate bounded state file, never the journal command state file")
           journal_secrets=journal.get("secrets", [])
           journal_secret_sources={s if isinstance(s, str) else s.get("source") for s in journal_secrets if isinstance(s, (str, dict))}
-          if not {"d1_journal_access_client_id", "d1_journal_access_client_secret"}.issubset(journal_secret_sources) or not {"D1_JOURNAL_ACCESS_CLIENT_ID_FILE", "D1_JOURNAL_ACCESS_CLIENT_SECRET_FILE"}.issubset(journal_env):
-              raise SystemExit("D1 journal must receive both scoped Access service-token credentials only through mounted secrets")
+          if not {"d1_journal_access_client_id", "d1_journal_access_client_secret", "d1_journal_hmac_key"}.issubset(journal_secret_sources) or not {"D1_JOURNAL_ACCESS_CLIENT_ID_FILE", "D1_JOURNAL_ACCESS_CLIENT_SECRET_FILE", "D1_JOURNAL_HMAC_KEY_FILE"}.issubset(journal_env):
+              raise SystemExit("D1 journal must receive its scoped HMAC key and both Access service-token credentials only through mounted secrets")
           if gateway.get("read_only") is not True or gateway.get("cap_drop") != ["ALL"] or gateway.get("user") != "10003:10003":
               raise SystemExit("Continuity gateway must be non-root, read-only and drop all capabilities")
           if gateway.get("mem_limit") not in ("100663296", 100663296) or gateway.get("pids_limit") != 16:

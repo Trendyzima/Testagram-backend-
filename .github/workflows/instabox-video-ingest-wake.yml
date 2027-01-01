@@ -237,8 +237,10 @@ jobs:
         env:
           VIDEO_INGEST_ACCESS_CLIENT_ID: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_ID }}
           VIDEO_INGEST_ACCESS_CLIENT_SECRET: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_SECRET }}
+          VIDEO_INGEST_HMAC_KEY: ${{ secrets.VIDEO_INGEST_HMAC_KEY }}
           D1_JOURNAL_ACCESS_CLIENT_ID: ${{ secrets.D1_JOURNAL_ACCESS_CLIENT_ID }}
           D1_JOURNAL_ACCESS_CLIENT_SECRET: ${{ secrets.D1_JOURNAL_ACCESS_CLIENT_SECRET }}
+          D1_JOURNAL_HMAC_KEY: ${{ secrets.D1_JOURNAL_HMAC_KEY }}
           CLOUDFLARE_TUNNEL_ID: ${{ vars.CLOUDFLARE_TUNNEL_ID }}
           CLOUDFLARE_TUNNEL_CREDENTIALS_JSON: ${{ secrets.CLOUDFLARE_TUNNEL_CREDENTIALS_JSON }}
           FEDERATION_RELAY_ENABLED: ${{ vars.FEDERATION_RELAY_ENABLED || 'false' }}
@@ -249,13 +251,17 @@ jobs:
           set -euo pipefail
           python3 - <<'PY'
           import json, os
-          names = ("VIDEO_INGEST_ACCESS_CLIENT_ID", "VIDEO_INGEST_ACCESS_CLIENT_SECRET",
-                   "D1_JOURNAL_ACCESS_CLIENT_ID", "D1_JOURNAL_ACCESS_CLIENT_SECRET")
+          names = ("VIDEO_INGEST_ACCESS_CLIENT_ID", "VIDEO_INGEST_ACCESS_CLIENT_SECRET", "VIDEO_INGEST_HMAC_KEY",
+                   "D1_JOURNAL_ACCESS_CLIENT_ID", "D1_JOURNAL_ACCESS_CLIENT_SECRET", "D1_JOURNAL_HMAC_KEY")
           values = {name: os.environ.get(name, "") for name in names}
           if any(not value.strip() or any(ch.isspace() for ch in value) for value in values.values()):
               raise SystemExit("Video-ingest and D1-journal Access credentials must all be present and contain no whitespace.")
           if len(values["VIDEO_INGEST_ACCESS_CLIENT_SECRET"]) < 20 or len(values["D1_JOURNAL_ACCESS_CLIENT_SECRET"]) < 20:
               raise SystemExit("Access client secrets must be at least 20 characters.")
+          if len(values["VIDEO_INGEST_HMAC_KEY"].encode()) < 32 or len(values["D1_JOURNAL_HMAC_KEY"].encode()) < 32:
+              raise SystemExit("Journal and video-ingest HMAC keys must each contain at least 32 bytes.")
+          if values["VIDEO_INGEST_HMAC_KEY"] == values["D1_JOURNAL_HMAC_KEY"]:
+              raise SystemExit("Journal and video-ingest HMAC keys must be distinct.")
           if values["VIDEO_INGEST_ACCESS_CLIENT_ID"] == values["D1_JOURNAL_ACCESS_CLIENT_ID"] or values["VIDEO_INGEST_ACCESS_CLIENT_SECRET"] == values["D1_JOURNAL_ACCESS_CLIENT_SECRET"]:
               raise SystemExit("Video-ingest and D1-journal Access service tokens must be separately scoped.")
           tunnel_id = os.environ.get("CLOUDFLARE_TUNNEL_ID", "")
@@ -282,8 +288,10 @@ jobs:
         env:
           VIDEO_INGEST_ACCESS_CLIENT_ID: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_ID }}
           VIDEO_INGEST_ACCESS_CLIENT_SECRET: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_SECRET }}
+          VIDEO_INGEST_HMAC_KEY: ${{ secrets.VIDEO_INGEST_HMAC_KEY }}
           D1_JOURNAL_ACCESS_CLIENT_ID: ${{ secrets.D1_JOURNAL_ACCESS_CLIENT_ID }}
           D1_JOURNAL_ACCESS_CLIENT_SECRET: ${{ secrets.D1_JOURNAL_ACCESS_CLIENT_SECRET }}
+          D1_JOURNAL_HMAC_KEY: ${{ secrets.D1_JOURNAL_HMAC_KEY }}
           CLOUDFLARE_TUNNEL_ID: ${{ vars.CLOUDFLARE_TUNNEL_ID }}
           CLOUDFLARE_TUNNEL_CREDENTIALS_JSON: ${{ secrets.CLOUDFLARE_TUNNEL_CREDENTIALS_JSON }}
           FEDERATION_RELAY_ENABLED: ${{ vars.FEDERATION_RELAY_ENABLED || 'false' }}
@@ -298,8 +306,10 @@ jobs:
           tunnel_hash="$(printf '%s' "$CLOUDFLARE_TUNNEL_CREDENTIALS_JSON" | sha256sum | awk '{print $1}')"
           video_id_hash="$(printf '%s' "$VIDEO_INGEST_ACCESS_CLIENT_ID" | sha256sum | awk '{print $1}')"
           video_secret_hash="$(printf '%s' "$VIDEO_INGEST_ACCESS_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
+          video_hmac_hash="$(printf '%s' "$VIDEO_INGEST_HMAC_KEY" | sha256sum | awk '{print $1}')"
           journal_id_hash="$(printf '%s' "$D1_JOURNAL_ACCESS_CLIENT_ID" | sha256sum | awk '{print $1}')"
           journal_secret_hash="$(printf '%s' "$D1_JOURNAL_ACCESS_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
+          journal_hmac_hash="$(printf '%s' "$D1_JOURNAL_HMAC_KEY" | sha256sum | awk '{print $1}')"
           relay_key_hash=""
           relay_id_hash=""
           relay_secret_hash=""
@@ -308,7 +318,7 @@ jobs:
             relay_id_hash="$(printf '%s' "$FEDERATION_RELAY_ACCESS_CLIENT_ID" | sha256sum | awk '{print $1}')"
             relay_secret_hash="$(printf '%s' "$FEDERATION_RELAY_ACCESS_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
           fi
-          release_hash="$({ sha256sum docker-compose.yml scripts/prepare-instabox-video-ingest-storage.sh; printf '%s\n' "$CLOUDFLARE_TUNNEL_ID" "$tunnel_hash" "$video_id_hash" "$video_secret_hash" "$journal_id_hash" "$journal_secret_hash" "$FEDERATION_RELAY_ENABLED" "$relay_key_hash" "$relay_id_hash" "$relay_secret_hash" "video-image=$VIDEO_IMAGE_REF" "journal-image=$JOURNAL_IMAGE_REF" "gateway-image=$GATEWAY_IMAGE_REF" "tunnel-ingress=ingest.blueski.top->http://video-feed-ingest:8788" "compose-cli=5.8.1"; } | sha256sum | awk '{print $1}')"
+          release_hash="$({ sha256sum docker-compose.yml scripts/prepare-instabox-video-ingest-storage.sh; printf '%s\n' "$CLOUDFLARE_TUNNEL_ID" "$tunnel_hash" "$video_id_hash" "$video_secret_hash" "$video_hmac_hash" "$journal_id_hash" "$journal_secret_hash" "$journal_hmac_hash" "$FEDERATION_RELAY_ENABLED" "$relay_key_hash" "$relay_id_hash" "$relay_secret_hash" "video-image=$VIDEO_IMAGE_REF" "journal-image=$JOURNAL_IMAGE_REF" "gateway-image=$GATEWAY_IMAGE_REF" "tunnel-ingress=ingest.blueski.top->http://video-feed-ingest:8788" "compose-cli=5.8.1"; } | sha256sum | awk '{print $1}')"
           echo "release_sha=$release_hash" >> "$GITHUB_OUTPUT"
       - name: Check whether the complete continuity stack and tunnel are already healthy
         id: stack
@@ -343,8 +353,10 @@ jobs:
         env:
           VIDEO_INGEST_ACCESS_CLIENT_ID: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_ID }}
           VIDEO_INGEST_ACCESS_CLIENT_SECRET: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_SECRET }}
+          VIDEO_INGEST_HMAC_KEY: ${{ secrets.VIDEO_INGEST_HMAC_KEY }}
           D1_JOURNAL_ACCESS_CLIENT_ID: ${{ secrets.D1_JOURNAL_ACCESS_CLIENT_ID }}
           D1_JOURNAL_ACCESS_CLIENT_SECRET: ${{ secrets.D1_JOURNAL_ACCESS_CLIENT_SECRET }}
+          D1_JOURNAL_HMAC_KEY: ${{ secrets.D1_JOURNAL_HMAC_KEY }}
           CLOUDFLARE_TUNNEL_ID: ${{ vars.CLOUDFLARE_TUNNEL_ID }}
           CLOUDFLARE_TUNNEL_CREDENTIALS_JSON: ${{ secrets.CLOUDFLARE_TUNNEL_CREDENTIALS_JSON }}
           FEDERATION_RELAY_ENABLED: ${{ vars.FEDERATION_RELAY_ENABLED || 'false' }}
@@ -400,19 +412,23 @@ jobs:
 
           video_id_file="$RUNNER_TEMP/blueski-video-access-id"
           video_secret_file="$RUNNER_TEMP/blueski-video-access-secret"
+          video_hmac_file="$RUNNER_TEMP/blueski-video-hmac-key"
           journal_id_file="$RUNNER_TEMP/blueski-journal-access-id"
           journal_secret_file="$RUNNER_TEMP/blueski-journal-access-secret"
+          journal_hmac_file="$RUNNER_TEMP/blueski-journal-hmac-key"
           tunnel_credentials_file="$RUNNER_TEMP/blueski-cloudflare-tunnel-credentials.json"
           tunnel_config_file="$RUNNER_TEMP/blueski-cloudflared-config.yml"
           relay_key_file="$RUNNER_TEMP/blueski-federation-relay-hmac-key"
           relay_id_file="$RUNNER_TEMP/blueski-federation-relay-access-id"
           relay_secret_file="$RUNNER_TEMP/blueski-federation-relay-access-secret"
           env_file="$RUNNER_TEMP/blueski-video-ingest.env"
-          trap 'rm -f "$video_id_file" "$video_secret_file" "$journal_id_file" "$journal_secret_file" "$tunnel_credentials_file" "$tunnel_config_file" "$relay_key_file" "$relay_id_file" "$relay_secret_file" "$env_file"' EXIT
+          trap 'rm -f "$video_id_file" "$video_secret_file" "$video_hmac_file" "$journal_id_file" "$journal_secret_file" "$journal_hmac_file" "$tunnel_credentials_file" "$tunnel_config_file" "$relay_key_file" "$relay_id_file" "$relay_secret_file" "$env_file"' EXIT
           printf '%s' "$VIDEO_INGEST_ACCESS_CLIENT_ID" > "$video_id_file"
           printf '%s' "$VIDEO_INGEST_ACCESS_CLIENT_SECRET" > "$video_secret_file"
+          printf '%s' "$VIDEO_INGEST_HMAC_KEY" > "$video_hmac_file"
           printf '%s' "$D1_JOURNAL_ACCESS_CLIENT_ID" > "$journal_id_file"
           printf '%s' "$D1_JOURNAL_ACCESS_CLIENT_SECRET" > "$journal_secret_file"
+          printf '%s' "$D1_JOURNAL_HMAC_KEY" > "$journal_hmac_file"
           printf '%s' "$CLOUDFLARE_TUNNEL_CREDENTIALS_JSON" > "$tunnel_credentials_file"
           cat > "$tunnel_config_file" <<EOF
           tunnel: $CLOUDFLARE_TUNNEL_ID
@@ -422,7 +438,7 @@ jobs:
               service: http://video-feed-ingest:8788
             - service: http_status:404
           EOF
-          chmod 0600 "$video_id_file" "$video_secret_file" "$journal_id_file" "$journal_secret_file" "$tunnel_credentials_file" "$tunnel_config_file"
+          chmod 0600 "$video_id_file" "$video_secret_file" "$video_hmac_file" "$journal_id_file" "$journal_secret_file" "$journal_hmac_file" "$tunnel_credentials_file" "$tunnel_config_file"
           if [[ "$FEDERATION_RELAY_ENABLED" == "true" ]]; then
             printf '%s' "$FEDERATION_RELAY_HMAC_KEY" > "$relay_key_file"
             printf '%s' "$FEDERATION_RELAY_ACCESS_CLIENT_ID" > "$relay_id_file"
@@ -440,8 +456,10 @@ jobs:
           D1_JOURNAL_STATE_HOST_DIR=/data/blueski-d1-journal
           D1_JOURNAL_ACCESS_CLIENT_ID_FILE=/data/blueski-d1-journal/access_client_id
           D1_JOURNAL_ACCESS_CLIENT_SECRET_FILE=/data/blueski-d1-journal/access_client_secret
+          D1_JOURNAL_HMAC_KEY_FILE=/data/blueski-d1-journal/hmac_key
           VIDEO_INGEST_ACCESS_CLIENT_ID_FILE=/data/blueski-video-ingest/access_client_id
           VIDEO_INGEST_ACCESS_CLIENT_SECRET_FILE=/data/blueski-video-ingest/access_client_secret
+          VIDEO_INGEST_HMAC_KEY_FILE=/data/blueski-video-ingest/hmac_key
           CLOUDFLARE_TUNNEL_ID=$CLOUDFLARE_TUNNEL_ID
           CLOUDFLARE_TUNNEL_CREDENTIALS_FILE=/data/blueski-video-ingest/cloudflare_tunnel_credentials.json
           CLOUDFLARE_TUNNEL_CONFIG_FILE=/data/blueski-video-ingest/cloudflared-config.yml
@@ -453,8 +471,10 @@ jobs:
           chmod 0600 "$env_file"
           instabox cp "$video_id_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/access_client_id"
           instabox cp "$video_secret_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/access_client_secret"
+          instabox cp "$video_hmac_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/hmac_key"
           instabox cp "$journal_id_file" "$INSTABOX_MACHINE_NAME:/data/blueski-d1-journal/access_client_id"
           instabox cp "$journal_secret_file" "$INSTABOX_MACHINE_NAME:/data/blueski-d1-journal/access_client_secret"
+          instabox cp "$journal_hmac_file" "$INSTABOX_MACHINE_NAME:/data/blueski-d1-journal/hmac_key"
           instabox cp "$tunnel_credentials_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/cloudflare_tunnel_credentials.json"
           instabox cp "$tunnel_config_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/cloudflared-config.yml"
           if [[ "$FEDERATION_RELAY_ENABLED" == "true" ]]; then
@@ -466,7 +486,7 @@ jobs:
           instabox cp docker-compose.yml "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/docker-compose.yml"
           instabox exec "$INSTABOX_MACHINE_NAME" -- bash -lc '
             set -euo pipefail
-            chmod 0400 /data/blueski-video-ingest/access_client_id /data/blueski-video-ingest/access_client_secret /data/blueski-d1-journal/access_client_id /data/blueski-d1-journal/access_client_secret /data/blueski-video-ingest/cloudflare_tunnel_credentials.json /data/blueski-video-ingest/cloudflared-config.yml
+            chmod 0400 /data/blueski-video-ingest/access_client_id /data/blueski-video-ingest/access_client_secret /data/blueski-video-ingest/hmac_key /data/blueski-d1-journal/access_client_id /data/blueski-d1-journal/access_client_secret /data/blueski-d1-journal/hmac_key /data/blueski-video-ingest/cloudflare_tunnel_credentials.json /data/blueski-video-ingest/cloudflared-config.yml
             for file in federation_relay_hmac_key federation_relay_access_client_id federation_relay_access_client_secret; do
               path="/data/blueski-video-ingest/$file"
               if [[ ! -e "$path" ]]; then install -m 0400 /dev/null "$path"; fi
@@ -526,6 +546,7 @@ jobs:
           REQUESTED_AT: ${{ needs.check.outputs.requested_at }}
           VIDEO_INGEST_ACCESS_CLIENT_ID: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_ID }}
           VIDEO_INGEST_ACCESS_CLIENT_SECRET: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_SECRET }}
+          VIDEO_INGEST_HMAC_KEY: ${{ secrets.VIDEO_INGEST_HMAC_KEY }}
         shell: bash
         run: |
           set -euo pipefail
@@ -534,11 +555,26 @@ jobs:
           print(json.dumps({"request_id": os.environ["REQUEST_ID"], "requested_at": os.environ["REQUESTED_AT"]}, separators=(",", ":")))
           PY
           read -r TIMESTAMP NONCE <<< "$(python3 -c 'import time,uuid; print(int(time.time()), uuid.uuid4().hex)')"
+          export TIMESTAMP NONCE
+          SIGNATURE="$(python3 - <<'PY'
+          import hashlib, hmac, os
+          body = open("wake-ack.json", "rb").read()
+          canonical = "\n".join([
+              "POST",
+              "/api/internal/instabox/wake/ack",
+              os.environ["TIMESTAMP"],
+              os.environ["NONCE"],
+              hashlib.sha256(body).hexdigest(),
+          ])
+          print(hmac.new(os.environ["VIDEO_INGEST_HMAC_KEY"].encode(), canonical.encode(), hashlib.sha256).hexdigest())
+          PY
+          )"
           curl --fail --silent --show-error --max-time 12 \
             --request POST "https://api.blueski.top/api/internal/instabox/wake/ack" \
             --header "Content-Type: application/json" \
             --header "X-Testagram-Timestamp: $TIMESTAMP" \
             --header "X-Testagram-Nonce: $NONCE" \
+            --header "X-Testagram-Signature: $SIGNATURE" \
             --header "CF-Access-Client-Id: $VIDEO_INGEST_ACCESS_CLIENT_ID" \
             --header "CF-Access-Client-Secret: $VIDEO_INGEST_ACCESS_CLIENT_SECRET" \
             --data-binary @wake-ack.json

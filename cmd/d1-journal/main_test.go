@@ -18,6 +18,7 @@ import (
 
 const testAccessClientID = "testagram-access-client"
 const testAccessClientSecret = "0123456789abcdef0123456789abcdef"
+const testJournalHMACKey = "journal-hmac-test-key-0123456789abcdef0123456789"
 
 func accessRequest(t *testing.T, method, path string, body []byte, nonce string, now time.Time) *http.Request {
 	t.Helper()
@@ -25,6 +26,7 @@ func accessRequest(t *testing.T, method, path string, body []byte, nonce string,
 	ts := strconv.FormatInt(now.Unix(), 10)
 	req.Header.Set("X-Testagram-Timestamp", ts)
 	req.Header.Set("X-Testagram-Nonce", nonce)
+	req.Header.Set("X-Testagram-Signature", journalRequestSignature([]byte(testJournalHMACKey), method, path, ts, nonce, body))
 	req.Header.Set("CF-Access-Client-Id", testAccessClientID)
 	req.Header.Set("CF-Access-Client-Secret", testAccessClientSecret)
 	return req
@@ -119,13 +121,13 @@ func TestExpiredPendingCommandStillLeasesForD1RecoveryCheck(t *testing.T) {
 	}
 }
 
-func TestAccessAuthenticatedCommandLeaseAndAck(t *testing.T) {
+func TestHMACAndAccessAuthenticatedCommandLeaseAndAck(t *testing.T) {
 	store, err := openJournal(filepath.Join(t.TempDir(), "state.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	h := handlers(store, testAccessClientID, testAccessClientSecret, nil)
+	h := handlers(store, testJournalHMACKey, testAccessClientID, testAccessClientSecret, nil)
 	now := time.Now().UTC()
 	input := testInput(now)
 	body, _ := json.Marshal(input)
@@ -159,7 +161,7 @@ func TestNonceReplayRejected(t *testing.T) {
 	defer store.Close()
 	now := time.Now().UTC()
 	body, _ := json.Marshal(testInput(now))
-	h := handlers(store, testAccessClientID, testAccessClientSecret, nil)
+	h := handlers(store, testJournalHMACKey, testAccessClientID, testAccessClientSecret, nil)
 	req := accessRequest(t, http.MethodPost, "/v1/journal/commands", body, "nonce_replay_123456", now)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -182,7 +184,7 @@ func TestJournalRejectsInvalidSignatureAndExpiredCommand(t *testing.T) {
 	defer store.Close()
 	now := time.Now().UTC()
 	body, _ := json.Marshal(testInput(now))
-	h := handlers(store, testAccessClientID, testAccessClientSecret, nil)
+	h := handlers(store, testJournalHMACKey, testAccessClientID, testAccessClientSecret, nil)
 	req := accessRequest(t, http.MethodPost, "/v1/journal/commands", body, "nonce_bad_sig_123456", now)
 	req.Header.Set("CF-Access-Client-Secret", strings.Repeat("0", 32))
 	rec := httptest.NewRecorder()
@@ -528,6 +530,26 @@ func TestBloggerGrantCommandLifetimeMatchesBoundedJournalRetention(t *testing.T)
 	in.ExpiresAt++
 	if err := validateCommand(in, now); err == nil {
 		t.Fatal("command lifetime beyond journal retention must be rejected")
+	}
+}
+
+func TestJournalRejectsInvalidHMACSignature(t *testing.T) {
+	store, err := openJournal(filepath.Join(t.TempDir(), "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	now := time.Now().UTC()
+	body, err := json.Marshal(testInput(now))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := accessRequest(t, http.MethodPost, "/v1/journal/commands", body, "nonce_bad_hmac_123456", now)
+	req.Header.Set("X-Testagram-Signature", strings.Repeat("0", 64))
+	recorder := httptest.NewRecorder()
+	handlers(store, testJournalHMACKey, testAccessClientID, testAccessClientSecret, nil).ServeHTTP(recorder, req)
+	if recorder.Code != http.StatusUnauthorized {
+		t.Fatalf("bad HMAC status=%d", recorder.Code)
 	}
 }
 

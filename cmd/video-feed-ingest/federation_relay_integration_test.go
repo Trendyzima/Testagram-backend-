@@ -18,6 +18,7 @@ func TestOptionalFederationRelayIsDisabledByDefault(t *testing.T) {
 		SpoolMaxFiles:      4,
 		AccessClientID:     "video-access-id",
 		AccessClientSecret: "video-access-secret-0123456789",
+		HMACSecret:         []byte("video-ingest-hmac-secret-0123456789abcdef"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -39,6 +40,7 @@ func TestOptionalFederationRelayUsesSeparateHMACAndAccessCredentials(t *testing.
 		SpoolMaxFiles:                     4,
 		AccessClientID:                    "video-access-id",
 		AccessClientSecret:                "video-access-secret-0123456789",
+		HMACSecret:                        []byte("video-ingest-hmac-secret-0123456789abcdef"),
 		FederationRelayEnabled:            true,
 		FederationRelaySpoolDir:           t.TempDir(),
 		FederationRelayHMACSecret:         relayKey,
@@ -90,6 +92,7 @@ func TestOptionalFederationRelayRejectsReusedVideoIngestAccessToken(t *testing.T
 		SpoolMaxFiles:                     4,
 		AccessClientID:                    accessID,
 		AccessClientSecret:                accessSecret,
+		HMACSecret:                        []byte("video-ingest-hmac-secret-0123456789abcdef"),
 		FederationRelayEnabled:            true,
 		FederationRelaySpoolDir:           t.TempDir(),
 		FederationRelayHMACSecret:         key,

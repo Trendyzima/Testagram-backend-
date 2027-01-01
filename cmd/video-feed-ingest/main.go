@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
@@ -51,6 +52,7 @@ type Config struct {
 	SpoolMaxFiles      int
 	AccessClientID     string
 	AccessClientSecret string
+	HMACSecret         []byte
 	FeedBaseURL        string
 
 	FederationRelayEnabled            bool
@@ -392,8 +394,8 @@ type Server struct {
 }
 
 func NewServer(cfg Config) (*Server, error) {
-	if cfg.AccessClientID == "" || len(cfg.AccessClientSecret) < 20 {
-		return nil, errors.New("video ingest requires dedicated Cloudflare Access credentials")
+	if cfg.AccessClientID == "" || len(cfg.AccessClientSecret) < 20 || len(cfg.HMACSecret) < 32 {
+		return nil, errors.New("video ingest requires HMAC and dedicated Cloudflare Access credentials")
 	}
 	if cfg.FeedBaseURL == "" {
 		cfg.FeedBaseURL = "https://www.blogger.com/feeds"
@@ -419,6 +421,9 @@ func NewServer(cfg Config) (*Server, error) {
 		if subtle.ConstantTimeCompare([]byte(cfg.FederationRelayAccessClientID), []byte(cfg.AccessClientID)) == 1 ||
 			subtle.ConstantTimeCompare([]byte(cfg.FederationRelayAccessClientSecret), []byte(cfg.AccessClientSecret)) == 1 {
 			return nil, errors.New("Federation relay Access credentials must be distinct from video-ingest credentials")
+		}
+		if hmac.Equal(cfg.HMACSecret, cfg.FederationRelayHMACSecret) {
+			return nil, errors.New("Federation relay HMAC key must be distinct from video-ingest HMAC key")
 		}
 		relaySpool, err := federationrelay.NewSpool(cfg.FederationRelaySpoolDir, federationrelay.MaxSpoolBytes, federationrelay.MaxRecords)
 		if err != nil {
@@ -447,7 +452,18 @@ func NewServer(cfg Config) (*Server, error) {
 	return server, nil
 }
 
-func (s *Server) authenticate(r *http.Request, now time.Time) bool {
+func videoIngestRequestSignature(secret []byte, method, path, timestamp, nonce string, body []byte) string {
+	bodyDigest := sha256.Sum256(body)
+	canonical := strings.Join([]string{strings.ToUpper(method), path, timestamp, nonce, hex.EncodeToString(bodyDigest[:])}, "\n")
+	mac := hmac.New(sha256.New, secret)
+	_, _ = mac.Write([]byte(canonical))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func (s *Server) authenticate(r *http.Request, body []byte, now time.Time) bool {
+	if len(s.cfg.HMACSecret) < 32 {
+		return false
+	}
 	clientID := r.Header.Get("CF-Access-Client-Id")
 	clientSecret := r.Header.Get("CF-Access-Client-Secret")
 	if subtle.ConstantTimeCompare([]byte(clientID), []byte(s.cfg.AccessClientID)) != 1 ||
@@ -462,6 +478,14 @@ func (s *Server) authenticate(r *http.Request, now time.Time) bool {
 	}
 	requestTime := time.Unix(unix, 0)
 	if requestTime.Before(now.Add(-signatureSkew)) || requestTime.After(now.Add(signatureSkew)) {
+		return false
+	}
+	provided := strings.ToLower(r.Header.Get("X-Testagram-Signature"))
+	if len(provided) != sha256.Size*2 {
+		return false
+	}
+	expected := videoIngestRequestSignature(s.cfg.HMACSecret, r.Method, r.URL.Path, ts, nonce, body)
+	if !hmac.Equal([]byte(provided), []byte(expected)) {
 		return false
 	}
 	s.nonceMu.Lock()
@@ -516,7 +540,7 @@ func (s *Server) handleJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now()
-	if !s.authenticate(r, now) {
+	if !s.authenticate(r, body, now) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -601,7 +625,7 @@ func (s *Server) handleJobDelete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "delete body must be empty", http.StatusBadRequest)
 		return
 	}
-	if !s.authenticate(r, time.Now()) {
+	if !s.authenticate(r, body, time.Now()) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -873,8 +897,12 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	if accessClientID == "" || accessClientSecret == "" {
-		return errors.New("VIDEO_INGEST_ACCESS_CLIENT_ID and VIDEO_INGEST_ACCESS_CLIENT_SECRET are required")
+	hmacSecret, err := loadOptionalRelaySecret("VIDEO_INGEST_HMAC_KEY", "VIDEO_INGEST_HMAC_KEY_FILE")
+	if err != nil {
+		return err
+	}
+	if accessClientID == "" || accessClientSecret == "" || len(hmacSecret) < 32 {
+		return errors.New("VIDEO_INGEST_HMAC_KEY and dedicated Access client ID/secret are required")
 	}
 	relaySetting := strings.ToLower(strings.TrimSpace(os.Getenv("FEDERATION_RELAY_ENABLED")))
 	if relaySetting != "" && relaySetting != "true" && relaySetting != "false" {
@@ -888,6 +916,7 @@ func run() error {
 		SpoolMaxFiles:           int(envInt("INGEST_SPOOL_MAX_FILES", 100)),
 		AccessClientID:          accessClientID,
 		AccessClientSecret:      accessClientSecret,
+		HMACSecret:              hmacSecret,
 		FederationRelayEnabled:  relayEnabled,
 		FederationRelaySpoolDir: env("FEDERATION_RELAY_SPOOL_DIR", "/data/blueski-federation-relay/spool"),
 		FederationRelayMainURL:  env("FEDERATION_RELAY_MAIN_URL", "https://api.blueski.top"),
