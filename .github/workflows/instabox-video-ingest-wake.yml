@@ -237,8 +237,10 @@ jobs:
         env:
           VIDEO_INGEST_ACCESS_CLIENT_ID: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_ID }}
           VIDEO_INGEST_ACCESS_CLIENT_SECRET: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_SECRET }}
+          VIDEO_INGEST_HMAC_KEY: ${{ secrets.VIDEO_INGEST_HMAC_KEY }}
           D1_JOURNAL_ACCESS_CLIENT_ID: ${{ secrets.D1_JOURNAL_ACCESS_CLIENT_ID }}
           D1_JOURNAL_ACCESS_CLIENT_SECRET: ${{ secrets.D1_JOURNAL_ACCESS_CLIENT_SECRET }}
+          D1_JOURNAL_HMAC_KEY: ${{ secrets.D1_JOURNAL_HMAC_KEY }}
           CLOUDFLARE_TUNNEL_ID: ${{ vars.CLOUDFLARE_TUNNEL_ID }}
           CLOUDFLARE_TUNNEL_CREDENTIALS_JSON: ${{ secrets.CLOUDFLARE_TUNNEL_CREDENTIALS_JSON }}
           FEDERATION_RELAY_ENABLED: ${{ vars.FEDERATION_RELAY_ENABLED || 'false' }}
@@ -249,13 +251,17 @@ jobs:
           set -euo pipefail
           python3 - <<'PY'
           import json, os
-          names = ("VIDEO_INGEST_ACCESS_CLIENT_ID", "VIDEO_INGEST_ACCESS_CLIENT_SECRET",
-                   "D1_JOURNAL_ACCESS_CLIENT_ID", "D1_JOURNAL_ACCESS_CLIENT_SECRET")
+          names = ("VIDEO_INGEST_ACCESS_CLIENT_ID", "VIDEO_INGEST_ACCESS_CLIENT_SECRET", "VIDEO_INGEST_HMAC_KEY",
+                   "D1_JOURNAL_ACCESS_CLIENT_ID", "D1_JOURNAL_ACCESS_CLIENT_SECRET", "D1_JOURNAL_HMAC_KEY")
           values = {name: os.environ.get(name, "") for name in names}
           if any(not value.strip() or any(ch.isspace() for ch in value) for value in values.values()):
               raise SystemExit("Video-ingest and D1-journal Access credentials must all be present and contain no whitespace.")
           if len(values["VIDEO_INGEST_ACCESS_CLIENT_SECRET"]) < 20 or len(values["D1_JOURNAL_ACCESS_CLIENT_SECRET"]) < 20:
               raise SystemExit("Access client secrets must be at least 20 characters.")
+          if len(values["VIDEO_INGEST_HMAC_KEY"].encode()) < 32 or len(values["D1_JOURNAL_HMAC_KEY"].encode()) < 32:
+              raise SystemExit("Journal and video-ingest HMAC keys must each contain at least 32 bytes.")
+          if values["VIDEO_INGEST_HMAC_KEY"] == values["D1_JOURNAL_HMAC_KEY"]:
+              raise SystemExit("Journal and video-ingest HMAC keys must be distinct.")
           if values["VIDEO_INGEST_ACCESS_CLIENT_ID"] == values["D1_JOURNAL_ACCESS_CLIENT_ID"] or values["VIDEO_INGEST_ACCESS_CLIENT_SECRET"] == values["D1_JOURNAL_ACCESS_CLIENT_SECRET"]:
               raise SystemExit("Video-ingest and D1-journal Access service tokens must be separately scoped.")
           tunnel_id = os.environ.get("CLOUDFLARE_TUNNEL_ID", "")
@@ -282,8 +288,10 @@ jobs:
         env:
           VIDEO_INGEST_ACCESS_CLIENT_ID: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_ID }}
           VIDEO_INGEST_ACCESS_CLIENT_SECRET: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_SECRET }}
+          VIDEO_INGEST_HMAC_KEY: ${{ secrets.VIDEO_INGEST_HMAC_KEY }}
           D1_JOURNAL_ACCESS_CLIENT_ID: ${{ secrets.D1_JOURNAL_ACCESS_CLIENT_ID }}
           D1_JOURNAL_ACCESS_CLIENT_SECRET: ${{ secrets.D1_JOURNAL_ACCESS_CLIENT_SECRET }}
+          D1_JOURNAL_HMAC_KEY: ${{ secrets.D1_JOURNAL_HMAC_KEY }}
           CLOUDFLARE_TUNNEL_ID: ${{ vars.CLOUDFLARE_TUNNEL_ID }}
           CLOUDFLARE_TUNNEL_CREDENTIALS_JSON: ${{ secrets.CLOUDFLARE_TUNNEL_CREDENTIALS_JSON }}
           FEDERATION_RELAY_ENABLED: ${{ vars.FEDERATION_RELAY_ENABLED || 'false' }}
@@ -298,8 +306,12 @@ jobs:
           tunnel_hash="$(printf '%s' "$CLOUDFLARE_TUNNEL_CREDENTIALS_JSON" | sha256sum | awk '{print $1}')"
           video_id_hash="$(printf '%s' "$VIDEO_INGEST_ACCESS_CLIENT_ID" | sha256sum | awk '{print $1}')"
           video_secret_hash="$(printf '%s' "$VIDEO_INGEST_ACCESS_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
+          video_hmac_hash="$(printf '%s' "$VIDEO_INGEST_HMAC_KEY" | sha256sum | awk '{print           video_secret_hash="$(printf '%s' "$VIDEO_INGEST_ACCESS_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
+}')"
           journal_id_hash="$(printf '%s' "$D1_JOURNAL_ACCESS_CLIENT_ID" | sha256sum | awk '{print $1}')"
           journal_secret_hash="$(printf '%s' "$D1_JOURNAL_ACCESS_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
+          journal_hmac_hash="$(printf '%s' "$D1_JOURNAL_HMAC_KEY" | sha256sum | awk '{print           journal_secret_hash="$(printf '%s' "$D1_JOURNAL_ACCESS_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
+}')"
           relay_key_hash=""
           relay_id_hash=""
           relay_secret_hash=""
@@ -308,7 +320,7 @@ jobs:
             relay_id_hash="$(printf '%s' "$FEDERATION_RELAY_ACCESS_CLIENT_ID" | sha256sum | awk '{print $1}')"
             relay_secret_hash="$(printf '%s' "$FEDERATION_RELAY_ACCESS_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
           fi
-          release_hash="$({ sha256sum docker-compose.yml scripts/prepare-instabox-video-ingest-storage.sh; printf '%s\n' "$CLOUDFLARE_TUNNEL_ID" "$tunnel_hash" "$video_id_hash" "$video_secret_hash" "$journal_id_hash" "$journal_secret_hash" "$FEDERATION_RELAY_ENABLED" "$relay_key_hash" "$relay_id_hash" "$relay_secret_hash" "video-image=$VIDEO_IMAGE_REF" "journal-image=$JOURNAL_IMAGE_REF" "gateway-image=$GATEWAY_IMAGE_REF" "tunnel-ingress=ingest.blueski.top->http://video-feed-ingest:8788" "compose-cli=5.8.1"; } | sha256sum | awk '{print $1}')"
+          release_hash="$({ sha256sum docker-compose.yml scripts/prepare-instabox-video-ingest-storage.sh; printf '%s\n' "$CLOUDFLARE_TUNNEL_ID" "$tunnel_hash" "$video_id_hash" "$video_secret_hash" "$video_hmac_hash" "$journal_id_hash" "$journal_secret_hash" "$journal_hmac_hash" "$FEDERATION_RELAY_ENABLED" "$relay_key_hash" "$relay_id_hash" "$relay_secret_hash" "video-image=$VIDEO_IMAGE_REF" "journal-image=$JOURNAL_IMAGE_REF" "gateway-image=$GATEWAY_IMAGE_REF" "tunnel-ingress=ingest.blueski.top->http://video-feed-ingest:8788" "compose-cli=5.8.1"; } | sha256sum | awk '{print $1}')"
           echo "release_sha=$release_hash" >> "$GITHUB_OUTPUT"
       - name: Check whether the complete continuity stack and tunnel are already healthy
         id: stack
@@ -343,8 +355,10 @@ jobs:
         env:
           VIDEO_INGEST_ACCESS_CLIENT_ID: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_ID }}
           VIDEO_INGEST_ACCESS_CLIENT_SECRET: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_SECRET }}
+          VIDEO_INGEST_HMAC_KEY: ${{ secrets.VIDEO_INGEST_HMAC_KEY }}
           D1_JOURNAL_ACCESS_CLIENT_ID: ${{ secrets.D1_JOURNAL_ACCESS_CLIENT_ID }}
           D1_JOURNAL_ACCESS_CLIENT_SECRET: ${{ secrets.D1_JOURNAL_ACCESS_CLIENT_SECRET }}
+          D1_JOURNAL_HMAC_KEY: ${{ secrets.D1_JOURNAL_HMAC_KEY }}
           CLOUDFLARE_TUNNEL_ID: ${{ vars.CLOUDFLARE_TUNNEL_ID }}
           CLOUDFLARE_TUNNEL_CREDENTIALS_JSON: ${{ secrets.CLOUDFLARE_TUNNEL_CREDENTIALS_JSON }}
           FEDERATION_RELAY_ENABLED: ${{ vars.FEDERATION_RELAY_ENABLED || 'false' }}
@@ -526,6 +540,7 @@ jobs:
           REQUESTED_AT: ${{ needs.check.outputs.requested_at }}
           VIDEO_INGEST_ACCESS_CLIENT_ID: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_ID }}
           VIDEO_INGEST_ACCESS_CLIENT_SECRET: ${{ secrets.VIDEO_INGEST_ACCESS_CLIENT_SECRET }}
+          VIDEO_INGEST_HMAC_KEY: ${{ secrets.VIDEO_INGEST_HMAC_KEY }}
         shell: bash
         run: |
           set -euo pipefail
