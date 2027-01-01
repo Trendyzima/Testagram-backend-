@@ -569,3 +569,43 @@ func TestHealthStaysLiveWhileFullSpoolBecomesNotReady(t *testing.T) {
 		t.Fatalf("spool pressure must not cause liveness restart loops: %d", stillLive.Code)
 	}
 }
+
+func TestPublishOperationLocksSerializeSameKeyAndAllowDistinctKeys(t *testing.T) {
+	s := &Server{publishLocks: make(map[string]*publishKeyLock)}
+	unlockFirst := s.lockPublishOperation("same-operation-key")
+	sameStarted := make(chan struct{})
+	sameAcquired := make(chan struct{})
+	go func() {
+		close(sameStarted)
+		unlock := s.lockPublishOperation("same-operation-key")
+		close(sameAcquired)
+		unlock()
+	}()
+	<-sameStarted
+	select {
+	case <-sameAcquired:
+		unlockFirst()
+		t.Fatal("the same operation key must remain serialized")
+	case <-time.After(30 * time.Millisecond):
+	}
+
+	distinctAcquired := make(chan struct{})
+	go func() {
+		unlock := s.lockPublishOperation("different-operation-key")
+		close(distinctAcquired)
+		unlock()
+	}()
+	select {
+	case <-distinctAcquired:
+	case <-time.After(time.Second):
+		unlockFirst()
+		t.Fatal("a different operation key must not wait behind an unrelated publication")
+	}
+
+	unlockFirst()
+	select {
+	case <-sameAcquired:
+	case <-time.After(time.Second):
+		t.Fatal("the queued same-key operation did not acquire after release")
+	}
+}
