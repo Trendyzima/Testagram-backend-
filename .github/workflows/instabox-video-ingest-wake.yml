@@ -557,11 +557,25 @@ jobs:
           print(json.dumps({"request_id": os.environ["REQUEST_ID"], "requested_at": os.environ["REQUESTED_AT"]}, separators=(",", ":")))
           PY
           read -r TIMESTAMP NONCE <<< "$(python3 -c 'import time,uuid; print(int(time.time()), uuid.uuid4().hex)')"
+          SIGNATURE="$(python3 - <<'PY'
+          import hashlib, hmac, os
+          body = open("wake-ack.json", "rb").read()
+          canonical = "\\n".join([
+              "POST",
+              "/api/internal/instabox/wake/ack",
+              os.environ["TIMESTAMP"],
+              os.environ["NONCE"],
+              hashlib.sha256(body).hexdigest(),
+          ])
+          print(hmac.new(os.environ["VIDEO_INGEST_HMAC_KEY"].encode(), canonical.encode(), hashlib.sha256).hexdigest())
+          PY
+          )"
           curl --fail --silent --show-error --max-time 12 \
             --request POST "https://api.blueski.top/api/internal/instabox/wake/ack" \
             --header "Content-Type: application/json" \
             --header "X-Testagram-Timestamp: $TIMESTAMP" \
             --header "X-Testagram-Nonce: $NONCE" \
+            --header "X-Testagram-Signature: $SIGNATURE" \
             --header "CF-Access-Client-Id: $VIDEO_INGEST_ACCESS_CLIENT_ID" \
             --header "CF-Access-Client-Secret: $VIDEO_INGEST_ACCESS_CLIENT_SECRET" \
             --data-binary @wake-ack.json
