@@ -27,6 +27,7 @@ func testServer(t *testing.T) *Server {
 		SpoolMaxFiles:      10,
 		AccessClientID:     "video-ingest-client-id",
 		AccessClientSecret: "video-ingest-client-secret",
+		HMACSecret:         []byte("video-ingest-hmac-test-key-0123456789abcdef"),
 		FeedBaseURL:        "https://www.blogger.com/feeds",
 	})
 	if err != nil {
@@ -39,8 +40,10 @@ func accessRequest(s *Server, body []byte, now time.Time, nonce string) *http.Re
 	r := httptest.NewRequest(http.MethodPost, "/v1/jobs", bytes.NewReader(body))
 	ts := now.Unix()
 	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("X-Testagram-Timestamp", fmtInt(ts))
+	timestamp := fmtInt(ts)
+	r.Header.Set("X-Testagram-Timestamp", timestamp)
 	r.Header.Set("X-Testagram-Nonce", nonce)
+	r.Header.Set("X-Testagram-Signature", videoIngestRequestSignature(s.cfg.HMACSecret, r.Method, r.URL.Path, timestamp, nonce, body))
 	r.Header.Set("CF-Access-Client-Id", s.cfg.AccessClientID)
 	r.Header.Set("CF-Access-Client-Secret", s.cfg.AccessClientSecret)
 	return r
@@ -130,7 +133,7 @@ func TestAccessCredentialsAndNonceRejectUnauthorizedAndReplay(t *testing.T) {
 	now := time.Now()
 	body := []byte(`{"job_id":"job_1234567890123456","blog_id":"123456789012345"}`)
 	r := accessRequest(s, body, now, "nonce-123456789012345")
-	if !s.authenticate(r, now) {
+	if !s.authenticate(r, body, now) {
 		t.Fatal("valid Access service token rejected")
 	}
 	if s.authenticate(r, now) {
@@ -138,7 +141,7 @@ func TestAccessCredentialsAndNonceRejectUnauthorizedAndReplay(t *testing.T) {
 	}
 	r2 := accessRequest(s, body, now, "nonce-223456789012345")
 	r2.Header.Set("CF-Access-Client-Secret", "wrong-service-token")
-	if s.authenticate(r2, now) {
+	if s.authenticate(r2, body, now) {
 		t.Fatal("wrong Access service token accepted")
 	}
 }
@@ -245,6 +248,7 @@ func TestDeleteEndpointRequiresAccessAuthenticatedEmptyRequest(t *testing.T) {
 	nonce := "nonce-delete-123456789"
 	r.Header.Set("X-Testagram-Timestamp", ts)
 	r.Header.Set("X-Testagram-Nonce", nonce)
+	r.Header.Set("X-Testagram-Signature", videoIngestRequestSignature(s.cfg.HMACSecret, r.Method, r.URL.Path, ts, nonce, nil))
 	r.Header.Set("CF-Access-Client-Id", s.cfg.AccessClientID)
 	r.Header.Set("CF-Access-Client-Secret", s.cfg.AccessClientSecret)
 	w := httptest.NewRecorder()
@@ -327,6 +331,7 @@ func TestLoadOptionalRelayAccessCredentialsFromMountedFiles(t *testing.T) {
 	dir := t.TempDir()
 	idPath := filepath.Join(dir, "access-client-id")
 	secretPath := filepath.Join(dir, "access-client-secret")
+	hmacPath := filepath.Join(dir, "video-ingest-hmac-key")
 	if err := os.WriteFile(idPath, []byte("relay-client-id\n"), 0400); err != nil {
 		t.Fatal(err)
 	}
@@ -389,6 +394,13 @@ func TestLoadVideoIngestAccessCredentialsFromMountedFiles(t *testing.T) {
 	secret, err := loadOptionalSecretText("VIDEO_INGEST_ACCESS_CLIENT_SECRET", "VIDEO_INGEST_ACCESS_CLIENT_SECRET_FILE")
 	if err != nil || secret != "video-client-secret" {
 		t.Fatalf("video ingest Access client secret load mismatch: %q %v", secret, err)
+	}
+	if err := os.WriteFile(hmacPath, []byte("video-ingest-hmac-test-key-0123456789abcdef"), 0400); err != nil { t.Fatal(err) }
+	t.Setenv("VIDEO_INGEST_HMAC_KEY", "")
+	t.Setenv("VIDEO_INGEST_HMAC_KEY_FILE", hmacPath)
+	hmacKey, err := loadOptionalRelaySecret("VIDEO_INGEST_HMAC_KEY", "VIDEO_INGEST_HMAC_KEY_FILE")
+	if err != nil || string(hmacKey) != "video-ingest-hmac-test-key-0123456789abcdef" {
+		t.Fatalf("video ingest HMAC key load mismatch: %q %v", string(hmacKey), err)
 	}
 }
 
