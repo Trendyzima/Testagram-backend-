@@ -557,6 +557,7 @@ jobs:
           print(json.dumps({"request_id": os.environ["REQUEST_ID"], "requested_at": os.environ["REQUESTED_AT"]}, separators=(",", ":")))
           PY
           read -r TIMESTAMP NONCE <<< "$(python3 -c 'import time,uuid; print(int(time.time()), uuid.uuid4().hex)')"
+          export TIMESTAMP NONCE
           SIGNATURE="$(python3 - <<'PY'
           import hashlib, hmac, os
           body = open("wake-ack.json", "rb").read()
