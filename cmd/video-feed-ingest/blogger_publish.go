@@ -67,7 +67,6 @@ type bloggerPublishState struct {
 	Status        string    `json:"status"`
 	PostID        string    `json:"post_id,omitempty"`
 	PostURL       string    `json:"post_url,omitempty"`
-	Title         string    `json:"title,omitempty"`
 	Draft         bool      `json:"draft,omitempty"`
 	UpdatedAt     time.Time `json:"updated_at"`
 }
@@ -249,7 +248,7 @@ func (s *Server) publishToBlogger(ctx context.Context, input bloggerPublishReque
 			return bloggerPublishReceipt{PublishStatus: "unknown", Error: "operation state conflict"}, http.StatusConflict
 		}
 		if existing.Status == "completed" {
-			return bloggerPublishReceipt{ID: existing.PostID, URL: existing.PostURL, Title: existing.Title, Draft: existing.Draft, Published: !existing.Draft, PublishStatus: "succeeded", Duplicate: true}, http.StatusOK
+			return bloggerPublishReceipt{ID: existing.PostID, URL: existing.PostURL, Title: input.Title, Draft: existing.Draft, Published: !existing.Draft, PublishStatus: "succeeded", Duplicate: true}, http.StatusOK
 		}
 		// A prior request may have reached Blogger. Reconcile, but never issue a
 		// second insert merely because the first process or response disappeared.
@@ -495,6 +494,54 @@ func bloggerPostHasOperation(post bloggerProviderPost, key string) bool {
 	return metadata["blueskiPublishKey"] == key
 }
 
+// sanitizeBloggerPublishStateDir removes legacy or unknown payload fields from
+// durable relay receipts before the HTTP server starts accepting requests.
+// Operation hashes and provider receipt identifiers are retained; post titles,
+// bodies, labels and access tokens are never part of the persisted state.
+func sanitizeBloggerPublishStateDir(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			if entry.Name() == "auth-nonces" {
+				continue
+			}
+			return errors.New("unexpected directory in Blogger publishing state")
+		}
+		if !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() || info.Size() > 16*1024 {
+			return errors.New("invalid Blogger publishing state file")
+		}
+		path := filepath.Join(dir, entry.Name())
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		var state bloggerPublishState
+		if err := json.Unmarshal(raw, &state); err != nil || state.Version != 1 {
+			return errors.New("invalid Blogger publishing state")
+		}
+		clean, err := json.Marshal(state)
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(raw, clean) {
+			if err := replaceBloggerPublishState(path, state); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func (s *Server) completeBloggerPublishState(path string, state bloggerPublishState, post bloggerProviderPost, draft bool) (bloggerPublishReceipt, int) {
 	if !bloggerPostIDPattern.MatchString(post.ID) {
 		return bloggerPublishReceipt{PublishStatus: "unknown", Error: "Blogger returned an invalid post identity"}, http.StatusBadGateway
@@ -506,7 +553,6 @@ func (s *Server) completeBloggerPublishState(path string, state bloggerPublishSt
 	state.Status = "completed"
 	state.PostID = post.ID
 	state.PostURL = post.URL
-	state.Title = post.Title
 	state.Draft = draft
 	state.UpdatedAt = time.Now().UTC()
 	if err := replaceBloggerPublishState(path, state); err != nil {
