@@ -350,7 +350,15 @@ jobs:
             relay_id_hash="$(printf '%s' "$FEDERATION_RELAY_ACCESS_CLIENT_ID" | sha256sum | awk '{print $1}')"
             relay_secret_hash="$(printf '%s' "$FEDERATION_RELAY_ACCESS_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
           fi
-          release_hash="$({ sha256sum docker-compose.yml scripts/prepare-instabox-video-ingest-storage.sh; printf '%s\n' "$CLOUDFLARE_TUNNEL_ID" "$tunnel_hash" "$video_id_hash" "$video_secret_hash" "$video_hmac_hash" "$journal_id_hash" "$journal_secret_hash" "$journal_hmac_hash" "$FEDERATION_RELAY_ENABLED" "$relay_key_hash" "$relay_id_hash" "$relay_secret_hash" "video-image=$VIDEO_IMAGE_REF" "journal-image=$JOURNAL_IMAGE_REF" "gateway-image=$GATEWAY_IMAGE_REF" "tunnel-ingress=ingest.blueski.top->http://video-feed-ingest:8788" "compose-cli=5.8.1"; } | sha256sum | awk '{print $1}')"
+          blogger_publish_key_hash=""
+          blogger_publish_id_hash=""
+          blogger_publish_secret_hash=""
+          if [[ "$BLOGGER_PUBLISH_RELAY_ENABLED" == "true" ]]; then
+            blogger_publish_key_hash="$(printf '%s' "$BLOGGER_PUBLISH_HMAC_KEY" | sha256sum | awk '{print $1}')"
+            blogger_publish_id_hash="$(printf '%s' "$BLOGGER_PUBLISH_ACCESS_CLIENT_ID" | sha256sum | awk '{print $1}')"
+            blogger_publish_secret_hash="$(printf '%s' "$BLOGGER_PUBLISH_ACCESS_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
+          fi
+          release_hash="$({ sha256sum docker-compose.yml scripts/prepare-instabox-video-ingest-storage.sh; printf '%s\n' "$CLOUDFLARE_TUNNEL_ID" "$tunnel_hash" "$video_id_hash" "$video_secret_hash" "$video_hmac_hash" "$journal_id_hash" "$journal_secret_hash" "$journal_hmac_hash" "$FEDERATION_RELAY_ENABLED" "$relay_key_hash" "$relay_id_hash" "$relay_secret_hash" "$BLOGGER_PUBLISH_RELAY_ENABLED" "$blogger_publish_key_hash" "$blogger_publish_id_hash" "$blogger_publish_secret_hash" "video-image=$VIDEO_IMAGE_REF" "journal-image=$JOURNAL_IMAGE_REF" "gateway-image=$GATEWAY_IMAGE_REF" "tunnel-ingress=ingest.blueski.top->http://video-feed-ingest:8788" "compose-cli=5.8.1"; } | sha256sum | awk '{print $1}')"
           echo "release_sha=$release_hash" >> "$GITHUB_OUTPUT"
       - name: Check whether the complete continuity stack and tunnel are already healthy
         id: stack
