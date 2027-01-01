@@ -148,7 +148,8 @@ func TestBloggerPublishHandlerInsertsOnceAndReturnsDurableDuplicate(t *testing.T
 		}
 	}))
 	defer provider.Close()
-	s := newPublishTestServer(t, filepath.Join(t.TempDir(), "publisher-state"), provider.Client())
+	stateDir := filepath.Join(t.TempDir(), "publisher-state")
+	s := newPublishTestServer(t, stateDir, provider.Client())
 	// Point the test client at the fake provider while preserving the production fixed-origin request path.
 	s.bloggerPublishClient = rewriteBloggerOriginClient(provider.Client(), provider.URL)
 
@@ -169,6 +170,29 @@ func TestBloggerPublishHandlerInsertsOnceAndReturnsDurableDuplicate(t *testing.T
 	}
 	if inserts.Load() != 1 {
 		t.Fatalf("provider inserts=%d, want exactly one", inserts.Load())
+	}
+	entries, err := os.ReadDir(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stateFiles := 0
+	for _, entry := range entries {
+		if !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+		stateFiles++
+		raw, err := os.ReadFile(filepath.Join(stateDir, entry.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, forbidden := range []string{`"title"`, `"content"`, `"access_token"`} {
+			if bytes.Contains(raw, []byte(forbidden)) {
+				t.Fatalf("durable Blogger state contains forbidden payload field %s: %s", forbidden, raw)
+			}
+		}
+	}
+	if stateFiles != 1 {
+		t.Fatalf("durable state files=%d, want exactly one", stateFiles)
 	}
 }
 
