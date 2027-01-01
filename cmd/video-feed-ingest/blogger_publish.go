@@ -311,6 +311,10 @@ func (s *Server) handleBloggerPublish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if duplicate != nil {
+		if input.SourcePostID != "" && duplicate.ID != input.SourcePostID {
+			writeJSON(w, http.StatusConflict, map[string]any{"publishStatus": "failed", "failureStage": "validation", "error": "the shared operation key belongs to a different Blogger post"})
+			return
+		}
 		if input.SourcePostID != "" && !input.Draft {
 			post, status, publishStatus := s.updateAndMaybePublishBloggerDraft(ctx, input, customMetadata)
 			if post == nil {
