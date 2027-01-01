@@ -21,6 +21,7 @@ services:
       INGEST_SPOOL_MAX_FILES: "${INGEST_SPOOL_MAX_FILES:-100}"
       VIDEO_INGEST_ACCESS_CLIENT_ID_FILE: "/run/secrets/video_ingest_access_client_id"
       VIDEO_INGEST_ACCESS_CLIENT_SECRET_FILE: "/run/secrets/video_ingest_access_client_secret"
+      VIDEO_INGEST_HMAC_KEY_FILE: "/run/secrets/video_ingest_hmac_key"
       FEDERATION_RELAY_ENABLED: "${FEDERATION_RELAY_ENABLED:-false}"
       FEDERATION_RELAY_SPOOL_DIR: "/data/blueski-federation-relay/spool"
       FEDERATION_RELAY_MAIN_URL: "https://api.blueski.top"
@@ -30,6 +31,7 @@ services:
     secrets:
       - video_ingest_access_client_id
       - video_ingest_access_client_secret
+      - video_ingest_hmac_key
       - federation_relay_hmac_key
       - federation_relay_access_client_id
       - federation_relay_access_client_secret
@@ -71,9 +73,11 @@ services:
       D1_PUBLIC_SNAPSHOT_STATE_PATH: "/var/lib/blueski-d1-journal/public-snapshots.json"
       D1_JOURNAL_ACCESS_CLIENT_ID_FILE: "/run/secrets/d1_journal_access_client_id"
       D1_JOURNAL_ACCESS_CLIENT_SECRET_FILE: "/run/secrets/d1_journal_access_client_secret"
+      D1_JOURNAL_HMAC_KEY_FILE: "/run/secrets/d1_journal_hmac_key"
     secrets:
       - d1_journal_access_client_id
       - d1_journal_access_client_secret
+      - d1_journal_hmac_key
     volumes:
       - type: bind
         source: ${D1_JOURNAL_STATE_HOST_DIR:-/data/blueski-d1-journal}
@@ -176,6 +180,10 @@ services:
         max-file: "2"
 
 secrets:
+  video_ingest_hmac_key:
+    file: ${VIDEO_INGEST_HMAC_KEY_FILE:?Set VIDEO_INGEST_HMAC_KEY_FILE to the protected video-ingest HMAC key file}
+  d1_journal_hmac_key:
+    file: ${D1_JOURNAL_HMAC_KEY_FILE:?Set D1_JOURNAL_HMAC_KEY_FILE to the protected D1 journal HMAC key file}
   d1_journal_access_client_id:
     file: ${D1_JOURNAL_ACCESS_CLIENT_ID_FILE:?Set D1_JOURNAL_ACCESS_CLIENT_ID_FILE to the protected journal Access client ID file}
   d1_journal_access_client_secret:
