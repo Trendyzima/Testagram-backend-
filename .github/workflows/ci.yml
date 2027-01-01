@@ -100,7 +100,7 @@ jobs:
           export VIDEO_INGEST_IMAGE=ghcr.io/trendyzima/testagram-video-feed-ingest:ci
           export D1_JOURNAL_IMAGE=blueski-d1-journal:ci
           export CONTINUITY_GATEWAY_IMAGE=ghcr.io/trendyzima/blueski-continuity-gateway:ci
-          export D1_JOURNAL_STATE_HOST_DIR="$D1_STATE_DIR"
+          export D1_JOURNAL_STATE_HOST_DIR=/data/blueski-d1-journal
           export INGEST_UID=10001 INGEST_GID=10001 D1_JOURNAL_UID=10002 D1_JOURNAL_GID=10002
           export D1_JOURNAL_ACCESS_CLIENT_ID_FILE="$D1_ID_FILE"
           export D1_JOURNAL_ACCESS_CLIENT_SECRET_FILE="$D1_SECRET_FILE"
@@ -112,6 +112,7 @@ jobs:
           export CLOUDFLARE_TUNNEL_CONFIG_FILE="$TUNNEL_CONFIG_FILE"
           export CLOUDFLARE_TUNNEL_CREDENTIALS_FILE="$TUNNEL_CREDENTIALS_FILE"
           docker compose -f docker-compose.yml config --format json > /tmp/testagram-video-ingest-compose.json
+          export D1_JOURNAL_STATE_HOST_DIR="$D1_STATE_DIR"
           docker build --pull -f cmd/d1-journal/Dockerfile -t "$D1_JOURNAL_IMAGE" .
           docker compose -f docker-compose.yml up -d d1-journal
           journal_ready=0
