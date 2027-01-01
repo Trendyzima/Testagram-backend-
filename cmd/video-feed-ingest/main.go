@@ -53,6 +53,9 @@ type Config struct {
 	AccessClientID     string
 	AccessClientSecret string
 	HMACSecret         []byte
+	BloggerPublishAccessClientID     string
+	BloggerPublishAccessClientSecret string
+	BloggerPublishHMACSecret         []byte
 	FeedBaseURL        string
 
 	FederationRelayEnabled            bool
@@ -473,13 +476,21 @@ func videoIngestRequestSignature(secret []byte, method, path, timestamp, nonce s
 }
 
 func (s *Server) authenticate(r *http.Request, body []byte, now time.Time) bool {
-	if len(s.cfg.HMACSecret) < 32 {
+	return s.authenticateWithCredentials(r, body, now, s.cfg.AccessClientID, s.cfg.AccessClientSecret, s.cfg.HMACSecret)
+}
+
+func (s *Server) authenticateBloggerPublish(r *http.Request, body []byte, now time.Time) bool {
+	return s.authenticateWithCredentials(r, body, now, s.cfg.BloggerPublishAccessClientID, s.cfg.BloggerPublishAccessClientSecret, s.cfg.BloggerPublishHMACSecret)
+}
+
+func (s *Server) authenticateWithCredentials(r *http.Request, body []byte, now time.Time, accessClientID, accessClientSecret string, hmacSecret []byte) bool {
+	if len(hmacSecret) < 32 || accessClientID == "" || accessClientSecret == "" {
 		return false
 	}
 	clientID := r.Header.Get("CF-Access-Client-Id")
 	clientSecret := r.Header.Get("CF-Access-Client-Secret")
-	if subtle.ConstantTimeCompare([]byte(clientID), []byte(s.cfg.AccessClientID)) != 1 ||
-		subtle.ConstantTimeCompare([]byte(clientSecret), []byte(s.cfg.AccessClientSecret)) != 1 {
+	if subtle.ConstantTimeCompare([]byte(clientID), []byte(accessClientID)) != 1 ||
+		subtle.ConstantTimeCompare([]byte(clientSecret), []byte(accessClientSecret)) != 1 {
 		return false
 	}
 	ts := r.Header.Get("X-Testagram-Timestamp")
@@ -496,7 +507,7 @@ func (s *Server) authenticate(r *http.Request, body []byte, now time.Time) bool 
 	if len(provided) != sha256.Size*2 {
 		return false
 	}
-	expected := videoIngestRequestSignature(s.cfg.HMACSecret, r.Method, r.URL.Path, ts, nonce, body)
+	expected := videoIngestRequestSignature(hmacSecret, r.Method, r.URL.Path, ts, nonce, body)
 	if !hmac.Equal([]byte(provided), []byte(expected)) {
 		return false
 	}
