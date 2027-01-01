@@ -147,6 +147,17 @@ jobs:
           journal_secret_sources={s if isinstance(s, str) else s.get("source") for s in journal_secrets if isinstance(s, (str, dict))}
           if not {"d1_journal_access_client_id", "d1_journal_access_client_secret", "d1_journal_hmac_key"}.issubset(journal_secret_sources) or not {"D1_JOURNAL_ACCESS_CLIENT_ID_FILE", "D1_JOURNAL_ACCESS_CLIENT_SECRET_FILE", "D1_JOURNAL_HMAC_KEY_FILE"}.issubset(journal_env):
               raise SystemExit("D1 journal must receive its scoped HMAC key and both Access service-token credentials only through mounted secrets")
+          if journal_env.get("D1_JOURNAL_ALLOW_PRIVATE_NETWORK_BIND") != "true":
+              raise SystemExit("D1 journal wildcard bind must require the explicit private-network opt-in")
+          network_defs=config.get("networks", {})
+          journal_networks=set(journal.get("networks", {}))
+          gateway_networks=set(gateway.get("networks", {}))
+          if journal_networks != {"d1-journal-private"} or network_defs.get("d1-journal-private", {}).get("internal") is not True:
+              raise SystemExit("D1 journal must be isolated on its dedicated internal-only Docker network")
+          if not {"default", "d1-journal-private"}.issubset(gateway_networks):
+              raise SystemExit("Only the continuity gateway may bridge the default and private journal networks")
+          if "d1-journal-private" in worker.get("networks", {}) or "d1-journal-private" in tunnel.get("networks", {}):
+              raise SystemExit("Video worker and outbound tunnel must not join the private journal network")
           if gateway.get("read_only") is not True or gateway.get("cap_drop") != ["ALL"] or gateway.get("user") != "10003:10003":
               raise SystemExit("Continuity gateway must be non-root, read-only and drop all capabilities")
           if gateway.get("mem_limit") not in ("100663296", 100663296) or gateway.get("pids_limit") != 16:
@@ -170,6 +181,8 @@ jobs:
               raise SystemExit("Cloudflare Tunnel must read its protected named-tunnel config and credentials file")
           print("Four-service VPS continuity contract verified: bounded video staging, private durable journal, restricted gateway and outbound-only pinned tunnel.")
           PY
+      - name: Test D1 journal and video-ingest access contracts
+        run: python3 -m unittest discover -s tests -p 'test_video_ingest_access_contract.py' -v
       - name: Validate Testagram-native API routes and runtime dependency boundary
         run: python3 scripts/validate-native-api-contract.py
       - name: Verify optional metadata-only video worker boundary
