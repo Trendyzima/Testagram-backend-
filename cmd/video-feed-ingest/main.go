@@ -829,6 +829,7 @@ func (s *Server) Handler() http.Handler {
 		})
 	})
 	mux.HandleFunc("/v1/jobs", s.handleJob)
+	mux.HandleFunc("/v1/publish", s.handleBloggerPublish)
 	mux.HandleFunc("/v1/jobs/", s.handleJobDelete)
 	if s.relayHandler != nil {
 		mux.Handle("/v1/relay/", s.relayHandler)
