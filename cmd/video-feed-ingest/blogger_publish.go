@@ -308,8 +308,8 @@ func (s *Server) handleBloggerPublish(w http.ResponseWriter, r *http.Request) {
 	// Serialize this worker's publish attempts. The canonical operation key is
 	// also written into Blogger metadata so a restart or an ambiguous response
 	// can be reconciled by either route without blindly inserting again.
-	s.jobMu.Lock()
-	defer s.jobMu.Unlock()
+	s.publishMu.Lock()
+	defer s.publishMu.Unlock()
 	ctx, cancel := context.WithTimeout(r.Context(), 11*time.Second)
 	defer cancel()
 	duplicate, err := s.findBloggerPublishDuplicate(ctx, input, input.IdempotencyKey)
