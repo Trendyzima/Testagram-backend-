@@ -70,6 +70,20 @@ if docker inspect testagram-video-feed-ingest >/dev/null 2>&1; then
 else
   printf '%s\n' 'video_worker_container=absent'
 fi
+printf '%s\n' '=== BLOGGER PUBLISH RELAY CONFIGURATION (NON-SECRET) ==='
+if docker inspect testagram-video-feed-ingest-app >/dev/null 2>&1; then
+  # Filter the one non-secret feature flag in-process; never print the full
+  # container environment or any secret value.
+  docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' testagram-video-feed-ingest-app 2>/dev/null |
+    awk -F= '$1=="BLOGGER_PUBLISH_RELAY_ENABLED" {value=$2} END {
+      if (value=="true") print "blogger_publish_relay=enabled"
+      else if (value=="false" || value=="") print "blogger_publish_relay=disabled_or_unset"
+      else print "blogger_publish_relay=invalid_value"
+    }'
+  docker inspect --format '{{range .Mounts}}{{if eq .Destination "/data/blueski-blogger-publish/state"}}blogger_publish_state_mount=present rw={{.RW}}{{end}}{{if eq .Destination "/run/secrets/blogger_publish_access_client_id"}}blogger_publish_access_id_mount=present{{end}}{{if eq .Destination "/run/secrets/blogger_publish_access_client_secret"}}blogger_publish_access_secret_mount=present{{end}}{{if eq .Destination "/run/secrets/blogger_publish_hmac_key"}}blogger_publish_hmac_mount=present{{end}}{{end}}' testagram-video-feed-ingest-app 2>&1
+else
+  printf '%s\n' 'blogger_publish_relay_container=absent'
+fi
 printf '%s\n' '=== PRIVATE WORKER CREDENTIAL METADATA (NO VALUES) ==='
 if test -e /data/blueski-video-ingest/ingest_hmac_key; then
   stat -c 'hmac_key_file_type=%F owner=%u:%g mode=%a bytes=%s path=%n' /data/blueski-video-ingest/ingest_hmac_key 2>&1

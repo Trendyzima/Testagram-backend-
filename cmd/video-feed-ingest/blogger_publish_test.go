@@ -1,7 +1,10 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -48,7 +51,7 @@ func publishTestInput() bloggerPublishRequest {
 	return bloggerPublishRequest{
 		AccessToken: publishTestToken, BlogID: publishTestBlogID, IdempotencyKey: publishTestKey,
 		Title: "Dynamic relay test", Content: "<p>Integration test content</p>",
-		Labels: []string{"integration-test"}, Draft: false, CustomMetadata: string(metadata),
+		Labels: []string{"integration-test", "tgpub_12345678901234567890123456789012"}, Draft: false, CustomMetadata: string(metadata),
 	}
 }
 
@@ -79,7 +82,131 @@ func providerPost(input bloggerPublishRequest) map[string]any {
 	return map[string]any{
 		"id": "987654321098765", "url": "https://example.blogspot.com/2027/01/dynamic-relay-test.html",
 		"title": input.Title, "content": input.Content, "published": time.Now().UTC().Format(time.RFC3339),
-		"customMetaData": input.CustomMetadata, "blog": map[string]string{"id": input.BlogID},
+		"labels": input.Labels, "customMetaData": input.CustomMetadata, "blog": map[string]string{"id": input.BlogID},
+	}
+}
+
+func TestBloggerPublishStartupRemovesLegacyPersistedPayloadFields(t *testing.T) {
+	stateDir := t.TempDir()
+	statePath := filepath.Join(stateDir, strings.Repeat("a", 64)+".json")
+	legacy := map[string]any{
+		"version":        1,
+		"operation_hash": strings.Repeat("a", 64),
+		"blog_hash":      strings.Repeat("b", 64),
+		"payload_hash":   strings.Repeat("c", 64),
+		"status":         "completed",
+		"post_id":        "987654321098765",
+		"post_url":       "https://owner.blogspot.com/2027/01/legacy.html",
+		"title":          "legacy title that must not remain on the relay",
+		"content":        "legacy body that must not remain on the relay",
+		"access_token":   "legacy-provider-token-that-must-not-remain",
+		"draft":          false,
+		"updated_at":     time.Now().UTC(),
+	}
+	raw, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(statePath, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	staleTempPath := filepath.Join(stateDir, ".legacy-publish-state.stale.tmp")
+	if err := os.WriteFile(staleTempPath, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(staleTempPath, time.Now().Add(-time.Hour), time.Now().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	recentTempPath := filepath.Join(stateDir, ".legacy-publish-state.recent.tmp")
+	if err := os.WriteFile(recentTempPath, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	_ = newPublishTestServer(t, stateDir, nil)
+	if _, err := os.Stat(staleTempPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stale temporary payload file was not removed: %v", err)
+	}
+	if _, err := os.Stat(recentTempPath); err != nil {
+		t.Fatalf("recent temporary state was touched during possible multi-instance write: %v", err)
+	}
+	cleaned, err := os.ReadFile(statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, forbidden := range []string{"legacy title", "legacy body", "legacy-provider-token", "\"title\"", "\"content\"", "\"access_token\""} {
+		if bytes.Contains(cleaned, []byte(forbidden)) {
+			t.Fatalf("legacy payload field %q remains in durable relay state: %s", forbidden, cleaned)
+		}
+	}
+	var state bloggerPublishState
+	if err := json.Unmarshal(cleaned, &state); err != nil {
+		t.Fatal(err)
+	}
+	if state.Status != "completed" || state.PostID != "987654321098765" ||
+		state.PostURL != "https://owner.blogspot.com/2027/01/legacy.html" {
+		t.Fatalf("sanitization changed the durable receipt: %+v", state)
+	}
+}
+
+func TestBloggerPublishDuplicateScanUsesDocumentedLabelsWithoutCustomMetadata(t *testing.T) {
+	const marker = "tgpub_12345678901234567890123456789012"
+	var requests atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("unexpected provider method %s", r.Method)
+			http.Error(w, "unexpected", http.StatusMethodNotAllowed)
+			return
+		}
+		if got := r.URL.Query().Get("labels"); got != marker {
+			t.Errorf("labels query=%q, want %q", got, marker)
+		}
+		statuses := r.URL.Query()["status"]
+		if len(statuses) != 3 || statuses[0] != "LIVE" || statuses[1] != "DRAFT" || statuses[2] != "SCHEDULED" {
+			t.Errorf("status query=%q, want three repeated supported enum values LIVE, DRAFT, SCHEDULED", statuses)
+		}
+		switch requests.Add(1) {
+		case 1:
+			if got := r.URL.Query().Get("pageToken"); got != "" {
+				t.Errorf("first page token=%q, want empty", got)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"nextPageToken": "next page token",
+				"items":         []any{},
+			})
+		case 2:
+			if got := r.URL.Query().Get("pageToken"); got != "next page token" {
+				t.Errorf("second page token=%q, want decoded continuation token", got)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"items": []any{map[string]any{
+					"id":        "987654321098766",
+					"url":       "https://example.blogspot.com/2027/01/label-recovery.html",
+					"title":     "Label recovery",
+					"published": time.Now().UTC().Format(time.RFC3339),
+					"labels":    []string{marker},
+					"blog":      map[string]string{"id": publishTestBlogID},
+				}},
+			})
+		default:
+			t.Errorf("duplicate scan made unexpected request %d", requests.Load())
+			http.Error(w, "too many requests", http.StatusTooManyRequests)
+		}
+	}))
+	defer provider.Close()
+	s := newPublishTestServer(t, filepath.Join(t.TempDir(), "publisher-state"), provider.Client())
+	s.bloggerPublishClient = rewriteBloggerOriginClient(provider.Client(), provider.URL)
+
+	post, found, err := s.findBloggerOperation(
+		context.Background(), publishTestToken, publishTestBlogID, publishTestKey, marker,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !found || post.ID != "987654321098766" || post.CustomMetaData != "" {
+		t.Fatalf("expected label-only duplicate recovery, found=%v post=%+v", found, post)
+	}
+	if requests.Load() != 2 {
+		t.Fatalf("duplicate scan requests=%d, want two pages", requests.Load())
 	}
 }
 
@@ -102,7 +229,8 @@ func TestBloggerPublishHandlerInsertsOnceAndReturnsDurableDuplicate(t *testing.T
 		}
 	}))
 	defer provider.Close()
-	s := newPublishTestServer(t, filepath.Join(t.TempDir(), "publisher-state"), provider.Client())
+	stateDir := filepath.Join(t.TempDir(), "publisher-state")
+	s := newPublishTestServer(t, stateDir, provider.Client())
 	// Point the test client at the fake provider while preserving the production fixed-origin request path.
 	s.bloggerPublishClient = rewriteBloggerOriginClient(provider.Client(), provider.URL)
 
@@ -123,6 +251,29 @@ func TestBloggerPublishHandlerInsertsOnceAndReturnsDurableDuplicate(t *testing.T
 	}
 	if inserts.Load() != 1 {
 		t.Fatalf("provider inserts=%d, want exactly one", inserts.Load())
+	}
+	entries, err := os.ReadDir(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stateFiles := 0
+	for _, entry := range entries {
+		if !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+		stateFiles++
+		raw, err := os.ReadFile(filepath.Join(stateDir, entry.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, forbidden := range []string{`"title"`, `"content"`, `"access_token"`} {
+			if bytes.Contains(raw, []byte(forbidden)) {
+				t.Fatalf("durable Blogger state contains forbidden payload field %s: %s", forbidden, raw)
+			}
+		}
+	}
+	if stateFiles != 1 {
+		t.Fatalf("durable state files=%d, want exactly one", stateFiles)
 	}
 }
 

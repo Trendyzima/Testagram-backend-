@@ -452,6 +452,9 @@ func NewServer(cfg Config) (*Server, error) {
 		if err := os.Chmod(cfg.BloggerPublishStateDir, 0700); err != nil {
 			return nil, fmt.Errorf("secure Blogger publishing state: %w", err)
 		}
+		if err := sanitizeBloggerPublishStateDir(cfg.BloggerPublishStateDir); err != nil {
+			return nil, fmt.Errorf("sanitize legacy Blogger publishing state: %w", err)
+		}
 		publishNonceStore, err := newNonceStore(filepath.Join(cfg.BloggerPublishStateDir, "auth-nonces"))
 		if err != nil {
 			return nil, fmt.Errorf("initialize Blogger publishing replay protection: %w", err)

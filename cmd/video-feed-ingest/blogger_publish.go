@@ -67,7 +67,6 @@ type bloggerPublishState struct {
 	Status        string    `json:"status"`
 	PostID        string    `json:"post_id,omitempty"`
 	PostURL       string    `json:"post_url,omitempty"`
-	Title         string    `json:"title,omitempty"`
 	Draft         bool      `json:"draft,omitempty"`
 	UpdatedAt     time.Time `json:"updated_at"`
 }
@@ -78,13 +77,14 @@ type bloggerPostList struct {
 }
 
 type bloggerProviderPost struct {
-	ID             string `json:"id"`
-	URL            string `json:"url"`
-	Title          string `json:"title"`
-	Content        string `json:"content"`
-	Published      string `json:"published"`
-	Status         string `json:"status"`
-	CustomMetaData string `json:"customMetaData"`
+	ID             string   `json:"id"`
+	URL            string   `json:"url"`
+	Title          string   `json:"title"`
+	Content        string   `json:"content"`
+	Published      string   `json:"published"`
+	Status         string   `json:"status"`
+	Labels         []string `json:"labels"`
+	CustomMetaData string   `json:"customMetaData"`
 	Blog           struct {
 		ID string `json:"id"`
 	} `json:"blog"`
@@ -146,8 +146,8 @@ func validBloggerPublishRequest(input bloggerPublishRequest) bool {
 		len(input.AccessToken) == 0 || len(input.AccessToken) > maxBloggerPublishTokenBytes || strings.ContainsAny(input.AccessToken, " \t\r\n") ||
 		strings.TrimSpace(input.Title) == "" || len(input.Title) > maxBloggerPublishTitleBytes ||
 		strings.TrimSpace(input.Content) == "" || len(input.Content) > maxBloggerPublishContentBytes ||
-		len(input.Labels) > maxBloggerPublishLabels || len(input.CustomMetadata) == 0 ||
-		len(input.CustomMetadata) > maxBloggerPublishMetadataBytes ||
+		len(input.Labels) > maxBloggerPublishLabels || bloggerPublishMarkerFromLabels(input.Labels) == "" ||
+		len(input.CustomMetadata) == 0 || len(input.CustomMetadata) > maxBloggerPublishMetadataBytes ||
 		(input.SourcePostID != "" && !bloggerPostIDPattern.MatchString(input.SourcePostID)) {
 		return false
 	}
@@ -229,6 +229,7 @@ func bloggerPublishPayloadHash(input bloggerPublishRequest) (string, error) {
 }
 
 func (s *Server) publishToBlogger(ctx context.Context, input bloggerPublishRequest) (bloggerPublishReceipt, int) {
+	publishMarker := bloggerPublishMarkerFromLabels(input.Labels)
 	operationHash := sha256.Sum256([]byte(input.BlogID + "\n" + input.IdempotencyKey))
 	blogHash := sha256.Sum256([]byte(input.BlogID))
 	payloadHash, err := bloggerPublishPayloadHash(input)
@@ -249,7 +250,7 @@ func (s *Server) publishToBlogger(ctx context.Context, input bloggerPublishReque
 			return bloggerPublishReceipt{PublishStatus: "unknown", Error: "operation state conflict"}, http.StatusConflict
 		}
 		if existing.Status == "completed" {
-			return bloggerPublishReceipt{ID: existing.PostID, URL: existing.PostURL, Title: existing.Title, Draft: existing.Draft, Published: !existing.Draft, PublishStatus: "succeeded", Duplicate: true}, http.StatusOK
+			return bloggerPublishReceipt{ID: existing.PostID, URL: existing.PostURL, Title: input.Title, Draft: existing.Draft, Published: !existing.Draft, PublishStatus: "succeeded", Duplicate: true}, http.StatusOK
 		}
 		// A prior request may have reached Blogger. Reconcile, but never issue a
 		// second insert merely because the first process or response disappeared.
@@ -258,11 +259,11 @@ func (s *Server) publishToBlogger(ctx context.Context, input bloggerPublishReque
 			if lookupErr != nil {
 				return classifyBloggerPublishError(lookupErr)
 			}
-			if found && (post.Blog.ID == "" || post.Blog.ID == input.BlogID) && bloggerPostHasOperation(post, input.IdempotencyKey) {
+			if found && (post.Blog.ID == "" || post.Blog.ID == input.BlogID) && bloggerPostHasOperation(post, input.IdempotencyKey, publishMarker) {
 				return s.reconcileExistingBloggerPost(ctx, input, statePath, state, post)
 			}
 		} else {
-			post, found, scanErr := s.findBloggerOperation(ctx, input.AccessToken, input.BlogID, input.IdempotencyKey)
+			post, found, scanErr := s.findBloggerOperation(ctx, input.AccessToken, input.BlogID, input.IdempotencyKey, publishMarker)
 			if scanErr != nil {
 				return classifyBloggerPublishError(scanErr)
 			}
@@ -310,7 +311,7 @@ func (s *Server) publishToBlogger(ctx context.Context, input bloggerPublishReque
 		}
 		return s.completeBloggerPublishState(statePath, state, post, input.Draft)
 	} else {
-		existing, found, scanErr := s.findBloggerOperation(ctx, input.AccessToken, input.BlogID, input.IdempotencyKey)
+		existing, found, scanErr := s.findBloggerOperation(ctx, input.AccessToken, input.BlogID, input.IdempotencyKey, publishMarker)
 		if scanErr != nil {
 			clearBloggerPublishState(statePath)
 			return classifyBloggerPublishError(scanErr)
@@ -435,15 +436,27 @@ func (s *Server) getBloggerPost(ctx context.Context, token, blogID, postID strin
 	return post, true, nil
 }
 
-func (s *Server) findBloggerOperation(ctx context.Context, token, blogID, key string) (bloggerProviderPost, bool, error) {
+func (s *Server) findBloggerOperation(ctx context.Context, token, blogID, key, publishMarker string) (bloggerProviderPost, bool, error) {
 	var match bloggerProviderPost
 	matches := 0
 	pageToken := ""
 	for page := 0; page < maxBloggerPublishPages; page++ {
-		path := "blogs/" + url.PathEscape(blogID) + "/posts?status=all&fetchBodies=false&maxResults=" + strconv.Itoa(maxBloggerPublishPageSize)
-		if pageToken != "" {
-			path += "&pageToken=" + url.QueryEscape(pageToken)
+		query := url.Values{}
+		// Blogger declares status as a repeated enum query parameter. A comma-
+		// joined value is not equivalent and can silently omit draft/scheduled
+		// posts from duplicate recovery after a relay restart.
+		query.Add("status", "LIVE")
+		query.Add("status", "DRAFT")
+		query.Add("status", "SCHEDULED")
+		query.Set("fetchBodies", "false")
+		query.Set("maxResults", strconv.Itoa(maxBloggerPublishPageSize))
+		if publishMarker != "" {
+			query.Set("labels", publishMarker)
 		}
+		if pageToken != "" {
+			query.Set("pageToken", pageToken)
+		}
+		path := "blogs/" + url.PathEscape(blogID) + "/posts?" + query.Encode()
 		var listing bloggerPostList
 		if err := s.bloggerRequest(ctx, token, http.MethodGet, path, nil, &listing); err != nil {
 			return match, false, err
@@ -452,7 +465,7 @@ func (s *Server) findBloggerOperation(ctx context.Context, token, blogID, key st
 			if post.Blog.ID != "" && post.Blog.ID != blogID {
 				return bloggerProviderPost{}, false, errors.New("Blogger returned a post bound to another blog")
 			}
-			if bloggerPostHasOperation(post, key) {
+			if bloggerPostHasOperation(post, key, publishMarker) {
 				matches++
 				match = post
 				if matches > 1 {
@@ -471,6 +484,43 @@ func (s *Server) findBloggerOperation(ctx context.Context, token, blogID, key st
 	return bloggerProviderPost{}, false, errors.New("Blogger duplicate scan exceeded its bounded page count")
 }
 
+func bloggerPublishMarkerFromLabels(labels []string) string {
+	marker := ""
+	for _, label := range labels {
+		if !strings.HasPrefix(label, "tgpub_") || len(label) != len("tgpub_")+32 {
+			continue
+		}
+		valid := true
+		for _, value := range label[len("tgpub_"):] {
+			if !((value >= '0' && value <= '9') || (value >= 'a' && value <= 'f')) {
+				valid = false
+				break
+			}
+		}
+		if valid {
+			// Main appends its server-issued marker after member labels. Select
+			// the last valid marker so a member label cannot shadow the operation.
+			marker = label
+		}
+	}
+	return marker
+}
+
+func bloggerPostHasOperation(post bloggerProviderPost, key, publishMarker string) bool {
+	if publishMarker != "" {
+		for _, label := range post.Labels {
+			if label == publishMarker {
+				return true
+			}
+		}
+	}
+	var metadata map[string]any
+	if json.Unmarshal([]byte(post.CustomMetaData), &metadata) != nil {
+		return false
+	}
+	return metadata["blueskiPublishKey"] == key
+}
+
 func (s *Server) reconcileExistingBloggerPost(ctx context.Context, input bloggerPublishRequest, statePath string, state bloggerPublishState, post bloggerProviderPost) (bloggerPublishReceipt, int) {
 	if post.Blog.ID != "" && post.Blog.ID != input.BlogID {
 		return bloggerPublishReceipt{PublishStatus: "unknown", Error: "Blogger duplicate belongs to a different blog"}, http.StatusConflict
@@ -487,12 +537,69 @@ func (s *Server) reconcileExistingBloggerPost(ctx context.Context, input blogger
 	return s.completeBloggerPublishState(statePath, state, post, actualDraft)
 }
 
-func bloggerPostHasOperation(post bloggerProviderPost, key string) bool {
-	var metadata map[string]any
-	if json.Unmarshal([]byte(post.CustomMetaData), &metadata) != nil {
-		return false
+// sanitizeBloggerPublishStateDir removes legacy or unknown payload fields from
+// durable relay receipts before the HTTP server starts accepting requests.
+// Operation hashes and provider receipt identifiers are retained; post titles,
+// bodies, labels and access tokens are never part of the persisted state.
+func sanitizeBloggerPublishStateDir(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
 	}
-	return metadata["blueskiPublishKey"] == key
+	for _, entry := range entries {
+		if entry.IsDir() {
+			if entry.Name() == "auth-nonces" {
+				continue
+			}
+			return errors.New("unexpected directory in Blogger publishing state")
+		}
+		if strings.HasPrefix(entry.Name(), ".") && strings.HasSuffix(entry.Name(), ".tmp") {
+			info, err := entry.Info()
+			if err != nil {
+				return err
+			}
+			if !info.Mode().IsRegular() {
+				return errors.New("invalid temporary Blogger publishing state file")
+			}
+			// Only remove old orphaned atomic-replacement files. A recent temp
+			// file may belong to another live relay instance during a rollout.
+			if time.Since(info.ModTime()) > 10*time.Minute {
+				if err := os.Remove(filepath.Join(dir, entry.Name())); err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		if !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() || info.Size() > 16*1024 {
+			return errors.New("invalid Blogger publishing state file")
+		}
+		path := filepath.Join(dir, entry.Name())
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		var state bloggerPublishState
+		if err := json.Unmarshal(raw, &state); err != nil || state.Version != 1 {
+			return errors.New("invalid Blogger publishing state")
+		}
+		clean, err := json.Marshal(state)
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(raw, clean) {
+			if err := replaceBloggerPublishState(path, state); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Server) completeBloggerPublishState(path string, state bloggerPublishState, post bloggerProviderPost, draft bool) (bloggerPublishReceipt, int) {
@@ -506,7 +613,6 @@ func (s *Server) completeBloggerPublishState(path string, state bloggerPublishSt
 	state.Status = "completed"
 	state.PostID = post.ID
 	state.PostURL = post.URL
-	state.Title = post.Title
 	state.Draft = draft
 	state.UpdatedAt = time.Now().UTC()
 	if err := replaceBloggerPublishState(path, state); err != nil {
