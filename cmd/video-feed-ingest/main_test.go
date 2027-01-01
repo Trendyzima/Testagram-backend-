@@ -151,6 +151,25 @@ func TestAccessCredentialsAndNonceRejectUnauthorizedAndReplay(t *testing.T) {
 	}
 }
 
+func TestAccessNonceReplaySurvivesServerRestart(t *testing.T) {
+	s := testServer(t)
+	now := time.Now()
+	body := []byte(`{"job_id":"job_1234567890123456","blog_id":"123456789012345"}`)
+	request := accessRequest(s, body, now, "nonce-persist-123456789012345")
+
+	if !s.authenticate(request, body, now) {
+		t.Fatal("valid signed request was rejected")
+	}
+
+	restarted, err := NewServer(s.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restarted.authenticate(request, body, now) {
+		t.Fatal("replayed nonce was accepted after server restart")
+	}
+}
+
 func TestAccessRejectsExpiredTimestamp(t *testing.T) {
 	s := testServer(t)
 	now := time.Now()
