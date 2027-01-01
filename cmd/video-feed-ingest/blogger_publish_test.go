@@ -1,6 +1,7 @@
 package main
 
 import (
+	"sync"
 	"errors"
 	"bytes"
 	"encoding/json"
@@ -364,5 +365,75 @@ func TestHybridBloggerPublishDistinguishesProviderQuotaFromRelayCapacity(t *test
 		!strings.Contains(w.Body.String(), "\"failureStage\":\"provider\"") ||
 		strings.Contains(w.Body.String(), "\"failureStage\":\"relay\"") {
 		t.Fatalf("expected provider quota classification, status=%d calls=%d body=%s", w.Code, providerCalls, w.Body.String())
+	}
+}
+
+func TestHybridBloggerPublishSerializesConcurrentSameOperationKey(t *testing.T) {
+	s := testServer(t)
+	input := validBloggerPublishRequest()
+	metadata, _ := json.Marshal(map[string]string{"blueskiPublishKey": input.IdempotencyKey})
+	var mu sync.Mutex
+	created := false
+	insertCalls := 0
+	s.client.Transport = bloggerPublishRoundTripper(func(r *http.Request) (*http.Response, error) {
+		if r.Method == http.MethodGet {
+			mu.Lock()
+			exists := created
+			mu.Unlock()
+			items := []any{}
+			if exists {
+				items = append(items, map[string]any{
+					"id": "123456789012348",
+					"url": "https://owner.blogspot.com/2027/01/concurrent.html",
+					"title": input.Title,
+					"customMetaData": string(metadata),
+					"blog": map[string]string{"id": input.BlogID},
+				})
+			}
+			payload, _ := json.Marshal(map[string]any{"items": items})
+			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(payload))}, nil
+		}
+		if r.Method != http.MethodPost {
+			t.Fatalf("unexpected provider method %s", r.Method)
+		}
+		mu.Lock()
+		insertCalls++
+		created = true
+		mu.Unlock()
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(
+			`{"id":"123456789012348","url":"https://owner.blogspot.com/2027/01/concurrent.html","title":"A test post","blog":{"id":"123456789012345"}}`))}, nil
+	})
+
+	type outcome struct { status int; body string }
+	outcomes := make(chan outcome, 2)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i, nonce := range []string{"publish-concurrent-nonce-12345", "publish-concurrent-nonce-67890"} {
+		wg.Add(1)
+		go func(nonce string) {
+			defer wg.Done()
+			<-start
+			req := signedPublishRequest(t, s, input, nonce)
+			recorder := httptest.NewRecorder()
+			s.handleBloggerPublish(recorder, req)
+			outcomes <- outcome{status: recorder.Code, body: recorder.Body.String()}
+		}(nonce)
+		_ = i
+	}
+	close(start)
+	wg.Wait()
+	close(outcomes)
+	successes := 0
+	duplicates := 0
+	for result := range outcomes {
+		var decoded bloggerPublishResult
+		if result.status != http.StatusOK || json.Unmarshal([]byte(result.body), &decoded) != nil || decoded.PublishStatus != "succeeded" {
+			t.Fatalf("concurrent same-key operation did not reconcile successfully: status=%d body=%s", result.status, result.body)
+		}
+		successes++
+		if decoded.Duplicate { duplicates++ }
+	}
+	if successes != 2 || duplicates != 1 || insertCalls != 1 {
+		t.Fatalf("expected one insert and one duplicate receipt, successes=%d duplicates=%d inserts=%d", successes, duplicates, insertCalls)
 	}
 }
