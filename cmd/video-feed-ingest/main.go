@@ -150,6 +150,9 @@ func (s *Spool) Cleanup(now time.Time) error {
 	}
 	for _, entry := range entries {
 		if entry.IsDir() {
+			if entry.Name() == ".auth-nonces" {
+				continue
+			}
 			return fmt.Errorf("unexpected directory in spool")
 		}
 		name := entry.Name()
@@ -213,6 +216,9 @@ func (s *Spool) Usage() (bytes int64, files int, err error) {
 		info, statErr := entry.Info()
 		if statErr != nil {
 			return 0, 0, statErr
+		}
+		if entry.IsDir() && entry.Name() == ".auth-nonces" {
+			continue
 		}
 		if !info.Mode().IsRegular() || !strings.HasSuffix(entry.Name(), ".json") ||
 			!safeJobID(strings.TrimSuffix(entry.Name(), ".json")) || info.Size() > maxManifest {
@@ -296,6 +302,9 @@ func (s *Spool) Put(m Manifest, now time.Time) error {
 	var count int
 	for _, entry := range entries {
 		if entry.IsDir() {
+			if entry.Name() == ".auth-nonces" {
+				continue
+			}
 			return errors.New("unexpected spool directory")
 		}
 		name := entry.Name()
@@ -375,18 +384,17 @@ func (s *Spool) Put(m Manifest, now time.Time) error {
 }
 
 type Server struct {
-	cfg       Config
-	spool     *Spool
-	client    *http.Client
-	fetchBase string
-	sem       chan struct{}
-	nonceMu   sync.Mutex
-	nonces    map[string]time.Time
-	jobMu     sync.Mutex
-	rateMu    sync.Mutex
-	blogFetch map[string]time.Time
-	windowAt  time.Time
-	windowN   int
+	cfg        Config
+	spool      *Spool
+	client     *http.Client
+	fetchBase  string
+	sem        chan struct{}
+	nonceStore *nonceStore
+	jobMu      sync.Mutex
+	rateMu     sync.Mutex
+	blogFetch  map[string]time.Time
+	windowAt   time.Time
+	windowN    int
 
 	relayHandler http.Handler
 	relayWorker  *federationrelay.Worker
@@ -408,10 +416,14 @@ func NewServer(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	nonceStore, err := newNonceStore(filepath.Join(cfg.SpoolDir, ".auth-nonces"))
+	if err != nil {
+		return nil, fmt.Errorf("initialize durable video-ingest replay protection: %w", err)
+	}
 	server := &Server{
-		cfg: cfg, spool: spool, fetchBase: strings.TrimRight(cfg.FeedBaseURL, "/"),
+		cfg: cfg, spool: spool, fetchBase: strings.TrimRight(cfg.FeedBaseURL, "/"), nonceStore: nonceStore,
 		client: &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }},
-		sem:    make(chan struct{}, 1), nonces: make(map[string]time.Time), blogFetch: make(map[string]time.Time),
+		sem:    make(chan struct{}, 1), blogFetch: make(map[string]time.Time),
 	}
 	if cfg.FederationRelayEnabled {
 		if len(cfg.FederationRelayHMACSecret) < 32 ||
@@ -488,18 +500,10 @@ func (s *Server) authenticate(r *http.Request, body []byte, now time.Time) bool 
 	if !hmac.Equal([]byte(provided), []byte(expected)) {
 		return false
 	}
-	s.nonceMu.Lock()
-	defer s.nonceMu.Unlock()
-	for key, expiry := range s.nonces {
-		if !expiry.After(now) {
-			delete(s.nonces, key)
-		}
-	}
-	if _, exists := s.nonces[nonce]; exists {
+	if s.nonceStore == nil {
 		return false
 	}
-	s.nonces[nonce] = now.Add(signatureSkew)
-	return true
+	return s.nonceStore.consume(nonce, requestTime.Add(signatureSkew), now)
 }
 
 func (s *Server) allowFetch(blogID string, now time.Time) bool {
