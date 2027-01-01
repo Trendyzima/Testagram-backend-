@@ -63,6 +63,7 @@ type bloggerPublishState struct {
 	Version       int       `json:"version"`
 	OperationHash string    `json:"operation_hash"`
 	BlogHash      string    `json:"blog_hash"`
+	PayloadHash   string    `json:"payload_hash"`
 	Status        string    `json:"status"`
 	PostID        string    `json:"post_id,omitempty"`
 	PostURL       string    `json:"post_url,omitempty"`
@@ -205,12 +206,32 @@ func subtleStringEqual(left, right string) bool {
 	return hmac.Equal([]byte(left), []byte(right))
 }
 
+func bloggerPublishPayloadHash(input bloggerPublishRequest) (string, error) {
+	// Exclude the rotating short-lived access token. Bind every provider-visible
+	// field so reusing an operation key for a different post fails closed.
+	payload := struct {
+		BlogID string `json:"blog_id"`
+		Title string `json:"title"`
+		Content string `json:"content"`
+		Labels []string `json:"labels"`
+		Draft bool `json:"draft"`
+		CustomMetadata string `json:"custom_metadata"`
+		SourcePostID string `json:"source_post_id,omitempty"`
+	}{input.BlogID, input.Title, input.Content, input.Labels, input.Draft, input.CustomMetadata, input.SourcePostID}
+	raw, err := json.Marshal(payload)
+	if err != nil { return "", err }
+	digest := sha256.Sum256(raw)
+	return hex.EncodeToString(digest[:]), nil
+}
+
 func (s *Server) publishToBlogger(ctx context.Context, input bloggerPublishRequest) (bloggerPublishReceipt, int) {
 	operationHash := sha256.Sum256([]byte(input.BlogID + "\n" + input.IdempotencyKey))
 	blogHash := sha256.Sum256([]byte(input.BlogID))
+	payloadHash, err := bloggerPublishPayloadHash(input)
+	if err != nil { return bloggerPublishReceipt{PublishStatus: "failed", FailureStage: "relay", Error: "invalid publish payload"}, http.StatusBadRequest }
 	statePath := filepath.Join(s.cfg.BloggerPublishStateDir, hex.EncodeToString(operationHash[:])+".json")
 	state := bloggerPublishState{
-		Version: 1, OperationHash: hex.EncodeToString(operationHash[:]), BlogHash: hex.EncodeToString(blogHash[:]),
+		Version: 1, OperationHash: hex.EncodeToString(operationHash[:]), BlogHash: hex.EncodeToString(blogHash[:]), PayloadHash: payloadHash,
 		Status: "started", UpdatedAt: time.Now().UTC(),
 	}
 	created, existing, err := createBloggerPublishState(statePath, state)
@@ -218,7 +239,7 @@ func (s *Server) publishToBlogger(ctx context.Context, input bloggerPublishReque
 		return bloggerPublishReceipt{PublishStatus: "failed", FailureStage: "relay", Error: "relay state unavailable"}, http.StatusServiceUnavailable
 	}
 	if !created {
-		if existing.OperationHash != state.OperationHash || existing.BlogHash != state.BlogHash || existing.Version != 1 {
+		if existing.OperationHash != state.OperationHash || existing.BlogHash != state.BlogHash || existing.PayloadHash != state.PayloadHash || existing.Version != 1 {
 			return bloggerPublishReceipt{PublishStatus: "unknown", Error: "operation state conflict"}, http.StatusConflict
 		}
 		if existing.Status == "completed" {
