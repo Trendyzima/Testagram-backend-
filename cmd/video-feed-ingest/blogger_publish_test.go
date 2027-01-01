@@ -83,6 +83,51 @@ func providerPost(input bloggerPublishRequest) map[string]any {
 	}
 }
 
+func TestBloggerPublishStartupRemovesLegacyPersistedPayloadFields(t *testing.T) {
+	stateDir := t.TempDir()
+	statePath := filepath.Join(stateDir, strings.Repeat("a", 64)+".json")
+	legacy := map[string]any{
+		"version": 1,
+		"operation_hash": strings.Repeat("a", 64),
+		"blog_hash": strings.Repeat("b", 64),
+		"payload_hash": strings.Repeat("c", 64),
+		"status": "completed",
+		"post_id": "987654321098765",
+		"post_url": "https://owner.blogspot.com/2027/01/legacy.html",
+		"title": "legacy title that must not remain on the relay",
+		"content": "legacy body that must not remain on the relay",
+		"access_token": "legacy-provider-token-that-must-not-remain",
+		"draft": false,
+		"updated_at": time.Now().UTC(),
+	}
+	raw, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(statePath, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	_ = newPublishTestServer(t, stateDir, nil)
+	cleaned, err := os.ReadFile(statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, forbidden := range []string{"legacy title", "legacy body", "legacy-provider-token", "\"title\"", "\"content\"", "\"access_token\""} {
+		if bytes.Contains(cleaned, []byte(forbidden)) {
+			t.Fatalf("legacy payload field %q remains in durable relay state: %s", forbidden, cleaned)
+		}
+	}
+	var state bloggerPublishState
+	if err := json.Unmarshal(cleaned, &state); err != nil {
+		t.Fatal(err)
+	}
+	if state.Status != "completed" || state.PostID != "987654321098765" ||
+		state.PostURL != "https://owner.blogspot.com/2027/01/legacy.html" {
+		t.Fatalf("sanitization changed the durable receipt: %+v", state)
+	}
+}
+
 func TestBloggerPublishHandlerInsertsOnceAndReturnsDurableDuplicate(t *testing.T) {
 	var inserts atomic.Int32
 	input := publishTestInput()
