@@ -478,21 +478,21 @@ func (s *Server) findBloggerOperation(ctx context.Context, token, blogID, key, p
 func bloggerPublishMarkerFromLabels(labels []string) string {
 	marker := ""
 	for _, label := range labels {
-		if !strings.HasPrefix(label, "tgpub_") {
+		if !strings.HasPrefix(label, "tgpub_") || len(label) != len("tgpub_")+32 {
 			continue
 		}
-		if len(label) != len("tgpub_")+32 {
-			return ""
-		}
+		valid := true
 		for _, value := range label[len("tgpub_"):] {
 			if !((value >= '0' && value <= '9') || (value >= 'a' && value <= 'f')) {
-				return ""
+				valid = false
+				break
 			}
 		}
-		if marker != "" {
-			return ""
+		if valid {
+			// Main appends its server-issued marker after member labels. Select
+			// the last valid marker so a member label cannot shadow the operation.
+			marker = label
 		}
-		marker = label
 	}
 	return marker
 }
