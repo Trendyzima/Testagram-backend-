@@ -36,7 +36,6 @@ class VideoIngestAccessContractTests(unittest.TestCase):
         self.assertNotIn("CLOUDFLARE_TUNNEL_TOKEN", workflow)
         self.assertIn("VIDEO_INGEST_HMAC_KEY", workflow)
         self.assertIn("D1_JOURNAL_HMAC_KEY", workflow)
-        self.assertIn("X-Testagram-Signature", workflow)
 
     def test_ci_compose_fixture_uses_access_pairs_and_named_tunnel_files(self):
         workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
@@ -61,6 +60,7 @@ class VideoIngestAccessContractTests(unittest.TestCase):
         self.assertIn('r.Header.Get("CF-Access-Client-Id")', source)
         self.assertIn('r.Header.Get("CF-Access-Client-Secret")', source)
         self.assertIn('r.Header.Get("X-Testagram-Nonce")', source)
+        self.assertIn('r.Header.Get("X-Testagram-Signature")', source)
         self.assertIn("subtle.ConstantTimeCompare", source)
         self.assertIn("cfg.HMACSecret", source)
         self.assertIn("VIDEO_INGEST_HMAC_KEY", source)
