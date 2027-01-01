@@ -98,7 +98,13 @@ func TestHybridBloggerPublishReconcilesExistingOperationWithoutInsert(t *testing
 		if r.Method != http.MethodGet {
 			t.Fatal("duplicate operation must never issue a second Blogger insert")
 		}
-		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"items":[{"id":"123456789012345","url":"https://owner.blogspot.com/2027/01/test.html","title":"A test post","customMetaData":"{\\"blueskiPublishKey\\":\\"blueski_operation_123456789\\"}","blog":{"id":"123456789012345"}}]}`))}, nil
+		metadata, _ := json.Marshal(map[string]string{"blueskiPublishKey": "blueski_operation_123456789"})
+		payload, _ := json.Marshal(map[string]any{"items": []any{map[string]any{
+			"id": "123456789012345", "url": "https://owner.blogspot.com/2027/01/test.html",
+			"title": "A test post", "customMetaData": string(metadata),
+			"blog": map[string]string{"id": "123456789012345"},
+		}}})
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(payload))}, nil
 	})
 	r := signedPublishRequest(t, s, validBloggerPublishRequest(), "publish-nonce-223456789")
 	w := httptest.NewRecorder()
