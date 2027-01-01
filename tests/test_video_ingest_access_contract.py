@@ -100,5 +100,12 @@ class VideoIngestAccessContractTests(unittest.TestCase):
         self.assertIn("D1_JOURNAL_HMAC_KEY", source)
 
 
+    def test_ci_checks_host_port_isolation_from_resolved_compose_model(self):
+        workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn('journal.get("ports")', workflow, "Resolved Compose configuration must prove that the journal has no published host ports")
+        self.assertNotIn("docker compose -f docker-compose.yml port d1-journal", workflow, "Compose port lookup is not a reliable host-publication assertion for an exposed-only service")
+        self.assertIn('sudo rm -f "$D1_ID_FILE"', workflow, "CI must remove root-owned mounted secret fixtures during cleanup")
+        self.assertIn('sudo rm -rf "$D1_STATE_DIR"', workflow, "CI must remove the journal state fixture after changing its owner")
+
 if __name__ == "__main__":
     unittest.main()
