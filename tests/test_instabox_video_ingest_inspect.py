@@ -238,5 +238,19 @@ class BloggerPublishRelayReleaseBoundaryTests(unittest.TestCase):
         ):
             self.assertIn(value, enabled_block)
 
+        compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+        placeholder = ROOT / "deploy" / "secrets" / "relay-disabled-placeholder"
+        self.assertTrue(placeholder.is_file(), "disabled relay secrets need an existing Compose placeholder")
+        self.assertEqual(placeholder.read_bytes(), b"", "disabled relay placeholder must not contain a credential")
+        for name in (
+            "FEDERATION_RELAY_HMAC_KEY_HOST_FILE",
+            "FEDERATION_RELAY_ACCESS_CLIENT_ID_HOST_FILE",
+            "FEDERATION_RELAY_ACCESS_CLIENT_SECRET_HOST_FILE",
+        ):
+            self.assertIn(
+                f"file: ${{{name}:-./deploy/secrets/relay-disabled-placeholder}}",
+                compose,
+            )
+
 if __name__ == "__main__":
     unittest.main()
