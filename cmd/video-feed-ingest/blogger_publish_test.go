@@ -88,18 +88,18 @@ func TestBloggerPublishStartupRemovesLegacyPersistedPayloadFields(t *testing.T) 
 	stateDir := t.TempDir()
 	statePath := filepath.Join(stateDir, strings.Repeat("a", 64)+".json")
 	legacy := map[string]any{
-		"version": 1,
+		"version":      1,
 		"operation_hash": strings.Repeat("a", 64),
-		"blog_hash": strings.Repeat("b", 64),
-		"payload_hash": strings.Repeat("c", 64),
-		"status": "completed",
-		"post_id": "987654321098765",
-		"post_url": "https://owner.blogspot.com/2027/01/legacy.html",
-		"title": "legacy title that must not remain on the relay",
-		"content": "legacy body that must not remain on the relay",
-		"access_token": "legacy-provider-token-that-must-not-remain",
-		"draft": false,
-		"updated_at": time.Now().UTC(),
+		"blog_hash":      strings.Repeat("b", 64),
+		"payload_hash":   strings.Repeat("c", 64),
+		"status":         "completed",
+		"post_id":        "987654321098765",
+		"post_url":       "https://owner.blogspot.com/2027/01/legacy.html",
+		"title":          "legacy title that must not remain on the relay",
+		"content":        "legacy body that must not remain on the relay",
+		"access_token":   "legacy-provider-token-that-must-not-remain",
+		"draft":          false,
+		"updated_at":     time.Now().UTC(),
 	}
 	raw, err := json.Marshal(legacy)
 	if err != nil {
