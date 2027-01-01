@@ -21,21 +21,25 @@ const publishTestToken = "short-lived-test-access-token"
 func newPublishTestServer(t *testing.T, stateDir string, provider *http.Client) *Server {
 	t.Helper()
 	s, err := NewServer(Config{
-		ListenAddr: "127.0.0.1:0",
-		SpoolDir: filepath.Join(t.TempDir(), "video-spool"),
-		SpoolMaxBytes: 1 << 20,
-		SpoolMaxFiles: 10,
-		AccessClientID: "video-client-id",
-		AccessClientSecret: "video-client-secret-long-enough",
-		HMACSecret: []byte("video-ingest-hmac-test-key-0123456789abcdef"),
-		BloggerPublishRelayEnabled: true,
-		BloggerPublishStateDir: stateDir,
-		BloggerPublishAccessClientID: "publish-client-id",
+		ListenAddr:                       "127.0.0.1:0",
+		SpoolDir:                         filepath.Join(t.TempDir(), "video-spool"),
+		SpoolMaxBytes:                    1 << 20,
+		SpoolMaxFiles:                    10,
+		AccessClientID:                   "video-client-id",
+		AccessClientSecret:               "video-client-secret-long-enough",
+		HMACSecret:                       []byte("video-ingest-hmac-test-key-0123456789abcdef"),
+		BloggerPublishRelayEnabled:       true,
+		BloggerPublishStateDir:           stateDir,
+		BloggerPublishAccessClientID:     "publish-client-id",
 		BloggerPublishAccessClientSecret: "publish-client-secret-long-enough",
-		BloggerPublishHMACSecret: []byte("blogger-publish-hmac-test-key-0123456789"),
+		BloggerPublishHMACSecret:         []byte("blogger-publish-hmac-test-key-0123456789"),
 	})
-	if err != nil { t.Fatal(err) }
-	if provider != nil { s.bloggerPublishClient = provider }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if provider != nil {
+		s.bloggerPublishClient = provider
+	}
 	return s
 }
 
@@ -83,7 +87,9 @@ func TestBloggerPublishHandlerInsertsOnceAndReturnsDurableDuplicate(t *testing.T
 	var inserts atomic.Int32
 	input := publishTestInput()
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer "+publishTestToken { t.Error("provider token missing or changed") }
+		if r.Header.Get("Authorization") != "Bearer "+publishTestToken {
+			t.Error("provider token missing or changed")
+		}
 		switch r.Method {
 		case http.MethodGet:
 			_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{}})
@@ -101,13 +107,23 @@ func TestBloggerPublishHandlerInsertsOnceAndReturnsDurableDuplicate(t *testing.T
 	s.bloggerPublishClient = rewriteBloggerOriginClient(provider.Client(), provider.URL)
 
 	first := servePublish(s, input)
-	if first.Code != http.StatusOK { t.Fatalf("first publish status=%d body=%s", first.Code, first.Body.String()) }
+	if first.Code != http.StatusOK {
+		t.Fatalf("first publish status=%d body=%s", first.Code, first.Body.String())
+	}
 	second := servePublish(s, input)
-	if second.Code != http.StatusOK { t.Fatalf("duplicate status=%d body=%s", second.Code, second.Body.String()) }
+	if second.Code != http.StatusOK {
+		t.Fatalf("duplicate status=%d body=%s", second.Code, second.Body.String())
+	}
 	var duplicate bloggerPublishReceipt
-	if err := json.Unmarshal(second.Body.Bytes(), &duplicate); err != nil { t.Fatal(err) }
-	if !duplicate.Duplicate || duplicate.ID != "987654321098765" { t.Fatalf("unexpected duplicate receipt: %+v", duplicate) }
-	if inserts.Load() != 1 { t.Fatalf("provider inserts=%d, want exactly one", inserts.Load()) }
+	if err := json.Unmarshal(second.Body.Bytes(), &duplicate); err != nil {
+		t.Fatal(err)
+	}
+	if !duplicate.Duplicate || duplicate.ID != "987654321098765" {
+		t.Fatalf("unexpected duplicate receipt: %+v", duplicate)
+	}
+	if inserts.Load() != 1 {
+		t.Fatalf("provider inserts=%d, want exactly one", inserts.Load())
+	}
 }
 
 // rewriteBloggerOriginClient redirects only the fixed Blogger API origin to a local
@@ -116,7 +132,9 @@ func rewriteBloggerOriginClient(base *http.Client, target string) *http.Client {
 	copyClient := *base
 	copyClient.CheckRedirect = func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }
 	transport := base.Transport
-	if transport == nil { transport = http.DefaultTransport }
+	if transport == nil {
+		transport = http.DefaultTransport
+	}
 	copyClient.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		if req.URL.Scheme != "https" || req.URL.Host != "www.googleapis.com" || !strings.HasPrefix(req.URL.Path, "/blogger/v3/") {
 			return nil, os.ErrPermission
@@ -130,12 +148,16 @@ func rewriteBloggerOriginClient(base *http.Client, target string) *http.Client {
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
+
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestBloggerPublishProviderQuotaIsNotRelayCapacity(t *testing.T) {
 	input := publishTestInput()
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet { _ = json.NewEncoder(w).Encode(map[string]any{"items": []any{}}); return }
+		if r.Method == http.MethodGet {
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{}})
+			return
+		}
 		w.Header().Set("Retry-After", "60")
 		http.Error(w, "quota", http.StatusTooManyRequests)
 	}))
@@ -143,16 +165,31 @@ func TestBloggerPublishProviderQuotaIsNotRelayCapacity(t *testing.T) {
 	s := newPublishTestServer(t, filepath.Join(t.TempDir(), "publisher-state"), nil)
 	s.bloggerPublishClient = rewriteBloggerOriginClient(provider.Client(), provider.URL)
 	response := servePublish(s, input)
-	if response.Code != http.StatusTooManyRequests { t.Fatalf("status=%d body=%s", response.Code, response.Body.String()) }
+	if response.Code != http.StatusTooManyRequests {
+		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+	}
 	var result bloggerPublishReceipt
-	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil { t.Fatal(err) }
-	if result.FailureStage != "provider" { t.Fatalf("quota misclassified as %q", result.FailureStage) }
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.FailureStage != "provider" {
+		t.Fatalf("quota misclassified as %q", result.FailureStage)
+	}
 
-	s.publishSem <- struct{}{}; s.publishSem <- struct{}{}; s.publishSem <- struct{}{}; s.publishSem <- struct{}{}
+	s.publishSem <- struct{}{}
+	s.publishSem <- struct{}{}
+	s.publishSem <- struct{}{}
+	s.publishSem <- struct{}{}
 	relay := servePublish(s, input)
-	if relay.Code != http.StatusTooManyRequests { t.Fatalf("relay status=%d", relay.Code) }
-	if err := json.Unmarshal(relay.Body.Bytes(), &result); err != nil { t.Fatal(err) }
-	if result.FailureStage != "relay" { t.Fatalf("capacity misclassified as %q", result.FailureStage) }
+	if relay.Code != http.StatusTooManyRequests {
+		t.Fatalf("relay status=%d", relay.Code)
+	}
+	if err := json.Unmarshal(relay.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.FailureStage != "relay" {
+		t.Fatalf("capacity misclassified as %q", result.FailureStage)
+	}
 }
 
 func TestBloggerPublishRecoversAcceptedInsertAfterRestartAndLostResponse(t *testing.T) {
@@ -163,17 +200,28 @@ func TestBloggerPublishRecoversAcceptedInsertAfterRestartAndLostResponse(t *test
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
-			mu.Lock(); current := saved; mu.Unlock()
+			mu.Lock()
+			current := saved
+			mu.Unlock()
 			items := []any{}
-			if current != nil { items = append(items, current) }
+			if current != nil {
+				items = append(items, current)
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"items": items})
 		case http.MethodPost:
 			inserts.Add(1)
-			mu.Lock(); saved = providerPost(input); mu.Unlock()
+			mu.Lock()
+			saved = providerPost(input)
+			mu.Unlock()
 			hijacker, ok := w.(http.Hijacker)
-			if !ok { t.Error("test server does not support hijacking"); return }
+			if !ok {
+				t.Error("test server does not support hijacking")
+				return
+			}
 			conn, _, err := hijacker.Hijack()
-			if err == nil { _ = conn.Close() }
+			if err == nil {
+				_ = conn.Close()
+			}
 		default:
 			http.Error(w, "unexpected", http.StatusMethodNotAllowed)
 		}
@@ -183,16 +231,26 @@ func TestBloggerPublishRecoversAcceptedInsertAfterRestartAndLostResponse(t *test
 	first := newPublishTestServer(t, stateDir, nil)
 	first.bloggerPublishClient = rewriteBloggerOriginClient(provider.Client(), provider.URL)
 	uncertain := servePublish(first, input)
-	if uncertain.Code != http.StatusBadGateway { t.Fatalf("first status=%d body=%s", uncertain.Code, uncertain.Body.String()) }
+	if uncertain.Code != http.StatusBadGateway {
+		t.Fatalf("first status=%d body=%s", uncertain.Code, uncertain.Body.String())
+	}
 	var unknown bloggerPublishReceipt
-	if err := json.Unmarshal(uncertain.Body.Bytes(), &unknown); err != nil { t.Fatal(err) }
-	if unknown.PublishStatus != "unknown" { t.Fatalf("expected unknown outcome: %+v", unknown) }
+	if err := json.Unmarshal(uncertain.Body.Bytes(), &unknown); err != nil {
+		t.Fatal(err)
+	}
+	if unknown.PublishStatus != "unknown" {
+		t.Fatalf("expected unknown outcome: %+v", unknown)
+	}
 
 	restarted := newPublishTestServer(t, stateDir, nil)
 	restarted.bloggerPublishClient = rewriteBloggerOriginClient(provider.Client(), provider.URL)
 	recovered := servePublish(restarted, input)
-	if recovered.Code != http.StatusOK { t.Fatalf("recovery status=%d body=%s", recovered.Code, recovered.Body.String()) }
-	if inserts.Load() != 1 { t.Fatalf("provider inserts=%d after recovery", inserts.Load()) }
+	if recovered.Code != http.StatusOK {
+		t.Fatalf("recovery status=%d body=%s", recovered.Code, recovered.Body.String())
+	}
+	if inserts.Load() != 1 {
+		t.Fatalf("provider inserts=%d after recovery", inserts.Load())
+	}
 }
 
 func TestBloggerPublishTwoInstancesShareAtomicOperationClaim(t *testing.T) {
@@ -201,7 +259,10 @@ func TestBloggerPublishTwoInstancesShareAtomicOperationClaim(t *testing.T) {
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet { _ = json.NewEncoder(w).Encode(map[string]any{"items": []any{}}); return }
+		if r.Method == http.MethodGet {
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{}})
+			return
+		}
 		inserts.Add(1)
 		close(entered)
 		<-release
@@ -219,11 +280,17 @@ func TestBloggerPublishTwoInstancesShareAtomicOperationClaim(t *testing.T) {
 	go func() { firstResponse = servePublish(first, input); close(done) }()
 	<-entered
 	secondResponse := servePublish(second, input)
-	if secondResponse.Code != http.StatusConflict { t.Fatalf("second instance status=%d body=%s", secondResponse.Code, secondResponse.Body.String()) }
+	if secondResponse.Code != http.StatusConflict {
+		t.Fatalf("second instance status=%d body=%s", secondResponse.Code, secondResponse.Body.String())
+	}
 	close(release)
 	<-done
-	if firstResponse.Code != http.StatusOK { t.Fatalf("first instance status=%d body=%s", firstResponse.Code, firstResponse.Body.String()) }
-	if inserts.Load() != 1 { t.Fatalf("concurrent provider inserts=%d, want 1", inserts.Load()) }
+	if firstResponse.Code != http.StatusOK {
+		t.Fatalf("first instance status=%d body=%s", firstResponse.Code, firstResponse.Body.String())
+	}
+	if inserts.Load() != 1 {
+		t.Fatalf("concurrent provider inserts=%d, want 1", inserts.Load())
+	}
 }
 
 func TestBloggerPublishRejectsInvalidMetadataAndAccessSignature(t *testing.T) {
@@ -231,14 +298,17 @@ func TestBloggerPublishRejectsInvalidMetadataAndAccessSignature(t *testing.T) {
 	input := publishTestInput()
 	input.CustomMetadata = "{}"
 	response := servePublish(s, input)
-	if response.Code != http.StatusBadRequest { t.Fatalf("invalid metadata status=%d", response.Code) }
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("invalid metadata status=%d", response.Code)
+	}
 	request := publishSignedRequest(s, publishTestInput())
 	request.Header.Set("X-Testagram-Signature", strings.Repeat("0", 64))
 	w := httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, request)
-	if w.Code != http.StatusUnauthorized { t.Fatalf("invalid signature status=%d", w.Code) }
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("invalid signature status=%d", w.Code)
+	}
 }
-
 
 func TestBloggerPublishRejectsOperationKeyReusedForDifferentPayload(t *testing.T) {
 	input := publishTestInput()
@@ -255,14 +325,19 @@ func TestBloggerPublishRejectsOperationKeyReusedForDifferentPayload(t *testing.T
 	srv := newPublishTestServer(t, filepath.Join(t.TempDir(), "publisher-state"), nil)
 	srv.bloggerPublishClient = rewriteBloggerOriginClient(provider.Client(), provider.URL)
 	first := servePublish(srv, input)
-	if first.Code != http.StatusOK { t.Fatalf("first publish status=%d body=%s", first.Code, first.Body.String()) }
+	if first.Code != http.StatusOK {
+		t.Fatalf("first publish status=%d body=%s", first.Code, first.Body.String())
+	}
 	changed := input
 	changed.Title = "Different payload under the same key"
 	second := servePublish(srv, changed)
-	if second.Code != http.StatusConflict { t.Fatalf("changed payload status=%d body=%s", second.Code, second.Body.String()) }
-	if inserts.Load() != 1 { t.Fatalf("provider inserts=%d, want one", inserts.Load()) }
+	if second.Code != http.StatusConflict {
+		t.Fatalf("changed payload status=%d body=%s", second.Code, second.Body.String())
+	}
+	if inserts.Load() != 1 {
+		t.Fatalf("provider inserts=%d, want one", inserts.Load())
+	}
 }
-
 
 func TestBloggerPublishFailsClosedWhenDuplicateScanIsIncomplete(t *testing.T) {
 	input := publishTestInput()
@@ -281,9 +356,15 @@ func TestBloggerPublishFailsClosedWhenDuplicateScanIsIncomplete(t *testing.T) {
 	srv := newPublishTestServer(t, filepath.Join(t.TempDir(), "publisher-state"), nil)
 	srv.bloggerPublishClient = rewriteBloggerOriginClient(provider.Client(), provider.URL)
 	response := servePublish(srv, input)
-	if response.Code != http.StatusBadGateway { t.Fatalf("status=%d body=%s", response.Code, response.Body.String()) }
-	if pages.Load() != maxBloggerPublishPages { t.Fatalf("pages=%d, want %d", pages.Load(), maxBloggerPublishPages) }
-	if inserts.Load() != 0 { t.Fatalf("provider inserts=%d after incomplete scan", inserts.Load()) }
+	if response.Code != http.StatusBadGateway {
+		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+	}
+	if pages.Load() != maxBloggerPublishPages {
+		t.Fatalf("pages=%d, want %d", pages.Load(), maxBloggerPublishPages)
+	}
+	if inserts.Load() != 0 {
+		t.Fatalf("provider inserts=%d after incomplete scan", inserts.Load())
+	}
 }
 
 func TestBloggerPublishFailsClosedWhenMultiplePostsShareOperationKey(t *testing.T) {
@@ -305,8 +386,12 @@ func TestBloggerPublishFailsClosedWhenMultiplePostsShareOperationKey(t *testing.
 	srv := newPublishTestServer(t, filepath.Join(t.TempDir(), "publisher-state"), nil)
 	srv.bloggerPublishClient = rewriteBloggerOriginClient(provider.Client(), provider.URL)
 	response := servePublish(srv, input)
-	if response.Code != http.StatusBadGateway { t.Fatalf("status=%d body=%s", response.Code, response.Body.String()) }
-	if inserts.Load() != 0 { t.Fatalf("provider inserts=%d after duplicate collision", inserts.Load()) }
+	if response.Code != http.StatusBadGateway {
+		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+	}
+	if inserts.Load() != 0 {
+		t.Fatalf("provider inserts=%d after duplicate collision", inserts.Load())
+	}
 }
 
 func TestBloggerPublishProviderQuotaDuringPreflightIsNotRelayCapacity(t *testing.T) {
@@ -319,12 +404,17 @@ func TestBloggerPublishProviderQuotaDuringPreflightIsNotRelayCapacity(t *testing
 	srv := newPublishTestServer(t, filepath.Join(t.TempDir(), "publisher-state"), nil)
 	srv.bloggerPublishClient = rewriteBloggerOriginClient(provider.Client(), provider.URL)
 	response := servePublish(srv, input)
-	if response.Code != http.StatusTooManyRequests { t.Fatalf("status=%d body=%s", response.Code, response.Body.String()) }
+	if response.Code != http.StatusTooManyRequests {
+		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+	}
 	var receipt bloggerPublishReceipt
-	if err := json.Unmarshal(response.Body.Bytes(), &receipt); err != nil { t.Fatal(err) }
-	if receipt.FailureStage != "provider" || receipt.RetryAfter != "45" { t.Fatalf("provider quota misclassified: %+v", receipt) }
+	if err := json.Unmarshal(response.Body.Bytes(), &receipt); err != nil {
+		t.Fatal(err)
+	}
+	if receipt.FailureStage != "provider" || receipt.RetryAfter != "45" {
+		t.Fatalf("provider quota misclassified: %+v", receipt)
+	}
 }
-
 
 func TestBloggerPublishFinalizesVerifiedSourceDraftInPlace(t *testing.T) {
 	input := publishTestInput()
@@ -362,15 +452,20 @@ func TestBloggerPublishFinalizesVerifiedSourceDraftInPlace(t *testing.T) {
 	srv := newPublishTestServer(t, filepath.Join(t.TempDir(), "publisher-state"), nil)
 	srv.bloggerPublishClient = rewriteBloggerOriginClient(provider.Client(), provider.URL)
 	response := servePublish(srv, input)
-	if response.Code != http.StatusOK { t.Fatalf("status=%d body=%s", response.Code, response.Body.String()) }
+	if response.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+	}
 	var receipt bloggerPublishReceipt
-	if err := json.Unmarshal(response.Body.Bytes(), &receipt); err != nil { t.Fatal(err) }
-	if receipt.ID != input.SourcePostID || !receipt.Published || receipt.Draft { t.Fatalf("unexpected final receipt: %+v", receipt) }
+	if err := json.Unmarshal(response.Body.Bytes(), &receipt); err != nil {
+		t.Fatal(err)
+	}
+	if receipt.ID != input.SourcePostID || !receipt.Published || receipt.Draft {
+		t.Fatalf("unexpected final receipt: %+v", receipt)
+	}
 	if gets.Load() != 1 || patches.Load() != 1 || publishes.Load() != 1 || inserts.Load() != 0 {
 		t.Fatalf("get=%d patch=%d publish=%d insert=%d", gets.Load(), patches.Load(), publishes.Load(), inserts.Load())
 	}
 }
-
 
 func TestBloggerPublishRejectsQueryAndWhitespaceBearingAccessToken(t *testing.T) {
 	srv := newPublishTestServer(t, filepath.Join(t.TempDir(), "publisher-state"), nil)
@@ -379,16 +474,21 @@ func TestBloggerPublishRejectsQueryAndWhitespaceBearingAccessToken(t *testing.T)
 	request.URL.RawQuery = "unexpected=1"
 	w := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(w, request)
-	if w.Code != http.StatusNotFound { t.Fatalf("query-bearing target status=%d", w.Code) }
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("query-bearing target status=%d", w.Code)
+	}
 
 	input.AccessToken = "token with whitespace"
 	response := servePublish(srv, input)
-	if response.Code != http.StatusBadRequest { t.Fatalf("space-bearing token status=%d body=%s", response.Code, response.Body.String()) }
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("space-bearing token status=%d body=%s", response.Code, response.Body.String())
+	}
 	input.AccessToken = "token\twith-tab"
 	response = servePublish(srv, input)
-	if response.Code != http.StatusBadRequest { t.Fatalf("tab-bearing token status=%d body=%s", response.Code, response.Body.String()) }
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("tab-bearing token status=%d body=%s", response.Code, response.Body.String())
+	}
 }
-
 
 func TestBloggerPublishReconcilesFoundDraftBeforeSuccessReceipt(t *testing.T) {
 	input := publishTestInput()
@@ -420,9 +520,13 @@ func TestBloggerPublishReconcilesFoundDraftBeforeSuccessReceipt(t *testing.T) {
 	srv := newPublishTestServer(t, filepath.Join(t.TempDir(), "publisher-state"), nil)
 	srv.bloggerPublishClient = rewriteBloggerOriginClient(provider.Client(), provider.URL)
 	response := servePublish(srv, input)
-	if response.Code != http.StatusOK { t.Fatalf("status=%d body=%s", response.Code, response.Body.String()) }
+	if response.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+	}
 	var receipt bloggerPublishReceipt
-	if err := json.Unmarshal(response.Body.Bytes(), &receipt); err != nil { t.Fatal(err) }
+	if err := json.Unmarshal(response.Body.Bytes(), &receipt); err != nil {
+		t.Fatal(err)
+	}
 	if !receipt.Published || receipt.Draft || receipt.ID != "987654321098765" {
 		t.Fatalf("false provider state in receipt: %+v", receipt)
 	}
