@@ -1,6 +1,6 @@
 # Blueski/Testagram — bounded video-staging organ
 
-> **Architecture status (2026-12-26):** This is one of the ten integrated platform repositories. Its approved roles are an optional, bounded Blogger video-feed metadata ingestion worker and a separate, narrowly allowlisted D1 command-continuity journal for `reaction.set.v1`, `blogger.blogs.reconcile.v1` and `blogger.blog.sync.v1`. The journal stores bounded command metadata and, only for first-time Blogger linking, a Main-encrypted refresh-token ciphertext; it never executes SQL or stores post bodies, media bytes, plaintext OAuth tokens, sessions or payment/security decisions. For first-time Blogger linking, Main may submit its own encrypted refresh-token ciphertext; the VPS cannot decrypt it, the command expires within 24 hours, and the ciphertext is erased from the journal record immediately after terminal acknowledgement. This repository is not the platform backend, public API, identity authority, general database, media origin, playback proxy, or federation host.
+> **Architecture status (2026-12-26):** This is one of the ten integrated platform repositories. Its approved roles are an optional, bounded Blogger video-feed metadata ingestion worker, a narrow signed Blogger publishing relay, and a separate, narrowly allowlisted D1 command-continuity journal for `reaction.set.v1`, `blogger.blogs.reconcile.v1` and `blogger.blog.sync.v1`. The journal stores bounded command metadata and, only for first-time Blogger linking, a Main-encrypted refresh-token ciphertext; it never executes SQL or stores post bodies, media bytes, plaintext OAuth tokens, sessions or payment/security decisions. For first-time Blogger linking, Main may submit its own encrypted refresh-token ciphertext; the VPS cannot decrypt it, the command expires within 24 hours, and the ciphertext is erased from the journal record immediately after terminal acknowledgement. This repository is not the platform backend, public API, identity authority, general database, media origin, playback proxy, or federation host.
 
 ## Platform ownership
 
@@ -9,7 +9,7 @@
 - **API contracts:** Trendyzima/testagram-api defines versioned APIs, schemas, SDKs and cross-organ contracts.
 - **Flutter:** Trendyzima/testagram-flutter-client- consumes reviewed Main APIs.
 - **Actions Rank, Federation, CDN, Algorithm, Community Notes and Data Centre:** retain their separate contract, protocol, compatibility, evaluation and conformance responsibilities.
-- **This repository:** supplies only the bounded optional video-staging worker described below.
+- **This repository:** supplies the bounded optional video metadata worker, the narrow hybrid Blogger publishing relay, and the D1 continuity journal described below.
 
 The platform is being built as a new system. Historical Go/PostgreSQL services, old schemas and archived deployment experiments in this repository are not product dependencies or data sources for the new platform. Do not import their data, transplant their services, or start their old stacks.
 
@@ -25,11 +25,11 @@ It must never:
 - hold plaintext member Google/Blogger OAuth credentials or cookies (the only exception is opaque Main-encrypted refresh-token ciphertext for a 24-hour first-link replay, erased after terminal acknowledgement);
 - connect to PostgreSQL or become a product database;
 - own identity, authorization, public feeds, federation, notifications or API routes;
-- become necessary for login, publishing, ordinary feeds, federation or playback.
+- become necessary for login, ordinary feeds, federation or playback; Route 2 remains independent of this VPS if Route 1 is unavailable.
 
 Main owns durable queue state in Cloudflare D1 and independently verifies each candidate against the member's connected blog and exact Blogger post. If this worker sleeps, fails or reaches quota, Main continues serving already verified content and defers only new discovery.
 
-### Bounded D1 command-continuity journal
+### Hybrid Blogger publishing relay\n\nThe optional Route 1 relay accepts a signed, bounded request only from Main/Cloudflare and forwards it to the exact member-owned Blogger blog selected and authorized by Main. It performs a complete Blogger post-list preflight using the shared blueskiPublishKey operation identity before a single insert. The short-lived Blogger access token and post body exist only in request memory; neither is written to the VPS spool, logs or durable storage. The relay cannot authenticate members, choose a blog on behalf of a member, alter ownership, write D1, or become a general-purpose proxy. If the hybrid relay is unavailable or locally rate-limited before Blogger is contacted, the independently implemented browser-to-Blogger Route 2 remains available. Blogger-provider quotas are shared by both routes.\n\n### Bounded D1 command-continuity journal
 
 The separate `cmd/d1-journal` service is a restricted durability aid for three explicitly allowlisted operations:
 
