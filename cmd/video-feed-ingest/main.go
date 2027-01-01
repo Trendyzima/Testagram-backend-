@@ -493,7 +493,7 @@ func (s *Server) authenticate(r *http.Request, body []byte, now time.Time) bool 
 	for key, expiry := range s.nonces {
 		if !expiry.After(now) {
 			delete(s.nonces, key)
-			}
+		}
 	}
 	if _, exists := s.nonces[nonce]; exists {
 		return false
