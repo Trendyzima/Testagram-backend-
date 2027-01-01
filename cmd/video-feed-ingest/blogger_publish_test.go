@@ -220,3 +220,16 @@ func TestVideoIngestRejectsBloggerPublishServiceCredentials(t *testing.T) {
 		t.Fatalf("Blogger-publish credentials must not authorize video ingestion, got %d", w.Code)
 	}
 }
+
+func TestBloggerPublishFailsClosedWhenDedicatedCredentialsAreMissing(t *testing.T) {
+	s := testServer(t)
+	s.cfg.BloggerPublishAccessClientID = ""
+	s.cfg.BloggerPublishAccessClientSecret = ""
+	s.cfg.BloggerPublishHMACSecret = nil
+	r := signedPublishRequest(t, s, validBloggerPublishRequest(), "publish-nonce-723456789")
+	w := httptest.NewRecorder()
+	s.handleBloggerPublish(w, r)
+	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), `"failureStage":"relay"`) {
+		t.Fatalf("expected relay unavailable without dedicated credentials, got status=%d body=%s", w.Code, w.Body.String())
+	}
+}
