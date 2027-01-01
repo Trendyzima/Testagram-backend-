@@ -56,6 +56,7 @@ type bloggerPublishReceipt struct {
 	Duplicate    bool   `json:"duplicate,omitempty"`
 	FailureStage string `json:"failureStage,omitempty"`
 	Error        string `json:"error,omitempty"`
+	RetryAfter   string `json:"retryAfter,omitempty"`
 }
 
 type bloggerPublishState struct {
@@ -634,7 +635,7 @@ func classifyBloggerPublishError(err error) (bloggerPublishReceipt, int) {
 	var providerErr *bloggerProviderError
 	if errors.As(err, &providerErr) {
 		if providerErr.Status == http.StatusTooManyRequests {
-			return bloggerPublishReceipt{PublishStatus: "failed", FailureStage: "provider", Error: "Blogger provider quota exhausted"}, http.StatusTooManyRequests
+			return bloggerPublishReceipt{PublishStatus: "failed", FailureStage: "provider", Error: "Blogger provider quota exhausted", RetryAfter: providerErr.RetryAfter}, http.StatusTooManyRequests
 		}
 		if providerErr.Ambiguous {
 			return bloggerPublishReceipt{PublishStatus: "unknown", FailureStage: "provider", Error: "Blogger outcome is unknown; reconcile before retrying"}, http.StatusBadGateway
@@ -645,11 +646,20 @@ func classifyBloggerPublishError(err error) (bloggerPublishReceipt, int) {
 }
 
 type bloggerProviderError struct {
-	Status    int
-	Ambiguous bool
+	Status     int
+	Ambiguous  bool
+	RetryAfter string
 }
 
 func (e *bloggerProviderError) Error() string { return "Blogger provider request failed" }
+
+func safeRetryAfter(value string) string {
+	value = strings.TrimSpace(value)
+	if len(value) > 64 || strings.ContainsAny(value, "\r\n") { return "" }
+	if seconds, err := strconv.Atoi(value); err == nil && seconds >= 0 && seconds <= 86400 { return value }
+	if parsed, err := http.ParseTime(value); err == nil && parsed.After(time.Now().Add(-time.Minute)) { return value }
+	return ""
+}
 
 func isAmbiguousBloggerError(err error) bool {
 	var providerErr *bloggerProviderError
@@ -686,7 +696,7 @@ func (s *Server) bloggerRequest(ctx context.Context, token, method, path string,
 		return &bloggerProviderError{Status: response.StatusCode, Ambiguous: method == http.MethodPost || method == http.MethodPatch}
 	}
 	if response.StatusCode == http.StatusTooManyRequests {
-		return &bloggerProviderError{Status: response.StatusCode}
+		return &bloggerProviderError{Status: response.StatusCode, RetryAfter: safeRetryAfter(response.Header.Get("Retry-After"))}
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return &bloggerProviderError{Status: response.StatusCode, Ambiguous: (method == http.MethodPost || method == http.MethodPatch) && response.StatusCode >= 500}
