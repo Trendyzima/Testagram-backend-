@@ -36,6 +36,11 @@ class VideoIngestAccessContractTests(unittest.TestCase):
         self.assertNotIn("CLOUDFLARE_TUNNEL_TOKEN", workflow)
         self.assertIn("VIDEO_INGEST_HMAC_KEY", workflow)
         self.assertIn("D1_JOURNAL_HMAC_KEY", workflow)
+        self.assertIn("X-Testagram-Signature: $SIGNATURE", workflow)
+        self.assertIn("hmac.new(os.environ[\"VIDEO_INGEST_HMAC_KEY\"]", workflow)
+        self.assertIn("hashlib.sha256(body).hexdigest()", workflow)
+        self.assertIn("/api/internal/instabox/wake/ack", workflow)
+        self.assertIn("export TIMESTAMP NONCE", workflow)
 
     def test_ci_compose_fixture_uses_access_pairs_and_named_tunnel_files(self):
         workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
