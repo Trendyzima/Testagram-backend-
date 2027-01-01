@@ -93,7 +93,7 @@ func (s *Server) bloggerPublishHandler() http.Handler {
 }
 
 func (s *Server) handleBloggerPublish(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost || r.URL.Path != "/v1/publish" {
+	if r.Method != http.MethodPost || r.URL.Path != "/v1/publish" || r.URL.RawQuery != "" || r.URL.EscapedPath() != "/v1/publish" {
 		http.NotFound(w, r)
 		return
 	}
@@ -141,7 +141,7 @@ func (s *Server) handleBloggerPublish(w http.ResponseWriter, r *http.Request) {
 
 func validBloggerPublishRequest(input bloggerPublishRequest) bool {
 	if !blogIDPattern.MatchString(input.BlogID) || !bloggerPublishKeyPattern.MatchString(input.IdempotencyKey) ||
-		len(input.AccessToken) == 0 || len(input.AccessToken) > maxBloggerPublishTokenBytes ||
+		len(input.AccessToken) == 0 || len(input.AccessToken) > maxBloggerPublishTokenBytes || strings.ContainsAny(input.AccessToken, " \\t\\r\\n") ||
 		strings.TrimSpace(input.Title) == "" || len(input.Title) > maxBloggerPublishTitleBytes ||
 		strings.TrimSpace(input.Content) == "" || len(input.Content) > maxBloggerPublishContentBytes ||
 		len(input.Labels) > maxBloggerPublishLabels || len(input.CustomMetadata) == 0 ||
