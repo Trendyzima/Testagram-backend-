@@ -828,7 +828,7 @@ func (s *Server) Handler() http.Handler {
 			"spool_max_bytes": s.cfg.SpoolMaxBytes, "spool_max_files": s.cfg.SpoolMaxFiles,
 		})
 	})
-	mux.HandleFunc("/v1/jobs", s.handleJob)
+	if s.cfg.BloggerPublishRelayEnabled {\n\t\tmux.Handle("/v1/publish", s.bloggerPublishHandler())\n\t}\n\tmux.HandleFunc("/v1/jobs", s.handleJob)
 	mux.HandleFunc("/v1/jobs/", s.handleJobDelete)
 	if s.relayHandler != nil {
 		mux.Handle("/v1/relay/", s.relayHandler)
@@ -923,7 +923,7 @@ func run() error {
 		HMACSecret:              hmacSecret,
 		FederationRelayEnabled:  relayEnabled,
 		FederationRelaySpoolDir: env("FEDERATION_RELAY_SPOOL_DIR", "/data/blueski-federation-relay/spool"),
-		FederationRelayMainURL:  env("FEDERATION_RELAY_MAIN_URL", "https://api.blueski.top"),
+		FederationRelayMainURL:  env("FEDERATION_RELAY_MAIN_URL", "https://api.blueski.top"),\n\t\tBloggerPublishRelayEnabled: publishEnabled,\n\t\tBloggerPublishStateDir: env("BLOGGER_PUBLISH_STATE_DIR", "/data/blueski-blogger-publish/state"),\n\t\tBloggerPublishAccessClientID: publishAccessID,\n\t\tBloggerPublishAccessClientSecret: publishAccessSecret,\n\t\tBloggerPublishHMACSecret: publishHMAC,
 	}
 	if relayEnabled {
 		cfg.FederationRelayHMACSecret, err = loadOptionalRelaySecret("FEDERATION_RELAY_HMAC_KEY", "FEDERATION_RELAY_HMAC_KEY_FILE")
