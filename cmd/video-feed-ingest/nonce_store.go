@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	maxAuthNonceRecords = 50000
+	maxAuthNonceRecords      = 50000
 	authNonceCleanupInterval = 30 * time.Second
 )
 
@@ -27,9 +27,9 @@ var authNonceFilename = regexp.MustCompile(`^[a-f0-9]{64}\.nonce$`)
 // five-minute signature replay window. Files contain only an expiry timestamp;
 // the nonce itself is represented by a SHA-256 filename.
 type nonceStore struct {
-	dir string
-	mu sync.Mutex
-	count int
+	dir         string
+	mu          sync.Mutex
+	count       int
 	lastCleanup time.Time
 }
 
@@ -65,18 +65,18 @@ func (s *nonceStore) cleanup(now time.Time) error {
 		if err != nil {
 			return err
 		}
-		if !info.Mode().IsRegular() || info.Size() > 20 {
+		if !info.Mode().IsRegular() || info.Mode().Perm() != 0600 || info.Size() > 20 {
 			return errors.New("invalid replay nonce record")
 		}
 		raw, err := os.ReadFile(path)
 		if err != nil {
 			return err
 		}
-		expiresUnix, err := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64)
-		if err != nil || expiresUnix <= 0 {
+		expiresUnixNano, err := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64)
+		if err != nil || expiresUnixNano <= 0 {
 			return errors.New("invalid replay nonce expiry")
 		}
-		if !time.Unix(expiresUnix, 0).After(now) {
+		if !time.Unix(0, expiresUnixNano).After(now) {
 			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return err
 			}
@@ -124,7 +124,7 @@ func (s *nonceStore) consume(nonce string, expiresAt, now time.Time) bool {
 		if parseErr != nil || oldExpiry <= 0 {
 			return false
 		}
-		if time.Unix(oldExpiry, 0).After(now) {
+		if time.Unix(0, oldExpiry).After(now) {
 			return false
 		}
 		if removeErr := os.Remove(path); removeErr != nil {
@@ -138,7 +138,7 @@ func (s *nonceStore) consume(nonce string, expiresAt, now time.Time) bool {
 	if err != nil {
 		return false
 	}
-	if _, err = io.WriteString(file, strconv.FormatInt(expiresAt.Unix(), 10)); err != nil {
+	if _, err = io.WriteString(file, strconv.FormatInt(expiresAt.UnixNano(), 10)); err != nil {
 		_ = file.Close()
 		_ = os.Remove(path)
 		return false
@@ -149,6 +149,17 @@ func (s *nonceStore) consume(nonce string, expiresAt, now time.Time) bool {
 		return false
 	}
 	if err = file.Close(); err != nil {
+		_ = os.Remove(path)
+		return false
+	}
+	directory, err := os.Open(s.dir)
+	if err != nil {
+		_ = os.Remove(path)
+		return false
+	}
+	err = directory.Sync()
+	closeErr := directory.Close()
+	if err != nil || closeErr != nil {
 		_ = os.Remove(path)
 		return false
 	}
