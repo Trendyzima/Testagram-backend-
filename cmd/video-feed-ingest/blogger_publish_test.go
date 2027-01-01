@@ -37,12 +37,12 @@ func signedPublishRequest(t *testing.T, s *Server, input bloggerPublishRequest, 
 
 func validBloggerPublishRequest() bloggerPublishRequest {
 	return bloggerPublishRequest{
-		AccessToken: "test-google-access-token-0123456789",
-		BlogID: "123456789012345",
+		AccessToken:    "test-google-access-token-0123456789",
+		BlogID:         "123456789012345",
 		IdempotencyKey: "blueski_operation_123456789",
-		Title: "A test post",
-		Content: "<p>Published through the hybrid route.</p>",
-		Labels: []string{"test"},
+		Title:          "A test post",
+		Content:        "<p>Published through the hybrid route.</p>",
+		Labels:         []string{"test"},
 		CustomMetadata: `{"testagram":{"schema":"testagram.blogger-metadata.v1"}}`,
 	}
 }
