@@ -590,13 +590,12 @@ func TestLoadD1JournalAccessCredentialsRejectUnsafeFile(t *testing.T) {
 	}
 }
 
-
 func TestSafeListenAddress(t *testing.T) {
 	cases := []struct {
-		name                  string
-		address               string
-		allowPrivateNetwork   bool
-		want                  bool
+		name                string
+		address             string
+		allowPrivateNetwork bool
+		want                bool
 	}{
 		{name: "IPv4 loopback by default", address: "127.0.0.1:8791", want: true},
 		{name: "IPv6 loopback by default", address: "[::1]:8791", want: true},
