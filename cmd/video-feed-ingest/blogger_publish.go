@@ -270,6 +270,13 @@ func (s *Server) handleBloggerPublish(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
+	select {
+	case s.publishSem <- struct{}{}:
+		defer func() { <-s.publishSem }()
+	default:
+		writeJSON(w, http.StatusTooManyRequests, map[string]any{"publishStatus": "failed", "route": "hybrid", "failureStage": "relay", "error": "Blogger publish relay is at bounded concurrency capacity"})
+		return
+	}
 	var input bloggerPublishRequest
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
