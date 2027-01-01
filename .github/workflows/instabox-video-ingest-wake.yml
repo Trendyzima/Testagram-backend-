@@ -559,7 +559,7 @@ jobs:
           SIGNATURE="$(python3 - <<'PY'
           import hashlib, hmac, os
           body = open("wake-ack.json", "rb").read()
-          canonical = "\\n".join([
+          canonical = "\n".join([
               "POST",
               "/api/internal/instabox/wake/ack",
               os.environ["TIMESTAMP"],
