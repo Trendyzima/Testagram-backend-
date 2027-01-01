@@ -370,3 +370,18 @@ func TestBloggerPublishFinalizesVerifiedSourceDraftInPlace(t *testing.T) {
 		t.Fatalf("get=%d patch=%d publish=%d insert=%d", gets.Load(), patches.Load(), publishes.Load(), inserts.Load())
 	}
 }
+
+
+func TestBloggerPublishRejectsQueryAndWhitespaceBearingAccessToken(t *testing.T) {
+	srv := newPublishTestServer(t, filepath.Join(t.TempDir(), "publisher-state"), nil)
+	input := publishTestInput()
+	request := publishSignedRequest(srv, input)
+	request.URL.RawQuery = "unexpected=1"
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, request)
+	if w.Code != http.StatusNotFound { t.Fatalf("query-bearing target status=%d", w.Code) }
+
+	input.AccessToken = "token with whitespace"
+	response := servePublish(srv, input)
+	if response.Code != http.StatusBadRequest { t.Fatalf("whitespace token status=%d body=%s", response.Code, response.Body.String()) }
+}
