@@ -400,7 +400,9 @@ func TestLoadVideoIngestAccessCredentialsFromMountedFiles(t *testing.T) {
 	if err != nil || secret != "video-client-secret" {
 		t.Fatalf("video ingest Access client secret load mismatch: %q %v", secret, err)
 	}
-	if err := os.WriteFile(hmacPath, []byte("video-ingest-hmac-test-key-0123456789abcdef"), 0400); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(hmacPath, []byte("video-ingest-hmac-test-key-0123456789abcdef"), 0400); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("VIDEO_INGEST_HMAC_KEY", "")
 	t.Setenv("VIDEO_INGEST_HMAC_KEY_FILE", hmacPath)
 	hmacKey, err := loadOptionalRelaySecret("VIDEO_INGEST_HMAC_KEY", "VIDEO_INGEST_HMAC_KEY_FILE")
