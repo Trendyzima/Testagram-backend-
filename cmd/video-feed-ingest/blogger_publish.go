@@ -77,13 +77,14 @@ type bloggerPostList struct {
 }
 
 type bloggerProviderPost struct {
-	ID             string `json:"id"`
-	URL            string `json:"url"`
-	Title          string `json:"title"`
-	Content        string `json:"content"`
-	Published      string `json:"published"`
-	Status         string `json:"status"`
-	CustomMetaData string `json:"customMetaData"`
+	ID             string   `json:"id"`
+	URL            string   `json:"url"`
+	Title          string   `json:"title"`
+	Content        string   `json:"content"`
+	Published      string   `json:"published"`
+	Status         string   `json:"status"`
+	Labels         []string `json:"labels"`
+	CustomMetaData string   `json:"customMetaData"`
 	Blog           struct {
 		ID string `json:"id"`
 	} `json:"blog"`
@@ -228,6 +229,7 @@ func bloggerPublishPayloadHash(input bloggerPublishRequest) (string, error) {
 }
 
 func (s *Server) publishToBlogger(ctx context.Context, input bloggerPublishRequest) (bloggerPublishReceipt, int) {
+	publishMarker := bloggerPublishMarkerFromLabels(input.Labels)
 	operationHash := sha256.Sum256([]byte(input.BlogID + "\n" + input.IdempotencyKey))
 	blogHash := sha256.Sum256([]byte(input.BlogID))
 	payloadHash, err := bloggerPublishPayloadHash(input)
@@ -257,11 +259,11 @@ func (s *Server) publishToBlogger(ctx context.Context, input bloggerPublishReque
 			if lookupErr != nil {
 				return classifyBloggerPublishError(lookupErr)
 			}
-			if found && (post.Blog.ID == "" || post.Blog.ID == input.BlogID) && bloggerPostHasOperation(post, input.IdempotencyKey) {
+			if found && (post.Blog.ID == "" || post.Blog.ID == input.BlogID) && bloggerPostHasOperation(post, input.IdempotencyKey, publishMarker) {
 				return s.reconcileExistingBloggerPost(ctx, input, statePath, state, post)
 			}
 		} else {
-			post, found, scanErr := s.findBloggerOperation(ctx, input.AccessToken, input.BlogID, input.IdempotencyKey)
+			post, found, scanErr := s.findBloggerOperation(ctx, input.AccessToken, input.BlogID, input.IdempotencyKey, publishMarker)
 			if scanErr != nil {
 				return classifyBloggerPublishError(scanErr)
 			}
@@ -309,7 +311,7 @@ func (s *Server) publishToBlogger(ctx context.Context, input bloggerPublishReque
 		}
 		return s.completeBloggerPublishState(statePath, state, post, input.Draft)
 	} else {
-		existing, found, scanErr := s.findBloggerOperation(ctx, input.AccessToken, input.BlogID, input.IdempotencyKey)
+		existing, found, scanErr := s.findBloggerOperation(ctx, input.AccessToken, input.BlogID, input.IdempotencyKey, publishMarker)
 		if scanErr != nil {
 			clearBloggerPublishState(statePath)
 			return classifyBloggerPublishError(scanErr)
@@ -434,12 +436,15 @@ func (s *Server) getBloggerPost(ctx context.Context, token, blogID, postID strin
 	return post, true, nil
 }
 
-func (s *Server) findBloggerOperation(ctx context.Context, token, blogID, key string) (bloggerProviderPost, bool, error) {
+func (s *Server) findBloggerOperation(ctx context.Context, token, blogID, key, publishMarker string) (bloggerProviderPost, bool, error) {
 	var match bloggerProviderPost
 	matches := 0
 	pageToken := ""
 	for page := 0; page < maxBloggerPublishPages; page++ {
 		path := "blogs/" + url.PathEscape(blogID) + "/posts?status=all&fetchBodies=false&maxResults=" + strconv.Itoa(maxBloggerPublishPageSize)
+		if publishMarker != "" {
+			path += "&labels=" + url.QueryEscape(publishMarker)
+		}
 		if pageToken != "" {
 			path += "&pageToken=" + url.QueryEscape(pageToken)
 		}
@@ -451,7 +456,7 @@ func (s *Server) findBloggerOperation(ctx context.Context, token, blogID, key st
 			if post.Blog.ID != "" && post.Blog.ID != blogID {
 				return bloggerProviderPost{}, false, errors.New("Blogger returned a post bound to another blog")
 			}
-			if bloggerPostHasOperation(post, key) {
+			if bloggerPostHasOperation(post, key, publishMarker) {
 				matches++
 				match = post
 				if matches > 1 {
@@ -470,23 +475,36 @@ func (s *Server) findBloggerOperation(ctx context.Context, token, blogID, key st
 	return bloggerProviderPost{}, false, errors.New("Blogger duplicate scan exceeded its bounded page count")
 }
 
-func (s *Server) reconcileExistingBloggerPost(ctx context.Context, input bloggerPublishRequest, statePath string, state bloggerPublishState, post bloggerProviderPost) (bloggerPublishReceipt, int) {
-	if post.Blog.ID != "" && post.Blog.ID != input.BlogID {
-		return bloggerPublishReceipt{PublishStatus: "unknown", Error: "Blogger duplicate belongs to a different blog"}, http.StatusConflict
-	}
-	// A prior insert may have created a draft before the publish call completed.
-	// Reconcile the provider's actual state before persisting the terminal receipt.
-	if !input.Draft && post.Published == "" {
-		if err := s.bloggerRequest(ctx, input.AccessToken, http.MethodPost,
-			"blogs/"+url.PathEscape(input.BlogID)+"/posts/"+url.PathEscape(post.ID)+"/publish", nil, &post); err != nil {
-			return classifyBloggerPublishError(err)
+func bloggerPublishMarkerFromLabels(labels []string) string {
+	marker := ""
+	for _, label := range labels {
+		if !strings.HasPrefix(label, "tgpub_") {
+			continue
 		}
+		if len(label) != len("tgpub_")+32 {
+			return ""
+		}
+		for _, value := range label[len("tgpub_"):] {
+			if !((value >= '0' && value <= '9') || (value >= 'a' && value <= 'f')) {
+				return ""
+			}
+		}
+		if marker != "" {
+			return ""
+		}
+		marker = label
 	}
-	actualDraft := input.Draft && post.Published == ""
-	return s.completeBloggerPublishState(statePath, state, post, actualDraft)
+	return marker
 }
 
-func bloggerPostHasOperation(post bloggerProviderPost, key string) bool {
+func bloggerPostHasOperation(post bloggerProviderPost, key, publishMarker string) bool {
+	if publishMarker != "" {
+		for _, label := range post.Labels {
+			if label == publishMarker {
+				return true
+			}
+		}
+	}
 	var metadata map[string]any
 	if json.Unmarshal([]byte(post.CustomMetaData), &metadata) != nil {
 		return false
