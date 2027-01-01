@@ -115,6 +115,8 @@ func TestBloggerPublishHandlerInsertsOnceAndReturnsDurableDuplicate(t *testing.T
 func rewriteBloggerOriginClient(base *http.Client, target string) *http.Client {
 	copyClient := *base
 	copyClient.CheckRedirect = func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }
+	transport := base.Transport
+	if transport == nil { transport = http.DefaultTransport }
 	copyClient.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		if req.URL.Scheme != "https" || req.URL.Host != "www.googleapis.com" || !strings.HasPrefix(req.URL.Path, "/blogger/v3/") {
 			return nil, os.ErrPermission
@@ -122,7 +124,7 @@ func rewriteBloggerOriginClient(base *http.Client, target string) *http.Client {
 		clone := req.Clone(req.Context())
 		clone.URL.Scheme = strings.SplitN(target, "://", 2)[0]
 		clone.URL.Host = strings.TrimPrefix(target, clone.URL.Scheme+"://")
-		return base.Transport.RoundTrip(clone)
+		return transport.RoundTrip(clone)
 	})
 	return &copyClient
 }
