@@ -548,7 +548,9 @@ func TestJournalRejectsInvalidHMACSignature(t *testing.T) {
 	req.Header.Set("X-Testagram-Signature", strings.Repeat("0", 64))
 	recorder := httptest.NewRecorder()
 	handlers(store, testJournalHMACKey, testAccessClientID, testAccessClientSecret, nil).ServeHTTP(recorder, req)
-	if recorder.Code != http.StatusUnauthorized { t.Fatalf("bad HMAC status=%d", recorder.Code) }
+	if recorder.Code != http.StatusUnauthorized {
+		t.Fatalf("bad HMAC status=%d", recorder.Code)
+	}
 }
 
 func TestLoadD1JournalAccessCredentialsFromProtectedFiles(t *testing.T) {
