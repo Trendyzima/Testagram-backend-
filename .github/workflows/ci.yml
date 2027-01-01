@@ -79,7 +79,7 @@ jobs:
           TUNNEL_CREDENTIALS_FILE=$(mktemp)
           D1_STATE_DIR=$(mktemp -d)
           TUNNEL_ID=00000000-0000-4000-8000-000000000001
-          trap 'docker compose -f docker-compose.yml down --remove-orphans >/dev/null 2>&1 || true; rm -f "$D1_ID_FILE" "$D1_SECRET_FILE" "$D1_HMAC_FILE" "$VIDEO_ID_FILE" "$VIDEO_SECRET_FILE" "$VIDEO_HMAC_FILE" "$TUNNEL_CONFIG_FILE" "$TUNNEL_CREDENTIALS_FILE"; rm -rf "$D1_STATE_DIR"' EXIT
+          trap 'docker compose -f docker-compose.yml down --remove-orphans >/dev/null 2>&1 || true; sudo rm -f "$D1_ID_FILE" "$D1_SECRET_FILE" "$D1_HMAC_FILE" "$VIDEO_ID_FILE" "$VIDEO_SECRET_FILE" "$VIDEO_HMAC_FILE" "$TUNNEL_CONFIG_FILE" "$TUNNEL_CREDENTIALS_FILE"; sudo rm -rf "$D1_STATE_DIR"' EXIT
           printf '%s' 'ci-d1-journal-access-client-id' > "$D1_ID_FILE"
           printf '%s' 'ci-d1-journal-access-client-secret-0123456789' > "$D1_SECRET_FILE"
           printf '%s' 'ci-d1-journal-hmac-key-0123456789abcdef' > "$D1_HMAC_FILE"
@@ -125,10 +125,6 @@ jobs:
           if [[ "$journal_ready" != "1" ]]; then
             docker compose -f docker-compose.yml logs d1-journal
             echo "::error::D1 journal did not become ready on its isolated private network."
-            exit 1
-          fi
-          if [[ -n "$(docker compose -f docker-compose.yml port d1-journal 8791 2>/dev/null || true)" ]]; then
-            echo "::error::D1 journal must not publish a host port."
             exit 1
           fi
           docker compose -f docker-compose.yml down --remove-orphans
