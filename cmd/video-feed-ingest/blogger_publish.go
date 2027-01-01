@@ -257,12 +257,16 @@ func (s *Server) handleBloggerPublish(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unsupported content type", http.StatusUnsupportedMediaType)
 		return
 	}
+	if s.cfg.BloggerPublishAccessClientID == "" || s.cfg.BloggerPublishAccessClientSecret == "" || len(s.cfg.BloggerPublishHMACSecret) < 32 {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"publishStatus": "failed", "route": "hybrid", "failureStage": "relay", "error": "dedicated Blogger publish relay credentials are not configured"})
+		return
+	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxBloggerPublishBodyBytes+1))
 	if err != nil || len(body) > maxBloggerPublishBodyBytes {
 		http.Error(w, "request too large", http.StatusRequestEntityTooLarge)
 		return
 	}
-	if !s.authenticate(r, body, time.Now()) {
+	if !s.authenticateBloggerPublish(r, body, time.Now()) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
