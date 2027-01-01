@@ -292,6 +292,7 @@ func (s *Server) publishToBlogger(ctx context.Context, input bloggerPublishReque
 				return classifyBloggerPublishError(err)
 			}
 		}
+		return s.completeBloggerPublishState(statePath, state, post, input.Draft)
 	} else {
 		existing, found, scanErr := s.findBloggerOperation(ctx, input.AccessToken, input.BlogID, input.IdempotencyKey)
 		if scanErr != nil {
