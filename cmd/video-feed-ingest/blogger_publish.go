@@ -102,6 +102,7 @@ func (s *Server) bloggerPublishRequest(ctx context.Context, method, path, access
 
 func (s *Server) findBloggerPublishDuplicate(ctx context.Context, input bloggerPublishRequest, metadataKey string) (*bloggerPublishPost, error) {
 	pageToken := ""
+	var duplicate *bloggerPublishPost
 	for page := 0; page < 100; page++ {
 		query := url.Values{}
 		query.Set("maxResults", "100")
@@ -142,13 +143,16 @@ func (s *Server) findBloggerPublishDuplicate(ctx context.Context, input bloggerP
 			}
 			var foundKey string
 			if json.Unmarshal(metadata["blueskiPublishKey"], &foundKey) == nil && foundKey == metadataKey {
+				if duplicate != nil && duplicate.ID != post.ID {
+					return nil, errors.New("Blogger contains multiple posts with this Blueski operation key; manual reconciliation is required")
+				}
 				copy := post
-				return &copy, nil
+				duplicate = &copy
 			}
 		}
 		pageToken = payload.NextPageToken
 		if pageToken == "" {
-			return nil, nil
+			return duplicate, nil
 		}
 	}
 	return nil, errors.New("Blogger duplicate preflight exceeded its 10,000-post safety bound")
