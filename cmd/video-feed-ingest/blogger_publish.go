@@ -441,13 +441,22 @@ func (s *Server) findBloggerOperation(ctx context.Context, token, blogID, key, p
 	matches := 0
 	pageToken := ""
 	for page := 0; page < maxBloggerPublishPages; page++ {
-		path := "blogs/" + url.PathEscape(blogID) + "/posts?status=LIVE,DRAFT,SCHEDULED&fetchBodies=false&maxResults=" + strconv.Itoa(maxBloggerPublishPageSize)
+		query := url.Values{}
+		// Blogger declares status as a repeated enum query parameter. A comma-
+		// joined value is not equivalent and can silently omit draft/scheduled
+		// posts from duplicate recovery after a relay restart.
+		query.Add("status", "LIVE")
+		query.Add("status", "DRAFT")
+		query.Add("status", "SCHEDULED")
+		query.Set("fetchBodies", "false")
+		query.Set("maxResults", strconv.Itoa(maxBloggerPublishPageSize))
 		if publishMarker != "" {
-			path += "&labels=" + url.QueryEscape(publishMarker)
+			query.Set("labels", publishMarker)
 		}
 		if pageToken != "" {
-			path += "&pageToken=" + url.QueryEscape(pageToken)
+			query.Set("pageToken", pageToken)
 		}
+		path := "blogs/" + url.PathEscape(blogID) + "/posts?" + query.Encode()
 		var listing bloggerPostList
 		if err := s.bloggerRequest(ctx, token, http.MethodGet, path, nil, &listing); err != nil {
 			return match, false, err
