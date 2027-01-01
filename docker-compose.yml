@@ -1,10 +1,10 @@
 name: testagram-video-ingest
 
-# Approved VPS workloads: bounded Blogger/video feed ingestion, a narrowly scoped
-# D1 reaction continuity journal, its resource-specific quota lifecycle, and the
-# existing named outbound tunnel. No general API, SQL mirror, MinIO, permanent
+# Approved VPS workloads: bounded signed Blogger publishing, optional Blogger/video
+# feed metadata ingestion, a narrowly scoped D1 command-continuity journal, its
+# resource-specific quota lifecycle, and the existing named outbound tunnel. No general API, SQL mirror, MinIO, permanent
 # media store or public listener is deployed. The gateway preserves the existing
-# video-feed-ingest:8788 tunnel service target and dispatches only journal paths.
+# video-feed-ingest:8788 tunnel service target; only journal paths are dispatched to D1.
 services:
   video-feed-ingest-app:
     image: ${VIDEO_INGEST_IMAGE:?Set VIDEO_INGEST_IMAGE to an immutable GHCR tag or digest}
