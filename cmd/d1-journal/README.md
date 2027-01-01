@@ -35,14 +35,14 @@ A purpose-built, bounded durable journal for three allowlisted operations: `reac
 - `POST /v1/continuity/public-snapshots/get`
 - `POST /v1/continuity/quota-signal`
 
-The service binds only to loopback (default `127.0.0.1:8791`). It must be exposed only through a separately reviewed authenticated private ingress route. No DNS, tunnel or production route is configured by this source change.
+The service binds to loopback by default (`127.0.0.1:8791`). The root Compose may explicitly set `D1_JOURNAL_ALLOW_PRIVATE_NETWORK_BIND=true` to permit `0.0.0.0:8791` **only** inside the dedicated `d1-journal-private` internal Docker network. The journal has no published host port; only the continuity gateway joins that network. The existing tunnel reaches the gateway, never the journal directly. No new DNS hostname or public journal listener is introduced.
 
 ## Environment
 
 - `D1_JOURNAL_STATE_PATH`: absolute path on a dedicated persistent volume.
 - `D1_JOURNAL_HMAC_KEY_FILE`: protected file containing the distinct journal HMAC key (minimum 32 bytes).
 - `D1_JOURNAL_ACCESS_CLIENT_ID_FILE` and `D1_JOURNAL_ACCESS_CLIENT_SECRET_FILE`: protected files containing the dedicated Cloudflare Access service-token pair. This pair must be different from the video-ingest and optional Federation relay credentials.
-- `D1_JOURNAL_LISTEN_ADDR`: literal loopback host:port only.
+- `D1_JOURNAL_LISTEN_ADDR`: loopback host:port by default. Wildcard `0.0.0.0` is rejected unless `D1_JOURNAL_ALLOW_PRIVATE_NETWORK_BIND=true` is explicitly set for the isolated Compose network.
 
 ## Build and test
 
