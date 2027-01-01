@@ -387,24 +387,55 @@ func (s *Spool) Put(m Manifest, now time.Time) error {
 	return nil
 }
 
+type publishKeyLock struct {
+	mu   sync.Mutex
+	refs int
+}
+
 type Server struct {
-	cfg        Config
-	spool      *Spool
-	client     *http.Client
-	fetchBase  string
-	sem        chan struct{}
-	publishSem chan struct{}
-	nonceStore *nonceStore
-	jobMu      sync.Mutex
-	publishMu  sync.Mutex
-	rateMu     sync.Mutex
-	blogFetch  map[string]time.Time
-	windowAt   time.Time
-	windowN    int
+	cfg             Config
+	spool           *Spool
+	client          *http.Client
+	fetchBase       string
+	sem             chan struct{}
+	publishSem      chan struct{}
+	nonceStore      *nonceStore
+	jobMu           sync.Mutex
+	publishLocksMu  sync.Mutex
+	publishLocks    map[string]*publishKeyLock
+	rateMu          sync.Mutex
+	blogFetch       map[string]time.Time
+	windowAt        time.Time
+	windowN         int
 
 	relayHandler http.Handler
 	relayWorker  *federationrelay.Worker
 	relaySpool   *federationrelay.Spool
+}
+
+func (s *Server) lockPublishOperation(key string) func() {
+	s.publishLocksMu.Lock()
+	if s.publishLocks == nil {
+		s.publishLocks = make(map[string]*publishKeyLock)
+	}
+	lock := s.publishLocks[key]
+	if lock == nil {
+		lock = &publishKeyLock{}
+		s.publishLocks[key] = lock
+	}
+	lock.refs++
+	s.publishLocksMu.Unlock()
+
+	lock.mu.Lock()
+	return func() {
+		lock.mu.Unlock()
+		s.publishLocksMu.Lock()
+		lock.refs--
+		if lock.refs == 0 {
+			delete(s.publishLocks, key)
+		}
+		s.publishLocksMu.Unlock()
+	}
 }
 
 func NewServer(cfg Config) (*Server, error) {
@@ -450,7 +481,7 @@ func NewServer(cfg Config) (*Server, error) {
 	server := &Server{
 		cfg: cfg, spool: spool, fetchBase: strings.TrimRight(cfg.FeedBaseURL, "/"), nonceStore: nonceStore,
 		client: &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }},
-		sem:    make(chan struct{}, 1), publishSem: make(chan struct{}, 4), blogFetch: make(map[string]time.Time),
+		sem: make(chan struct{}, 1), publishSem: make(chan struct{}, 4), publishLocks: make(map[string]*publishKeyLock), blogFetch: make(map[string]time.Time),
 	}
 	if cfg.FederationRelayEnabled {
 		if len(cfg.FederationRelayHMACSecret) < 32 ||
