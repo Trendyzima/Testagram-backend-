@@ -9,6 +9,8 @@ SPOOL_DIR="/data/blueski-video-ingest/spool"
 FEDERATION_ROOT="/data/blueski-federation-relay"
 FEDERATION_SPOOL_DIR="/data/blueski-federation-relay/spool"
 JOURNAL_ROOT="/data/blueski-d1-journal"
+BLOGGER_PUBLISH_ROOT="/data/blueski-blogger-publish"
+BLOGGER_PUBLISH_STATE_DIR="/data/blueski-blogger-publish/state"
 OWNER_UID="$(id -u)"
 OWNER_GID="$(id -g)"
 MIN_FREE_KIB="262144"
@@ -17,7 +19,7 @@ if ! mountpoint -q "$DATA_ROOT"; then
   echo "/data is not a mounted persistent filesystem; refusing to create spool." >&2
   exit 3
 fi
-for path in "$WORKER_ROOT" "$SPOOL_DIR" "$FEDERATION_ROOT" "$FEDERATION_SPOOL_DIR" "$JOURNAL_ROOT" "$JOURNAL_ROOT"; do
+for path in "$WORKER_ROOT" "$SPOOL_DIR" "$FEDERATION_ROOT" "$FEDERATION_SPOOL_DIR" "$JOURNAL_ROOT" "$BLOGGER_PUBLISH_ROOT" "$BLOGGER_PUBLISH_STATE_DIR"; do
   if [[ -L "$path" ]]; then
     echo "Refusing symlinked spool path: $path" >&2
     exit 4
@@ -98,6 +100,30 @@ fi
   echo "D1 journal state directory ownership or permissions are not secure." >&2
   exit 20
 }
+if [[ -e "$BLOGGER_PUBLISH_ROOT" ]]; then
+  [[ -d "$BLOGGER_PUBLISH_ROOT" ]] || { echo "Blogger publishing state root is not a directory." >&2; exit 21; }
+  [[ "$(stat -c '%u:%g' "$BLOGGER_PUBLISH_ROOT")" == "$OWNER_UID:$OWNER_GID" ]] || {
+    echo "Existing Blogger publishing state root has unexpected ownership; refusing to alter durable idempotency evidence." >&2
+    exit 22
+  }
+  chmod 0700 "$BLOGGER_PUBLISH_ROOT"
+else
+  install -d -m 0700 "$BLOGGER_PUBLISH_ROOT"
+fi
+if [[ -e "$BLOGGER_PUBLISH_STATE_DIR" ]]; then
+  [[ -d "$BLOGGER_PUBLISH_STATE_DIR" ]] || { echo "Blogger publishing state path is not a directory." >&2; exit 23; }
+  [[ "$(stat -c '%u:%g' "$BLOGGER_PUBLISH_STATE_DIR")" == "$OWNER_UID:$OWNER_GID" ]] || {
+    echo "Existing Blogger publishing state has unexpected ownership; refusing to alter durable idempotency evidence." >&2
+    exit 24
+  }
+  chmod 0700 "$BLOGGER_PUBLISH_STATE_DIR"
+else
+  install -d -m 0700 "$BLOGGER_PUBLISH_STATE_DIR"
+fi
+[[ "$(stat -c '%a:%u:%g' "$BLOGGER_PUBLISH_STATE_DIR")" == "700:$OWNER_UID:$OWNER_GID" ]] || {
+  echo "Blogger publishing state ownership or permissions are not secure." >&2
+  exit 25
+}
 printf 'PASS: persistent /data mount verified; isolated video/federation spools and separate D1 journal state directory prepared; '
-stat -c 'owner=%u:%g mode=%a path=%n' "$WORKER_ROOT" "$SPOOL_DIR" "$FEDERATION_ROOT" "$FEDERATION_SPOOL_DIR" "$JOURNAL_ROOT"
+stat -c 'owner=%u:%g mode=%a path=%n' "$WORKER_ROOT" "$SPOOL_DIR" "$FEDERATION_ROOT" "$FEDERATION_SPOOL_DIR" "$JOURNAL_ROOT" "$BLOGGER_PUBLISH_ROOT" "$BLOGGER_PUBLISH_STATE_DIR"
 df -h "$DATA_ROOT" | tail -n 1

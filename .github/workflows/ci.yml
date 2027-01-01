@@ -151,6 +151,16 @@ jobs:
           worker_secret_sources={s if isinstance(s, str) else s.get("source") for s in worker_secrets if isinstance(s, (str, dict))}
           if "video_ingest_hmac_key" not in worker_secret_sources or "VIDEO_INGEST_HMAC_KEY_FILE" not in worker_env:
               raise SystemExit("Video staging worker must receive its dedicated HMAC key only through a mounted secret")
+          publish_secret_sources={"blogger_publish_access_client_id", "blogger_publish_access_client_secret", "blogger_publish_hmac_key"}
+          publish_secret_env={"BLOGGER_PUBLISH_ACCESS_CLIENT_ID_FILE", "BLOGGER_PUBLISH_ACCESS_CLIENT_SECRET_FILE", "BLOGGER_PUBLISH_HMAC_KEY_FILE"}
+          if not publish_secret_sources.issubset(worker_secret_sources) or not publish_secret_env.issubset(worker_env):
+              raise SystemExit("Blogger publisher must receive its separate Access/HMAC credentials only through mounted secrets")
+          if worker_env.get("BLOGGER_PUBLISH_RELAY_ENABLED") != "false":
+              raise SystemExit("Blogger publishing relay must remain disabled by default until separately approved")
+          if worker_env.get("BLOGGER_PUBLISH_STATE_DIR") != "/data/blueski-blogger-publish/state":
+              raise SystemExit("Blogger publisher must use its dedicated persistent idempotency state directory")
+          if not any(v.get("source") == "/data/blueski-blogger-publish/state" and v.get("target") == "/data/blueski-blogger-publish/state" for v in worker.get("volumes", [])):
+              raise SystemExit("Blogger publishing idempotency claims must use the dedicated persistent shared state volume")
           if not any(v.get("source") == "/data/blueski-video-ingest/spool" for v in worker.get("volumes", [])):
               raise SystemExit("Video spool must use the persistent /data filesystem")
           if journal.get("read_only") is not True or journal.get("cap_drop") != ["ALL"] or journal.get("user") != "10002:10002":
@@ -212,7 +222,7 @@ jobs:
           command=tunnel.get("command", [])
           if "--config" not in command or "/etc/cloudflared/config.yml" not in command or not any(v.get("target") == "/etc/cloudflared/config.yml" and v.get("read_only") is True for v in tunnel.get("volumes", [])):
               raise SystemExit("Cloudflare Tunnel must read its protected named-tunnel config and credentials file")
-          print("Four-service VPS continuity contract verified: bounded video staging, private durable journal, restricted gateway and outbound-only pinned tunnel.")
+          print("Four-service VPS contract verified: bounded video staging, isolated Blogger publishing relay, private durable journal, restricted gateway and outbound-only pinned tunnel.")
           PY
       - name: Test D1 journal and video-ingest access contracts
         run: python3 -m unittest discover -s tests -p 'test_video_ingest_access_contract.py' -v

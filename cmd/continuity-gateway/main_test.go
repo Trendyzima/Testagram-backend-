@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -44,7 +45,15 @@ func TestGatewayRoutesOnlyContinuityPrefixesToJournal(t *testing.T) {
 	if response.StatusCode != http.StatusOK || response.Header.Get("X-Upstream") != "ingest" {
 		t.Fatalf("video path routed incorrectly: status=%d upstream=%s", response.StatusCode, response.Header.Get("X-Upstream"))
 	}
-	if journalHits != 2 || ingestHits != 1 {
+	response, err = http.Post(gateway.URL+"/v1/publish", "application/json", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusOK || response.Header.Get("X-Upstream") != "ingest" {
+		t.Fatalf("Blogger publish path routed incorrectly: status=%d upstream=%s", response.StatusCode, response.Header.Get("X-Upstream"))
+	}
+	if journalHits != 2 || ingestHits != 2 {
 		t.Fatalf("journal=%d ingest=%d", journalHits, ingestHits)
 	}
 }
