@@ -159,6 +159,9 @@ func TestBloggerPublishDuplicateScanUsesDocumentedLabelsWithoutCustomMetadata(t 
 		if got := r.URL.Query().Get("labels"); got != marker {
 			t.Errorf("labels query=%q, want %q", got, marker)
 		}
+		if got := r.URL.Query().Get("status"); got != "LIVE,DRAFT,SCHEDULED" {
+			t.Errorf("status query=%q, want supported LIVE,DRAFT,SCHEDULED enums", got)
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"items": []any{map[string]any{
 				"id": "987654321098766",
