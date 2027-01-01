@@ -39,7 +39,7 @@ class VideoIngestAccessContractTests(unittest.TestCase):
         self.assertIn("X-Testagram-Signature: $SIGNATURE", workflow)
         self.assertIn("hmac.new(os.environ[\"VIDEO_INGEST_HMAC_KEY\"]", workflow)
         self.assertIn("hashlib.sha256(body).hexdigest()", workflow)
-        self.assertIn('canonical = "\\n".join', workflow)
+        self.assertIn('canonical = "\n".join', workflow)
         self.assertIn("/api/internal/instabox/wake/ack", workflow)
         self.assertIn("export TIMESTAMP NONCE", workflow)
 
@@ -62,16 +62,16 @@ class VideoIngestAccessContractTests(unittest.TestCase):
     def test_d1_journal_wildcard_bind_is_isolated_to_private_container_network(self):
         compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
         source = (ROOT / "cmd" / "d1-journal" / "main.go").read_text(encoding="utf-8")
-        d1 = compose.split("\\n  d1-journal:\\n", 1)[1].split("\\n  # Keep this Compose service", 1)[0]
-        gateway = compose.split("\\n  video-feed-ingest:\\n", 1)[1].split("\\n  cloudflared:\\n", 1)[0]
-        video_worker = compose.split("\\n  video-feed-ingest-app:\\n", 1)[1].split("\\n  d1-journal:\\n", 1)[0]
-        cloudflared = compose.split("\\n  cloudflared:\\n", 1)[1].split("\\nsecrets:\\n", 1)[0]
+        d1 = compose.split("\n  d1-journal:\n", 1)[1].split("\n  # Keep this Compose service", 1)[0]
+        gateway = compose.split("\n  video-feed-ingest:\n", 1)[1].split("\n  cloudflared:\n", 1)[0]
+        video_worker = compose.split("\n  video-feed-ingest-app:\n", 1)[1].split("\n  d1-journal:\n", 1)[0]
+        cloudflared = compose.split("\n  cloudflared:\n", 1)[1].split("\nsecrets:\n", 1)[0]
         self.assertIn('D1_JOURNAL_LISTEN_ADDR: "0.0.0.0:8791"', d1)
         self.assertIn('D1_JOURNAL_ALLOW_PRIVATE_NETWORK_BIND: "true"', d1)
-        self.assertIn("networks:\\n      - d1-journal-private", d1)
-        self.assertNotIn("\\n    ports:", d1, "journal must not publish a host port")
-        self.assertIn("networks:\\n      - default\\n      - d1-journal-private", gateway)
-        self.assertIn("networks:\\n  d1-journal-private:\\n    internal: true", compose)
+        self.assertIn("networks:\n      - d1-journal-private", d1)
+        self.assertNotIn("\n    ports:", d1, "journal must not publish a host port")
+        self.assertIn("networks:\n      - default\n      - d1-journal-private", gateway)
+        self.assertIn("networks:\n  d1-journal-private:\n    internal: true", compose)
         self.assertNotIn("d1-journal-private", video_worker)
         self.assertNotIn("d1-journal-private", cloudflared)
         self.assertIn("safeListenAddress", source)
