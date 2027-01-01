@@ -866,7 +866,7 @@ func (s *Server) Handler() http.Handler {
 			"spool_max_bytes": s.cfg.SpoolMaxBytes, "spool_max_files": s.cfg.SpoolMaxFiles,
 		})
 	})
-		if s.cfg.BloggerPublishRelayEnabled {
+	if s.cfg.BloggerPublishRelayEnabled {
 		mux.Handle("/v1/publish", s.bloggerPublishHandler())
 	}
 	mux.HandleFunc("/v1/jobs", s.handleJob)
@@ -958,12 +958,20 @@ func run() error {
 	var publishHMAC []byte
 	if publishEnabled {
 		publishAccessID, err = loadOptionalSecretText("BLOGGER_PUBLISH_ACCESS_CLIENT_ID", "BLOGGER_PUBLISH_ACCESS_CLIENT_ID_FILE")
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		publishAccessSecret, err = loadOptionalSecretText("BLOGGER_PUBLISH_ACCESS_CLIENT_SECRET", "BLOGGER_PUBLISH_ACCESS_CLIENT_SECRET_FILE")
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		publishHMAC, err = loadOptionalRelaySecret("BLOGGER_PUBLISH_HMAC_KEY", "BLOGGER_PUBLISH_HMAC_KEY_FILE")
-		if err != nil { return err }
-		if publishAccessID == "" || publishAccessSecret == "" { return errors.New("Blogger publishing relay requires dedicated Access client ID and secret") }
+		if err != nil {
+			return err
+		}
+		if publishAccessID == "" || publishAccessSecret == "" {
+			return errors.New("Blogger publishing relay requires dedicated Access client ID and secret")
+		}
 	}
 	relaySetting := strings.ToLower(strings.TrimSpace(os.Getenv("FEDERATION_RELAY_ENABLED")))
 	if relaySetting != "" && relaySetting != "true" && relaySetting != "false" {
@@ -971,21 +979,21 @@ func run() error {
 	}
 	relayEnabled := relaySetting == "true"
 	cfg := Config{
-		ListenAddr:              env("INGEST_LISTEN_ADDR", "127.0.0.1:8788"),
-		SpoolDir:                env("INGEST_SPOOL_DIR", "/data/blueski-video-ingest/spool"),
-		SpoolMaxBytes:           envInt("INGEST_SPOOL_MAX_BYTES", 10<<20),
-		SpoolMaxFiles:           int(envInt("INGEST_SPOOL_MAX_FILES", 100)),
-		AccessClientID:          accessClientID,
-		AccessClientSecret:      accessClientSecret,
-		HMACSecret:              hmacSecret,
-		FederationRelayEnabled:  relayEnabled,
-		FederationRelaySpoolDir: env("FEDERATION_RELAY_SPOOL_DIR", "/data/blueski-federation-relay/spool"),
-		FederationRelayMainURL:  env("FEDERATION_RELAY_MAIN_URL", "https://api.blueski.top"),
-		BloggerPublishRelayEnabled: publishEnabled,
-		BloggerPublishStateDir: env("BLOGGER_PUBLISH_STATE_DIR", "/data/blueski-blogger-publish/state"),
-		BloggerPublishAccessClientID: publishAccessID,
+		ListenAddr:                       env("INGEST_LISTEN_ADDR", "127.0.0.1:8788"),
+		SpoolDir:                         env("INGEST_SPOOL_DIR", "/data/blueski-video-ingest/spool"),
+		SpoolMaxBytes:                    envInt("INGEST_SPOOL_MAX_BYTES", 10<<20),
+		SpoolMaxFiles:                    int(envInt("INGEST_SPOOL_MAX_FILES", 100)),
+		AccessClientID:                   accessClientID,
+		AccessClientSecret:               accessClientSecret,
+		HMACSecret:                       hmacSecret,
+		FederationRelayEnabled:           relayEnabled,
+		FederationRelaySpoolDir:          env("FEDERATION_RELAY_SPOOL_DIR", "/data/blueski-federation-relay/spool"),
+		FederationRelayMainURL:           env("FEDERATION_RELAY_MAIN_URL", "https://api.blueski.top"),
+		BloggerPublishRelayEnabled:       publishEnabled,
+		BloggerPublishStateDir:           env("BLOGGER_PUBLISH_STATE_DIR", "/data/blueski-blogger-publish/state"),
+		BloggerPublishAccessClientID:     publishAccessID,
 		BloggerPublishAccessClientSecret: publishAccessSecret,
-		BloggerPublishHMACSecret: publishHMAC,
+		BloggerPublishHMACSecret:         publishHMAC,
 	}
 	if relayEnabled {
 		cfg.FederationRelayHMACSecret, err = loadOptionalRelaySecret("FEDERATION_RELAY_HMAC_KEY", "FEDERATION_RELAY_HMAC_KEY_FILE")
