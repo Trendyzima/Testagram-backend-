@@ -62,9 +62,8 @@ jobs:
               echo "source=release" >> "$GITHUB_OUTPUT"
               exit 0
             fi
-            echo "A verified main-branch continuity image release completed; deploying its immutable images to InstaBox."
-            echo "pending=true" >> "$GITHUB_OUTPUT"
-            echo "force_wake=true" >> "$GITHUB_OUTPUT"
+            echo "A verified main-branch continuity image release completed; automatic production VPS deployment is disabled. Use an approved workflow_dispatch to promote these immutable images."
+            echo "pending=false" >> "$GITHUB_OUTPUT"
             echo "source=release" >> "$GITHUB_OUTPUT"
             exit 0
           fi
