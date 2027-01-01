@@ -1,0 +1,238 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+const publishTestBlogID = "123456789012345"
+const publishTestKey = "operation_key_1234567890"
+const publishTestToken = "short-lived-test-access-token"
+
+func newPublishTestServer(t *testing.T, stateDir string, provider *http.Client) *Server {
+	t.Helper()
+	s, err := NewServer(Config{
+		ListenAddr: "127.0.0.1:0",
+		SpoolDir: filepath.Join(t.TempDir(), "video-spool"),
+		SpoolMaxBytes: 1 << 20,
+		SpoolMaxFiles: 10,
+		AccessClientID: "video-client-id",
+		AccessClientSecret: "video-client-secret-long-enough",
+		HMACSecret: []byte("video-ingest-hmac-test-key-0123456789abcdef"),
+		BloggerPublishRelayEnabled: true,
+		BloggerPublishStateDir: stateDir,
+		BloggerPublishAccessClientID: "publish-client-id",
+		BloggerPublishAccessClientSecret: "publish-client-secret-long-enough",
+		BloggerPublishHMACSecret: []byte("blogger-publish-hmac-test-key-0123456789"),
+	})
+	if err != nil { t.Fatal(err) }
+	if provider != nil { s.bloggerPublishClient = provider }
+	return s
+}
+
+func publishTestInput() bloggerPublishRequest {
+	metadata, _ := json.Marshal(map[string]string{"blueskiPublishKey": publishTestKey})
+	return bloggerPublishRequest{
+		AccessToken: publishTestToken, BlogID: publishTestBlogID, IdempotencyKey: publishTestKey,
+		Title: "Dynamic relay test", Content: "<p>Integration test content</p>",
+		Labels: []string{"integration-test"}, Draft: false, CustomMetadata: string(metadata),
+	}
+}
+
+var publishNonceCounter atomic.Uint64
+
+func publishSignedRequest(s *Server, input bloggerPublishRequest) *http.Request {
+	body, _ := json.Marshal(input)
+	r := httptest.NewRequest(http.MethodPost, "/v1/publish", strings.NewReader(string(body)))
+	now := time.Now()
+	timestamp := strconv.FormatInt(now.Unix(), 10)
+	nonce := "publish-nonce-" + strconv.FormatUint(publishNonceCounter.Add(1), 10) + "-unique"
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("CF-Access-Client-Id", s.cfg.BloggerPublishAccessClientID)
+	r.Header.Set("CF-Access-Client-Secret", s.cfg.BloggerPublishAccessClientSecret)
+	r.Header.Set("X-Testagram-Timestamp", timestamp)
+	r.Header.Set("X-Testagram-Nonce", nonce)
+	r.Header.Set("X-Testagram-Signature", videoIngestRequestSignature(s.cfg.BloggerPublishHMACSecret, r.Method, r.URL.Path, timestamp, nonce, body))
+	return r
+}
+
+func servePublish(s *Server, input bloggerPublishRequest) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, publishSignedRequest(s, input))
+	return w
+}
+
+func providerPost(input bloggerPublishRequest) map[string]any {
+	return map[string]any{
+		"id": "987654321098765", "url": "https://example.blogspot.com/2027/01/dynamic-relay-test.html",
+		"title": input.Title, "content": input.Content, "published": time.Now().UTC().Format(time.RFC3339),
+		"customMetaData": input.CustomMetadata, "blog": map[string]string{"id": input.BlogID},
+	}
+}
+
+func TestBloggerPublishHandlerInsertsOnceAndReturnsDurableDuplicate(t *testing.T) {
+	var inserts atomic.Int32
+	input := publishTestInput()
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+publishTestToken { t.Error("provider token missing or changed") }
+		switch r.Method {
+		case http.MethodGet:
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{}})
+		case http.MethodPost:
+			inserts.Add(1)
+			_ = json.NewEncoder(w).Encode(providerPost(input))
+		default:
+			t.Errorf("unexpected provider method %s", r.Method)
+			http.Error(w, "unexpected", http.StatusMethodNotAllowed)
+		}
+	}))
+	defer provider.Close()
+	s := newPublishTestServer(t, filepath.Join(t.TempDir(), "publisher-state"), provider.Client())
+	// Point the test client at the fake provider while preserving the production fixed-origin request path.
+	s.bloggerPublishClient = rewriteBloggerOriginClient(provider.Client(), provider.URL)
+
+	first := servePublish(s, input)
+	if first.Code != http.StatusOK { t.Fatalf("first publish status=%d body=%s", first.Code, first.Body.String()) }
+	second := servePublish(s, input)
+	if second.Code != http.StatusOK { t.Fatalf("duplicate status=%d body=%s", second.Code, second.Body.String()) }
+	var duplicate bloggerPublishReceipt
+	if err := json.Unmarshal(second.Body.Bytes(), &duplicate); err != nil { t.Fatal(err) }
+	if !duplicate.Duplicate || duplicate.ID != "987654321098765" { t.Fatalf("unexpected duplicate receipt: %+v", duplicate) }
+	if inserts.Load() != 1 { t.Fatalf("provider inserts=%d, want exactly one", inserts.Load()) }
+}
+
+// rewriteBloggerOriginClient redirects only the fixed Blogger API origin to a local
+// deterministic test server; all other destinations are rejected.
+func rewriteBloggerOriginClient(base *http.Client, target string) *http.Client {
+	copyClient := *base
+	copyClient.CheckRedirect = func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }
+	copyClient.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Scheme != "https" || req.URL.Host != "www.googleapis.com" || !strings.HasPrefix(req.URL.Path, "/blogger/v3/") {
+			return nil, os.ErrPermission
+		}
+		clone := req.Clone(req.Context())
+		clone.URL.Scheme = strings.SplitN(target, "://", 2)[0]
+		clone.URL.Host = strings.TrimPrefix(target, clone.URL.Scheme+"://")
+		return base.Transport.RoundTrip(clone)
+	})
+	return &copyClient
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestBloggerPublishProviderQuotaIsNotRelayCapacity(t *testing.T) {
+	input := publishTestInput()
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet { _ = json.NewEncoder(w).Encode(map[string]any{"items": []any{}}); return }
+		w.Header().Set("Retry-After", "60")
+		http.Error(w, "quota", http.StatusTooManyRequests)
+	}))
+	defer provider.Close()
+	s := newPublishTestServer(t, filepath.Join(t.TempDir(), "publisher-state"), nil)
+	s.bloggerPublishClient = rewriteBloggerOriginClient(provider.Client(), provider.URL)
+	response := servePublish(s, input)
+	if response.Code != http.StatusTooManyRequests { t.Fatalf("status=%d body=%s", response.Code, response.Body.String()) }
+	var result bloggerPublishReceipt
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil { t.Fatal(err) }
+	if result.FailureStage != "provider" { t.Fatalf("quota misclassified as %q", result.FailureStage) }
+
+	s.publishSem <- struct{}{}; s.publishSem <- struct{}{}; s.publishSem <- struct{}{}; s.publishSem <- struct{}{}
+	relay := servePublish(s, input)
+	if relay.Code != http.StatusTooManyRequests { t.Fatalf("relay status=%d", relay.Code) }
+	if err := json.Unmarshal(relay.Body.Bytes(), &result); err != nil { t.Fatal(err) }
+	if result.FailureStage != "relay" { t.Fatalf("capacity misclassified as %q", result.FailureStage) }
+}
+
+func TestBloggerPublishRecoversAcceptedInsertAfterRestartAndLostResponse(t *testing.T) {
+	input := publishTestInput()
+	var mu sync.Mutex
+	var saved map[string]any
+	var inserts atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			mu.Lock(); current := saved; mu.Unlock()
+			items := []any{}
+			if current != nil { items = append(items, current) }
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": items})
+		case http.MethodPost:
+			inserts.Add(1)
+			mu.Lock(); saved = providerPost(input); mu.Unlock()
+			hijacker, ok := w.(http.Hijacker)
+			if !ok { t.Error("test server does not support hijacking"); return }
+			conn, _, err := hijacker.Hijack()
+			if err == nil { _ = conn.Close() }
+		default:
+			http.Error(w, "unexpected", http.StatusMethodNotAllowed)
+		}
+	}))
+	defer provider.Close()
+	stateDir := filepath.Join(t.TempDir(), "publisher-state")
+	first := newPublishTestServer(t, stateDir, nil)
+	first.bloggerPublishClient = rewriteBloggerOriginClient(provider.Client(), provider.URL)
+	uncertain := servePublish(first, input)
+	if uncertain.Code != http.StatusBadGateway { t.Fatalf("first status=%d body=%s", uncertain.Code, uncertain.Body.String()) }
+	var unknown bloggerPublishReceipt
+	if err := json.Unmarshal(uncertain.Body.Bytes(), &unknown); err != nil { t.Fatal(err) }
+	if unknown.PublishStatus != "unknown" { t.Fatalf("expected unknown outcome: %+v", unknown) }
+
+	restarted := newPublishTestServer(t, stateDir, nil)
+	restarted.bloggerPublishClient = rewriteBloggerOriginClient(provider.Client(), provider.URL)
+	recovered := servePublish(restarted, input)
+	if recovered.Code != http.StatusOK { t.Fatalf("recovery status=%d body=%s", recovered.Code, recovered.Body.String()) }
+	if inserts.Load() != 1 { t.Fatalf("provider inserts=%d after recovery", inserts.Load()) }
+}
+
+func TestBloggerPublishTwoInstancesShareAtomicOperationClaim(t *testing.T) {
+	input := publishTestInput()
+	var inserts atomic.Int32
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet { _ = json.NewEncoder(w).Encode(map[string]any{"items": []any{}}); return }
+		inserts.Add(1)
+		close(entered)
+		<-release
+		_ = json.NewEncoder(w).Encode(providerPost(input))
+	}))
+	defer provider.Close()
+	stateDir := filepath.Join(t.TempDir(), "shared-publisher-state")
+	first := newPublishTestServer(t, stateDir, nil)
+	second := newPublishTestServer(t, stateDir, nil)
+	first.bloggerPublishClient = rewriteBloggerOriginClient(provider.Client(), provider.URL)
+	second.bloggerPublishClient = rewriteBloggerOriginClient(provider.Client(), provider.URL)
+
+	var firstResponse *httptest.ResponseRecorder
+	done := make(chan struct{})
+	go func() { firstResponse = servePublish(first, input); close(done) }()
+	<-entered
+	secondResponse := servePublish(second, input)
+	if secondResponse.Code != http.StatusConflict { t.Fatalf("second instance status=%d body=%s", secondResponse.Code, secondResponse.Body.String()) }
+	close(release)
+	<-done
+	if firstResponse.Code != http.StatusOK { t.Fatalf("first instance status=%d body=%s", firstResponse.Code, firstResponse.Body.String()) }
+	if inserts.Load() != 1 { t.Fatalf("concurrent provider inserts=%d, want 1", inserts.Load()) }
+}
+
+func TestBloggerPublishRejectsInvalidMetadataAndAccessSignature(t *testing.T) {
+	s := newPublishTestServer(t, filepath.Join(t.TempDir(), "publisher-state"), nil)
+	input := publishTestInput()
+	input.CustomMetadata = "{}"
+	response := servePublish(s, input)
+	if response.Code != http.StatusBadRequest { t.Fatalf("invalid metadata status=%d", response.Code) }
+	request := publishSignedRequest(s, publishTestInput())
+	request.Header.Set("X-Testagram-Signature", strings.Repeat("0", 64))
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, request)
+	if w.Code != http.StatusUnauthorized { t.Fatalf("invalid signature status=%d", w.Code) }
+}
