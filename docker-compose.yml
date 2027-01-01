@@ -22,6 +22,11 @@ services:
       VIDEO_INGEST_ACCESS_CLIENT_ID_FILE: "/run/secrets/video_ingest_access_client_id"
       VIDEO_INGEST_ACCESS_CLIENT_SECRET_FILE: "/run/secrets/video_ingest_access_client_secret"
       VIDEO_INGEST_HMAC_KEY_FILE: "/run/secrets/video_ingest_hmac_key"
+      BLOGGER_PUBLISH_RELAY_ENABLED: "${BLOGGER_PUBLISH_RELAY_ENABLED:-false}"
+      BLOGGER_PUBLISH_STATE_DIR: "/data/blueski-blogger-publish/state"
+      BLOGGER_PUBLISH_ACCESS_CLIENT_ID_FILE: "/run/secrets/blogger_publish_access_client_id"
+      BLOGGER_PUBLISH_ACCESS_CLIENT_SECRET_FILE: "/run/secrets/blogger_publish_access_client_secret"
+      BLOGGER_PUBLISH_HMAC_KEY_FILE: "/run/secrets/blogger_publish_hmac_key"
       FEDERATION_RELAY_ENABLED: "${FEDERATION_RELAY_ENABLED:-false}"
       FEDERATION_RELAY_SPOOL_DIR: "/data/blueski-federation-relay/spool"
       FEDERATION_RELAY_MAIN_URL: "https://api.blueski.top"
@@ -35,6 +40,9 @@ services:
       - federation_relay_hmac_key
       - federation_relay_access_client_id
       - federation_relay_access_client_secret
+      - blogger_publish_access_client_id
+      - blogger_publish_access_client_secret
+      - blogger_publish_hmac_key
     volumes:
       - type: bind
         source: ${INGEST_SPOOL_HOST_DIR:-/data/blueski-video-ingest/spool}
@@ -42,6 +50,11 @@ services:
       - type: bind
         source: ${FEDERATION_RELAY_SPOOL_HOST_DIR:-/data/blueski-federation-relay/spool}
         target: /data/blueski-federation-relay/spool
+      # Shared durable operation claims let multiple app instances serialize the
+      # same Blogger idempotency key without persisting access tokens or bodies.
+      - type: bind
+        source: ${BLOGGER_PUBLISH_STATE_HOST_DIR:-/data/blueski-blogger-publish/state}
+        target: /data/blueski-blogger-publish/state
     expose:
       - "8789"
     read_only: true
@@ -206,6 +219,12 @@ secrets:
     file: ${FEDERATION_RELAY_ACCESS_CLIENT_ID_HOST_FILE:-./deploy/secrets/relay-disabled-placeholder}
   federation_relay_access_client_secret:
     file: ${FEDERATION_RELAY_ACCESS_CLIENT_SECRET_HOST_FILE:-./deploy/secrets/relay-disabled-placeholder}
+  blogger_publish_access_client_id:
+    file: ${BLOGGER_PUBLISH_ACCESS_CLIENT_ID_HOST_FILE:-./deploy/secrets/relay-disabled-placeholder}
+  blogger_publish_access_client_secret:
+    file: ${BLOGGER_PUBLISH_ACCESS_CLIENT_SECRET_HOST_FILE:-./deploy/secrets/relay-disabled-placeholder}
+  blogger_publish_hmac_key:
+    file: ${BLOGGER_PUBLISH_HMAC_KEY_HOST_FILE:-./deploy/secrets/relay-disabled-placeholder}
 
 networks:
   d1-journal-private:
