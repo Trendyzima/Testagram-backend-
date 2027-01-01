@@ -16,7 +16,7 @@ This is the only workload this repository may provide to the Blueski/Testagram p
 - GET /readyz: verifies that the dedicated spool can be inspected safely and reports bounded usage only.
 - POST /v1/jobs: Cloudflare Access service-token-authenticated JSON with a stable job ID, numeric Blogger blog ID and optional ETag/Last-Modified validators.
 - DELETE /v1/jobs/{job_id}: same Access service-token authentication; deletes the manifest after Main has durably accepted candidate metadata.
-- Main sends the dedicated Cloudflare Access client ID/secret headers plus a fresh timestamp and nonce. The worker validates the service-token pair, rejects stale timestamps and reused nonces, and rejects unknown fields, arbitrary URLs and malformed IDs.
+- Main sends the dedicated Cloudflare Access client ID/secret headers plus a fresh timestamp, one-use nonce and HMAC-SHA256 signature. The signature binds the uppercase method, exact URL path, timestamp, nonce and SHA-256 digest of the exact request body using the separately scoped VIDEO_INGEST_HMAC_KEY. The worker validates the Access pair and signature, rejects stale timestamps, altered bodies and reused nonces, and rejects unknown fields, arbitrary URLs and malformed IDs.
 - Feed fetches are HTTPS-only to www.blogger.com; redirects, unbounded responses and arbitrary destinations are rejected.
 - Repeated job IDs return the same cached manifest. Main revalidates every candidate.
 
@@ -35,12 +35,13 @@ This is the only workload this repository may provide to the Blueski/Testagram p
 ## Configuration
 
 - VIDEO_INGEST_ACCESS_CLIENT_ID and VIDEO_INGEST_ACCESS_CLIENT_SECRET: required, dedicated Cloudflare Access service-token credentials; file-backed variants are supported.
+- VIDEO_INGEST_HMAC_KEY / VIDEO_INGEST_HMAC_KEY_FILE: required, distinct video-ingest HMAC-SHA256 signing key (minimum 32 bytes); the Worker secret and VPS protected file must contain the same key. It must not be reused by the D1 journal or optional Federation relay.
 - INGEST_LISTEN_ADDR: default 127.0.0.1:8788; never expose the worker directly to the public internet.
 - INGEST_SPOOL_DIR: default /data/blueski-video-ingest/spool.
 - INGEST_SPOOL_MAX_BYTES: default 10485760.
 - INGEST_SPOOL_MAX_FILES: default 100.
 
-The private origin must use HTTPS and Cloudflare Access. Main sends the dedicated Access service-token pair with timestamp/nonce headers; the worker validates those credentials and rejects stale or replayed requests. The named Cloudflare Tunnel routes only `ingest.blueski.top` to `http://video-feed-ingest:8788` on the private Compose network. The connector uses a tunnel UUID plus a tunnel-scoped credentials JSON file mounted at `/run/secrets/cloudflare_tunnel_credentials`, with an explicit local ingress config mapping `ingest.blueski.top` to the private gateway. It does not use a tunnel-token environment variable. The JSON must belong to the existing tunnel UUID currently routed to `ingest.blueski.top`; do not deploy until that matching credential is available. Configure the `ingest.blueski.top` Access application to accept both separately scoped service tokens: the video-ingest pair for `/v1/jobs` and the D1-journal pair for `/v1/continuity/*`. Give Main the matching pair for each service. No video-ingest or D1-journal HMAC key is used.
+The private origin must use HTTPS and Cloudflare Access. Main sends the dedicated Access service-token pair plus the HMAC-SHA256 signature over the exact request; the worker validates both authentication layers and rejects stale, altered or replayed requests. The named Cloudflare Tunnel routes only `ingest.blueski.top` to `http://video-feed-ingest:8788` on the private Compose network. The connector uses a tunnel UUID plus a tunnel-scoped credentials JSON file mounted at `/run/secrets/cloudflare_tunnel_credentials`, with an explicit local ingress config mapping `ingest.blueski.top` to the private gateway. It does not use a tunnel-token environment variable. The JSON must belong to the existing tunnel UUID currently routed to `ingest.blueski.top`; do not deploy until that matching credential is available. Configure the `ingest.blueski.top` Access application to accept both separately scoped service tokens: the video-ingest pair for `/v1/jobs` and the D1-journal pair for `/v1/continuity/*`. Give Main the matching pair for each service. The video-ingest HMAC key is mandatory and distinct from the D1-journal and optional Federation relay HMAC keys.
 
 ## Persistent VPS spool preflight
 
