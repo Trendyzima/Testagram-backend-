@@ -46,18 +46,18 @@ var (
 )
 
 type Config struct {
-	ListenAddr         string
-	SpoolDir           string
-	SpoolMaxBytes      int64
-	SpoolMaxFiles      int
-	AccessClientID     string
-	AccessClientSecret string
-	HMACSecret         []byte
+	ListenAddr                       string
+	SpoolDir                         string
+	SpoolMaxBytes                    int64
+	SpoolMaxFiles                    int
+	AccessClientID                   string
+	AccessClientSecret               string
+	HMACSecret                       []byte
 	BloggerPublishRelayEnabled       bool
 	BloggerPublishAccessClientID     string
 	BloggerPublishAccessClientSecret string
 	BloggerPublishHMACSecret         []byte
-	FeedBaseURL        string
+	FeedBaseURL                      string
 
 	FederationRelayEnabled            bool
 	FederationRelaySpoolDir           string
