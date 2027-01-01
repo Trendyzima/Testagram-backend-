@@ -518,6 +518,7 @@ jobs:
           FEDERATION_RELAY_ENABLED=$FEDERATION_RELAY_ENABLED
           FEDERATION_RELAY_HMAC_KEY_HOST_FILE=/data/blueski-video-ingest/federation_relay_hmac_key
           FEDERATION_RELAY_ACCESS_CLIENT_ID_HOST_FILE=/data/blueski-video-ingest/federation_relay_access_client_id
+          FEDERATION_RELAY_ACCESS_CLIENT_SECRET_HOST_FILE=/data/blueski-video-ingest/federation_relay_access_client_secret
           BLOGGER_PUBLISH_RELAY_ENABLED=$BLOGGER_PUBLISH_RELAY_ENABLED
           EOF
           if [[ "$BLOGGER_PUBLISH_RELAY_ENABLED" == "true" ]]; then
