@@ -38,6 +38,7 @@ This repository provides a small, optional Go worker with two narrowly scoped wo
 
 - VIDEO_INGEST_ACCESS_CLIENT_ID and VIDEO_INGEST_ACCESS_CLIENT_SECRET: required, dedicated Cloudflare Access service-token credentials; file-backed variants are supported.
 - VIDEO_INGEST_HMAC_KEY / VIDEO_INGEST_HMAC_KEY_FILE: required, distinct video-ingest HMAC-SHA256 signing key (minimum 32 bytes); the Worker secret and VPS protected file must contain the same key. It must not be reused by the D1 journal or optional Federation relay.
+- BLOGGER_PUBLISH_RELAY_ENABLED: explicit opt-in; defaults to disabled. Set exactly `true` only after the dedicated publish Access/HMAC credentials and Main Worker bindings are configured. An incomplete enabled configuration fails closed at startup without disabling the metadata-only worker when the flag is false.
 - BLOGGER_PUBLISH_ACCESS_CLIENT_ID / BLOGGER_PUBLISH_ACCESS_CLIENT_ID_FILE and BLOGGER_PUBLISH_ACCESS_CLIENT_SECRET / BLOGGER_PUBLISH_ACCESS_CLIENT_SECRET_FILE: separate, dedicated Cloudflare Access service-token pair for POST /v1/publish. If either is configured, both and the publish HMAC key are required.
 - BLOGGER_PUBLISH_HMAC_KEY / BLOGGER_PUBLISH_HMAC_KEY_FILE: separate Blogger-publish HMAC-SHA256 key (minimum 32 bytes), distinct from VIDEO_INGEST_HMAC_KEY, D1 journal and Federation relay keys. Main's BLOGGER_PUBLISH_HMAC_KEY and the VPS protected file must match.
 - INGEST_LISTEN_ADDR: default 127.0.0.1:8788; never expose the worker directly to the public internet.
