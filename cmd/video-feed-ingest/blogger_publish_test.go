@@ -233,3 +233,32 @@ func TestBloggerPublishFailsClosedWhenDedicatedCredentialsAreMissing(t *testing.
 		t.Fatalf("expected relay unavailable without dedicated credentials, got status=%d body=%s", w.Code, w.Body.String())
 	}
 }
+
+func TestBloggerPublishReturnsRelay429WhenConcurrencyIsSaturated(t *testing.T) {
+	s := testServer(t)
+	for i := 0; i < cap(s.publishSem); i++ {
+		s.publishSem <- struct{}{}
+	}
+	r := signedPublishRequest(t, s, validBloggerPublishRequest(), "publish-nonce-823456789")
+	w := httptest.NewRecorder()
+	s.handleBloggerPublish(w, r)
+	if w.Code != http.StatusTooManyRequests || !strings.Contains(w.Body.String(), `"failureStage":"relay"`) {
+		t.Fatalf("expected safe relay-capacity 429, got status=%d body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestNewServerRejectsPublishCredentialsReusedFromVideoIngest(t *testing.T) {
+	s := testServer(t)
+	cfg := s.cfg
+	cfg.SpoolDir = t.TempDir()
+	cfg.BloggerPublishAccessClientID = cfg.AccessClientID
+	if _, err := NewServer(cfg); err == nil {
+		t.Fatal("expected publish Access credentials reused from video-ingest to be rejected")
+	}
+	cfg = s.cfg
+	cfg.SpoolDir = t.TempDir()
+	cfg.BloggerPublishHMACSecret = cfg.HMACSecret
+	if _, err := NewServer(cfg); err == nil {
+		t.Fatal("expected publish HMAC key reused from video-ingest to be rejected")
+	}
+}
