@@ -422,6 +422,9 @@ func NewServer(cfg Config) (*Server, error) {
 			subtle.ConstantTimeCompare([]byte(cfg.FederationRelayAccessClientSecret), []byte(cfg.AccessClientSecret)) == 1 {
 			return nil, errors.New("Federation relay Access credentials must be distinct from video-ingest credentials")
 		}
+		if hmac.Equal(cfg.HMACSecret, cfg.FederationRelayHMACSecret) {
+			return nil, errors.New("Federation relay HMAC key must be distinct from video-ingest HMAC key")
+		}
 		relaySpool, err := federationrelay.NewSpool(cfg.FederationRelaySpoolDir, federationrelay.MaxSpoolBytes, federationrelay.MaxRecords)
 		if err != nil {
 			return nil, fmt.Errorf("initialize optional Federation relay spool: %w", err)
