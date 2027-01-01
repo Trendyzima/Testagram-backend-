@@ -53,6 +53,7 @@ type Config struct {
 	AccessClientID     string
 	AccessClientSecret string
 	HMACSecret         []byte
+	BloggerPublishRelayEnabled       bool
 	BloggerPublishAccessClientID     string
 	BloggerPublishAccessClientSecret string
 	BloggerPublishHMACSecret         []byte
@@ -937,21 +938,27 @@ func run() error {
 		FederationRelaySpoolDir: env("FEDERATION_RELAY_SPOOL_DIR", "/data/blueski-federation-relay/spool"),
 		FederationRelayMainURL:  env("FEDERATION_RELAY_MAIN_URL", "https://api.blueski.top"),
 	}
-	cfg.BloggerPublishHMACSecret, err = loadOptionalRelaySecret("BLOGGER_PUBLISH_HMAC_KEY", "BLOGGER_PUBLISH_HMAC_KEY_FILE")
-	if err != nil {
-		return err
+	publishRelaySetting := strings.ToLower(strings.TrimSpace(os.Getenv("BLOGGER_PUBLISH_RELAY_ENABLED")))
+	if publishRelaySetting != "" && publishRelaySetting != "true" && publishRelaySetting != "false" {
+		return errors.New("BLOGGER_PUBLISH_RELAY_ENABLED must be exactly true or false")
 	}
-	cfg.BloggerPublishAccessClientID, err = loadOptionalSecretText("BLOGGER_PUBLISH_ACCESS_CLIENT_ID", "BLOGGER_PUBLISH_ACCESS_CLIENT_ID_FILE")
-	if err != nil {
-		return err
-	}
-	cfg.BloggerPublishAccessClientSecret, err = loadOptionalSecretText("BLOGGER_PUBLISH_ACCESS_CLIENT_SECRET", "BLOGGER_PUBLISH_ACCESS_CLIENT_SECRET_FILE")
-	if err != nil {
-		return err
-	}
-	publishConfigured := cfg.BloggerPublishAccessClientID != "" || cfg.BloggerPublishAccessClientSecret != "" || len(cfg.BloggerPublishHMACSecret) > 0
-	if publishConfigured && (cfg.BloggerPublishAccessClientID == "" || cfg.BloggerPublishAccessClientSecret == "" || len(cfg.BloggerPublishHMACSecret) < 32) {
-		return errors.New("Blogger publish relay requires its own dedicated Access client ID, Access secret and HMAC key")
+	cfg.BloggerPublishRelayEnabled = publishRelaySetting == "true"
+	if cfg.BloggerPublishRelayEnabled {
+		cfg.BloggerPublishHMACSecret, err = loadOptionalRelaySecret("BLOGGER_PUBLISH_HMAC_KEY", "BLOGGER_PUBLISH_HMAC_KEY_FILE")
+		if err != nil {
+			return err
+		}
+		cfg.BloggerPublishAccessClientID, err = loadOptionalSecretText("BLOGGER_PUBLISH_ACCESS_CLIENT_ID", "BLOGGER_PUBLISH_ACCESS_CLIENT_ID_FILE")
+		if err != nil {
+			return err
+		}
+		cfg.BloggerPublishAccessClientSecret, err = loadOptionalSecretText("BLOGGER_PUBLISH_ACCESS_CLIENT_SECRET", "BLOGGER_PUBLISH_ACCESS_CLIENT_SECRET_FILE")
+		if err != nil {
+			return err
+		}
+		if cfg.BloggerPublishAccessClientID == "" || cfg.BloggerPublishAccessClientSecret == "" || len(cfg.BloggerPublishHMACSecret) < 32 {
+			return errors.New("enabled Blogger publish relay requires its own dedicated Access client ID, Access secret and HMAC key")
+		}
 	}
 	if relayEnabled {
 		cfg.FederationRelayHMACSecret, err = loadOptionalRelaySecret("FEDERATION_RELAY_HMAC_KEY", "FEDERATION_RELAY_HMAC_KEY_FILE")
