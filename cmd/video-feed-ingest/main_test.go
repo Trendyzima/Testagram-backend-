@@ -336,7 +336,6 @@ func TestLoadOptionalRelayAccessCredentialsFromMountedFiles(t *testing.T) {
 	dir := t.TempDir()
 	idPath := filepath.Join(dir, "access-client-id")
 	secretPath := filepath.Join(dir, "access-client-secret")
-	hmacPath := filepath.Join(dir, "video-ingest-hmac-key")
 	if err := os.WriteFile(idPath, []byte("relay-client-id\n"), 0400); err != nil {
 		t.Fatal(err)
 	}
@@ -382,6 +381,7 @@ func TestLoadVideoIngestAccessCredentialsFromMountedFiles(t *testing.T) {
 	dir := t.TempDir()
 	idPath := filepath.Join(dir, "access-client-id")
 	secretPath := filepath.Join(dir, "access-client-secret")
+	hmacPath := filepath.Join(dir, "video-ingest-hmac-key")
 	if err := os.WriteFile(idPath, []byte("video-client-id\n"), 0400); err != nil {
 		t.Fatal(err)
 	}
