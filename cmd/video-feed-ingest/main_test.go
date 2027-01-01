@@ -21,18 +21,18 @@ import (
 func testServer(t *testing.T) *Server {
 	t.Helper()
 	s, err := NewServer(Config{
-		ListenAddr:         "127.0.0.1:0",
-		SpoolDir:           filepath.Join(t.TempDir(), "spool"),
-		SpoolMaxBytes:      1 << 20,
-		SpoolMaxFiles:      10,
-		AccessClientID:                    "video-ingest-client-id",
-		AccessClientSecret:                "video-ingest-client-secret",
-		HMACSecret:                        []byte("video-ingest-hmac-test-key-0123456789abcdef"),
+		ListenAddr:                       "127.0.0.1:0",
+		SpoolDir:                         filepath.Join(t.TempDir(), "spool"),
+		SpoolMaxBytes:                    1 << 20,
+		SpoolMaxFiles:                    10,
+		AccessClientID:                   "video-ingest-client-id",
+		AccessClientSecret:               "video-ingest-client-secret",
+		HMACSecret:                       []byte("video-ingest-hmac-test-key-0123456789abcdef"),
 		BloggerPublishRelayEnabled:       true,
 		BloggerPublishAccessClientID:     "blogger-publish-client-id",
-		BloggerPublishAccessClientSecret:  "blogger-publish-client-secret",
-		BloggerPublishHMACSecret:          []byte("blogger-publish-hmac-test-key-0123456789abcdef"),
-		FeedBaseURL:        "https://www.blogger.com/feeds",
+		BloggerPublishAccessClientSecret: "blogger-publish-client-secret",
+		BloggerPublishHMACSecret:         []byte("blogger-publish-hmac-test-key-0123456789abcdef"),
+		FeedBaseURL:                      "https://www.blogger.com/feeds",
 	})
 	if err != nil {
 		t.Fatal(err)
