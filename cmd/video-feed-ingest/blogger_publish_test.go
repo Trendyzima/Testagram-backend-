@@ -150,6 +150,7 @@ func TestBloggerPublishStartupRemovesLegacyPersistedPayloadFields(t *testing.T) 
 
 func TestBloggerPublishDuplicateScanUsesDocumentedLabelsWithoutCustomMetadata(t *testing.T) {
 	const marker = "tgpub_12345678901234567890123456789012"
+	var requests atomic.Int32
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			t.Errorf("unexpected provider method %s", r.Method)
@@ -163,16 +164,33 @@ func TestBloggerPublishDuplicateScanUsesDocumentedLabelsWithoutCustomMetadata(t 
 		if len(statuses) != 3 || statuses[0] != "LIVE" || statuses[1] != "DRAFT" || statuses[2] != "SCHEDULED" {
 			t.Errorf("status query=%q, want three repeated supported enum values LIVE, DRAFT, SCHEDULED", statuses)
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"items": []any{map[string]any{
-				"id":        "987654321098766",
-				"url":       "https://example.blogspot.com/2027/01/label-recovery.html",
-				"title":     "Label recovery",
-				"published": time.Now().UTC().Format(time.RFC3339),
-				"labels":    []string{marker},
-				"blog":      map[string]string{"id": publishTestBlogID},
-			}},
-		})
+		switch requests.Add(1) {
+		case 1:
+			if got := r.URL.Query().Get("pageToken"); got != "" {
+				t.Errorf("first page token=%q, want empty", got)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"nextPageToken": "next page token",
+				"items":         []any{},
+			})
+		case 2:
+			if got := r.URL.Query().Get("pageToken"); got != "next page token" {
+				t.Errorf("second page token=%q, want decoded continuation token", got)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"items": []any{map[string]any{
+					"id":        "987654321098766",
+					"url":       "https://example.blogspot.com/2027/01/label-recovery.html",
+					"title":     "Label recovery",
+					"published": time.Now().UTC().Format(time.RFC3339),
+					"labels":    []string{marker},
+					"blog":      map[string]string{"id": publishTestBlogID},
+				}},
+			})
+		default:
+			t.Errorf("duplicate scan made unexpected request %d", requests.Load())
+			http.Error(w, "too many requests", http.StatusTooManyRequests)
+		}
 	}))
 	defer provider.Close()
 	s := newPublishTestServer(t, filepath.Join(t.TempDir(), "publisher-state"), provider.Client())
@@ -186,6 +204,9 @@ func TestBloggerPublishDuplicateScanUsesDocumentedLabelsWithoutCustomMetadata(t 
 	}
 	if !found || post.ID != "987654321098766" || post.CustomMetaData != "" {
 		t.Fatalf("expected label-only duplicate recovery, found=%v post=%+v", found, post)
+	}
+	if requests.Load() != 2 {
+		t.Fatalf("duplicate scan requests=%d, want two pages", requests.Load())
 	}
 }
 
