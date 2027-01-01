@@ -1,14 +1,14 @@
 package main
 
 import (
-	"sync"
-	"errors"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -408,7 +408,7 @@ func TestHybridBloggerPublishSerializesConcurrentSameOperationKey(t *testing.T) 
 	outcomes := make(chan outcome, 2)
 	start := make(chan struct{})
 	var wg sync.WaitGroup
-	for i, nonce := range []string{"publish-concurrent-nonce-12345", "publish-concurrent-nonce-67890"} {
+	for _, nonce := range []string{"publish-concurrent-nonce-12345", "publish-concurrent-nonce-67890"} {
 		wg.Add(1)
 		go func(nonce string) {
 			defer wg.Done()
@@ -418,7 +418,6 @@ func TestHybridBloggerPublishSerializesConcurrentSameOperationKey(t *testing.T) 
 			s.handleBloggerPublish(recorder, req)
 			outcomes <- outcome{status: recorder.Code, body: recorder.Body.String()}
 		}(nonce)
-		_ = i
 	}
 	close(start)
 	wg.Wait()
