@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"crypto/hmac"
 	"encoding/json"
 	"net"
 	"net/http"
