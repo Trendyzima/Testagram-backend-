@@ -14,10 +14,9 @@ This is the only workload this repository may provide to the Blueski/Testagram p
 
 - GET /healthz: minimal liveness response.
 - GET /readyz: verifies that the dedicated spool can be inspected safely and reports bounded usage only.
-- POST /v1/jobs: HMAC-authenticated JSON with a stable job ID, numeric Blogger blog ID and optional ETag/Last-Modified validators.
-- DELETE /v1/jobs/{job_id}: same HMAC authentication; deletes the manifest after Main has durably accepted candidate metadata.
-- HMAC-SHA256 covers method, escaped path, timestamp, nonce and SHA-256 body digest in X-Testagram-* headers.
-- Requests with stale timestamps, invalid MACs, reused nonces, unknown fields, arbitrary URLs or malformed IDs are rejected.
+- POST /v1/jobs: Cloudflare Access service-token-authenticated JSON with a stable job ID, numeric Blogger blog ID and optional ETag/Last-Modified validators.
+- DELETE /v1/jobs/{job_id}: same Access service-token authentication; deletes the manifest after Main has durably accepted candidate metadata.
+- Main sends the dedicated Cloudflare Access client ID/secret headers plus a fresh timestamp and nonce. The worker validates the service-token pair, rejects stale timestamps and reused nonces, and rejects unknown fields, arbitrary URLs and malformed IDs.
 - Feed fetches are HTTPS-only to www.blogger.com; redirects, unbounded responses and arbitrary destinations are rejected.
 - Repeated job IDs return the same cached manifest. Main revalidates every candidate.
 
@@ -35,17 +34,17 @@ This is the only workload this repository may provide to the Blueski/Testagram p
 
 ## Configuration
 
-- TESTAGRAM_INGEST_HMAC_KEY: required, at least 32 random bytes.
+- VIDEO_INGEST_ACCESS_CLIENT_ID and VIDEO_INGEST_ACCESS_CLIENT_SECRET: required, dedicated Cloudflare Access service-token credentials; file-backed variants are supported.
 - INGEST_LISTEN_ADDR: default 127.0.0.1:8788; never expose the worker directly to the public internet.
 - INGEST_SPOOL_DIR: default /data/blueski-video-ingest/spool.
 - INGEST_SPOOL_MAX_BYTES: default 10485760.
 - INGEST_SPOOL_MAX_FILES: default 100.
 
-The private origin must use HTTPS and Cloudflare Access; Main also signs every request with HMAC. The Cloudflare Tunnel connector reads its remotely-managed tunnel token from `/run/secrets/cloudflare_tunnel_token` and routes only `ingest.blueski.top` to `http://video-feed-ingest:8788` on the private Compose network. Configure a Cloudflare Access service-token policy for that hostname and give Main the matching Access client ID/secret. Keep the HMAC key in the Main Worker secret store and the worker's protected secret file, and keep the tunnel token in its protected secret file; never place either value in source, Compose YAML, Actions logs or client code.
+The private origin must use HTTPS and Cloudflare Access. Main sends the dedicated Access service-token pair with timestamp/nonce headers; the worker validates those credentials and rejects stale or replayed requests. The named Cloudflare Tunnel routes only `ingest.blueski.top` to `http://video-feed-ingest:8788` on the private Compose network. The connector uses a tunnel UUID plus a tunnel-scoped credentials JSON file mounted at `/run/secrets/cloudflare_tunnel_credentials`, with an explicit local ingress config mapping `ingest.blueski.top` to the private gateway. It does not use a tunnel-token environment variable. The JSON must belong to the existing tunnel UUID currently routed to `ingest.blueski.top`; do not deploy until that matching credential is available. Configure the `ingest.blueski.top` Access application to accept both separately scoped service tokens: the video-ingest pair for `/v1/jobs` and the D1-journal pair for `/v1/continuity/*`. Give Main the matching pair for each service. No video-ingest or D1-journal HMAC key is used.
 
 ## Persistent VPS spool preflight
 
-The Compose bind mount defaults to `/data/blueski-video-ingest/spool` on the persistent `/data` volume. The HMAC key and Cloudflare Tunnel token files live under the same private worker root with restrictive permissions; they are mounted as read-only Compose secrets. This is only a temporary, bounded metadata staging buffer: Blogger remains the permanent store for posts and video bytes, and Main's D1 remains the durable index. The VPS must never become the canonical media archive or a mirror of Blogger. On pressure, new admission is paused without evicting accepted unexpired manifests; expired metadata is purged, and successful Main acknowledgments delete staged manifests immediately. No Blogger content is deleted by this cleanup.
+The Compose bind mount defaults to `/data/blueski-video-ingest/spool` on the persistent `/data` volume. The Cloudflare Access service-token files and named-tunnel credentials JSON live under the private worker root with restrictive permissions; they are mounted as read-only Compose secrets. This is only a temporary, bounded metadata staging buffer: Blogger remains the permanent store for posts and video bytes, and Main's D1 remains the durable index. The VPS must never become the canonical media archive or a mirror of Blogger. On pressure, new admission is paused without evicting accepted unexpired manifests; expired metadata is purged, and successful Main acknowledgments delete staged manifests immediately. No Blogger content is deleted by this cleanup.
 
 InstaBox's machine-exec API runs as an unprivileged account. The preflight therefore does not require root, does not call `chown`, and never changes ownership of an existing VPS path. It verifies that `/data` is mounted, checks free space and symlinks, and prepares only the dedicated spool under the existing execution user's ownership with mode 0700. Compose passes that same verified UID/GID to the isolated container, which remains non-root with all Linux capabilities dropped. If the existing worker directory is not owned by the execution user, the preflight fails closed instead of changing existing data.
 
@@ -88,10 +87,22 @@ For each accepted job the relay retrieves a one-use execution envelope from Main
 Configuration when the Main routes and D1 migration are ready:
 
 - FEDERATION_RELAY_ENABLED=true
-- FEDERATION_RELAY_HMAC_KEY_FILE: mounted secret file containing a dedicated key of at least 32 bytes, different from TESTAGRAM_INGEST_HMAC_KEY_FILE
+- FEDERATION_RELAY_HMAC_KEY_FILE: mounted secret file containing a dedicated key of at least 32 bytes
 - FEDERATION_RELAY_ACCESS_CLIENT_ID_FILE and FEDERATION_RELAY_ACCESS_CLIENT_SECRET_FILE: mounted secret files containing dedicated Cloudflare Access service-token credentials authorized for the existing private ingress and Main API hosts
 - The repository Compose deployment mounts these as file-backed Docker secrets; raw environment-variable fallback is reserved for controlled local testing.
 - FEDERATION_RELAY_MAIN_URL=https://api.blueski.top
 - FEDERATION_RELAY_SPOOL_HOST_DIR=/data/blueski-federation-relay/spool
 
 Keep the relay disabled until the Main execution/ack routes and isolated D1 lease migration are applied and verified. When the VPS is suspended, unavailable, rejects an offer or loses its relay lease, Main remains responsible for direct ActivityPub delivery. The relay never becomes a Mastodon node or the source of truth. Keep FEDERATION_RELAY_ENABLED=false until Main's production D1 migration, Worker route secrets and matching Access policy are independently applied and verified.
+
+## Required Backend repository configuration
+
+Configure these Actions secrets in the Backend repository, matching the dedicated pairs already used by the Main Worker:
+
+- `VIDEO_INGEST_ACCESS_CLIENT_ID`
+- `VIDEO_INGEST_ACCESS_CLIENT_SECRET`
+- `D1_JOURNAL_ACCESS_CLIENT_ID`
+- `D1_JOURNAL_ACCESS_CLIENT_SECRET`
+- `CLOUDFLARE_TUNNEL_CREDENTIALS_JSON` (the tunnel-scoped credentials JSON for the existing `ingest.blueski.top` tunnel, not a broad tunnel token)
+
+Configure the Actions variable `CLOUDFLARE_TUNNEL_ID` to the UUID inside that JSON. The wake workflow validates that the IDs match before transferring the credentials. The former `VIDEO_INGEST_HMAC_KEY`, `D1_JOURNAL_HMAC_KEY` and `CLOUDFLARE_TUNNEL_TOKEN` are no longer consumed by the active stack.

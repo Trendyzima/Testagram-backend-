@@ -1,6 +1,6 @@
 # Blueski/Testagram — bounded video-staging organ
 
-> **Architecture status (2026-12-26):** This is one of the ten integrated platform repositories. Its only approved product role is an optional, bounded Blogger video-feed metadata ingestion and temporary staging worker. It is not the platform backend, public API, identity authority, durable database, media origin, playback proxy, or federation host.
+> **Architecture status (2026-12-26):** This is one of the ten integrated platform repositories. Its approved roles are an optional, bounded Blogger video-feed metadata ingestion worker and a separate, narrowly allowlisted D1 command-continuity journal for `reaction.set.v1`, `blogger.blogs.reconcile.v1` and `blogger.blog.sync.v1`. The journal stores bounded command metadata and, only for first-time Blogger linking, a Main-encrypted refresh-token ciphertext; it never executes SQL or stores post bodies, media bytes, plaintext OAuth tokens, sessions or payment/security decisions. For first-time Blogger linking, Main may submit its own encrypted refresh-token ciphertext; the VPS cannot decrypt it, the command expires within 24 hours, and the ciphertext is erased from the journal record immediately after terminal acknowledgement. This repository is not the platform backend, public API, identity authority, general database, media origin, playback proxy, or federation host.
 
 ## Platform ownership
 
@@ -13,19 +13,33 @@
 
 The platform is being built as a new system. Historical Go/PostgreSQL services, old schemas and archived deployment experiments in this repository are not product dependencies or data sources for the new platform. Do not import their data, transplant their services, or start their old stacks.
 
-## Approved worker boundary
+## Approved bounded service boundaries
+
+### Blogger video-feed ingestion
 
 The worker reads public Blogger Atom feed metadata for a specific member-connected blog and returns candidate post IDs and metadata to Main for independent verification.
 
 It must never:
 - download, store, transcode, proxy, re-host or serve video bytes;
 - accept arbitrary feed URLs or enumerate unrelated Blogger blogs;
-- hold member Google/Blogger OAuth credentials or cookies;
+- hold plaintext member Google/Blogger OAuth credentials or cookies (the only exception is opaque Main-encrypted refresh-token ciphertext for a 24-hour first-link replay, erased after terminal acknowledgement);
 - connect to PostgreSQL or become a product database;
 - own identity, authorization, public feeds, federation, notifications or API routes;
 - become necessary for login, publishing, ordinary feeds, federation or playback.
 
 Main owns durable queue state in Cloudflare D1 and independently verifies each candidate against the member's connected blog and exact Blogger post. If this worker sleeps, fails or reaches quota, Main continues serving already verified content and defers only new discovery.
+
+### Bounded D1 command-continuity journal
+
+The separate `cmd/d1-journal` service is a restricted durability aid for three explicitly allowlisted operations:
+
+- `reaction.set.v1`: desired Like/Unlike state, after Main authenticates the member and checks post visibility.
+- `blogger.blogs.reconcile.v1`: either verified writable Blogger blog metadata for an existing grant, or an opaque Main-encrypted refresh-token ciphertext for first-time linking; Main revalidates the Google subject and re-discovers blog ownership before D1 persistence.
+- `blogger.blog.sync.v1`: a verified member/blog reference that asks Main to re-fetch the canonical post data from that member's Blogger account after D1 recovers.
+
+The journal never connects to D1, executes SQL, authenticates members, makes authorization decisions, stores plaintext OAuth credentials or post bodies, or accepts arbitrary mutations. A first-time Blogger grant may carry only Main-encrypted refresh-token ciphertext, which is opaque to the VPS and redacted after the Worker acknowledges the command. Main revalidates the actor, current Google grant, blog ownership and privacy before replay. It acknowledges only after the relevant D1 commit or synchronization succeeds.
+
+The journal is source-only in this change. It binds to loopback and has bounded state/body/record/lease limits, fsync-backed acceptance, idempotency, expiry and fail-closed admission when full. A private ingress route, secrets, VPS deployment, DNS or production activation require separate approval and verification.
 
 ## Implementation
 
@@ -33,7 +47,7 @@ The worker lives in cmd/video-feed-ingest/:
 - main.go implements a fixed-origin HTTPS Blogger feed reader, bounded candidate parser, HMAC-authenticated job API and metadata-only spool.
 - main_test.go covers spool expiry and quotas, HMAC tampering/replay/timestamp checks, ID validation, feed parsing, metadata-only manifests and idempotent deletion.
 - Dockerfile builds a minimal non-root container.
-- The repository-root docker-compose.yml contains only this worker.
+- The root Compose declares the bounded Blogger video-ingestion worker, the separate D1 journal, a path-restricted continuity gateway and the existing outbound tunnel. The journal is not a general API service; its private ingress and production activation still require separate verification.
 
 Main's integration lives in worker/video-ingest-vps.ts and worker/index.ts. Main signs job requests, validates bounded manifests, checks member/blog ownership before queueing, independently re-fetches the exact Blogger post with that member's OAuth grant, and acknowledges the worker manifest only after durable metadata admission.
 
@@ -60,6 +74,6 @@ Main's integration lives in worker/video-ingest-vps.ts and worker/index.ts. Main
 ## Build and test
 
     go test ./...
-    go test -race ./cmd/video-feed-ingest/...
+    go test -race ./cmd/video-feed-ingest/...\n    go test -race ./cmd/d1-journal/...
 
 A passing repository CI run proves source-level tests and build checks only. It does not prove that a VPS instance, private hostname, Cloudflare Access policy, HMAC secret or production ingestion schedule is deployed and healthy. Production enablement requires those items to be configured and independently checked; no production resources are changed by ordinary code work.

@@ -69,32 +69,41 @@ jobs:
         run: |
           set -euo pipefail
           bash -n scripts/prepare-instabox-video-ingest-storage.sh
-          KEY_FILE=$(mktemp)
-          TUNNEL_FILE=$(mktemp)
-          trap 'rm -f "$KEY_FILE" "$TUNNEL_FILE"' EXIT
-          head -c 32 /dev/urandom > "$KEY_FILE"
-          printf '%s' 'ci-only-tunnel-token' > "$TUNNEL_FILE"
-          chmod 0400 "$KEY_FILE" "$TUNNEL_FILE"
-          VIDEO_INGEST_IMAGE=ghcr.io/trendyzima/testagram-video-feed-ingest:ci \
-          D1_JOURNAL_IMAGE=ghcr.io/trendyzima/blueski-d1-journal:ci \
-          CONTINUITY_GATEWAY_IMAGE=ghcr.io/trendyzima/blueski-continuity-gateway:ci \
-          INGEST_UID=10001 \
-          INGEST_GID=10001 \
-          D1_JOURNAL_UID=10002 \
-          D1_JOURNAL_GID=10002 \
-          TESTAGRAM_INGEST_HMAC_KEY_FILE="$KEY_FILE" \
-          D1_JOURNAL_HMAC_KEY_FILE="$KEY_FILE" \
-          CLOUDFLARE_TUNNEL_TOKEN_FILE="$TUNNEL_FILE" \
-            docker compose -f docker-compose.yml config --format json > /tmp/testagram-video-ingest-compose.json
-          VIDEO_INGEST_IMAGE=ghcr.io/trendyzima/testagram-video-feed-ingest:ci \
-          D1_JOURNAL_IMAGE=ghcr.io/trendyzima/blueski-d1-journal:ci \
-          CONTINUITY_GATEWAY_IMAGE=ghcr.io/trendyzima/blueski-continuity-gateway:ci \
-          INGEST_UID=10001 INGEST_GID=10001 \
-          D1_JOURNAL_UID=10002 D1_JOURNAL_GID=10002 \
-          TESTAGRAM_INGEST_HMAC_KEY_FILE="$KEY_FILE" \
-          D1_JOURNAL_HMAC_KEY_FILE="$KEY_FILE" \
-          CLOUDFLARE_TUNNEL_TOKEN_FILE="$TUNNEL_FILE" \
-            docker compose -f docker-compose.yml build d1-journal video-feed-ingest
+          D1_ID_FILE=$(mktemp)
+          D1_SECRET_FILE=$(mktemp)
+          VIDEO_ID_FILE=$(mktemp)
+          VIDEO_SECRET_FILE=$(mktemp)
+          TUNNEL_CONFIG_FILE=$(mktemp)
+          TUNNEL_CREDENTIALS_FILE=$(mktemp)
+          TUNNEL_ID=00000000-0000-4000-8000-000000000001
+          trap 'rm -f "$D1_ID_FILE" "$D1_SECRET_FILE" "$VIDEO_ID_FILE" "$VIDEO_SECRET_FILE" "$TUNNEL_CONFIG_FILE" "$TUNNEL_CREDENTIALS_FILE"' EXIT
+          printf '%s' 'ci-d1-journal-access-client-id' > "$D1_ID_FILE"
+          printf '%s' 'ci-d1-journal-access-client-secret-0123456789' > "$D1_SECRET_FILE"
+          printf '%s' 'ci-video-ingest-access-client-id' > "$VIDEO_ID_FILE"
+          printf '%s' 'ci-video-ingest-access-client-secret-0123456789' > "$VIDEO_SECRET_FILE"
+          cat > "$TUNNEL_CONFIG_FILE" <<EOF
+          tunnel: $TUNNEL_ID
+          credentials-file: /run/secrets/cloudflare_tunnel_credentials
+          ingress:
+            - hostname: ingest.blueski.top
+              service: http://video-feed-ingest:8788
+            - service: http_status:404
+          EOF
+          printf '{"AccountTag":"ci","TunnelSecret":"Y2ktb25seS10dW5uZWwtc2VjcmV0","TunnelID":"%s"}' "$TUNNEL_ID" > "$TUNNEL_CREDENTIALS_FILE"
+          chmod 0400 "$D1_ID_FILE" "$D1_SECRET_FILE" "$VIDEO_ID_FILE" "$VIDEO_SECRET_FILE" "$TUNNEL_CONFIG_FILE" "$TUNNEL_CREDENTIALS_FILE"
+          export VIDEO_INGEST_IMAGE=ghcr.io/trendyzima/testagram-video-feed-ingest:ci
+          export D1_JOURNAL_IMAGE=ghcr.io/trendyzima/blueski-d1-journal:ci
+          export CONTINUITY_GATEWAY_IMAGE=ghcr.io/trendyzima/blueski-continuity-gateway:ci
+          export INGEST_UID=10001 INGEST_GID=10001 D1_JOURNAL_UID=10002 D1_JOURNAL_GID=10002
+          export D1_JOURNAL_ACCESS_CLIENT_ID_FILE="$D1_ID_FILE"
+          export D1_JOURNAL_ACCESS_CLIENT_SECRET_FILE="$D1_SECRET_FILE"
+          export VIDEO_INGEST_ACCESS_CLIENT_ID_FILE="$VIDEO_ID_FILE"
+          export VIDEO_INGEST_ACCESS_CLIENT_SECRET_FILE="$VIDEO_SECRET_FILE"
+          export CLOUDFLARE_TUNNEL_ID="$TUNNEL_ID"
+          export CLOUDFLARE_TUNNEL_CONFIG_FILE="$TUNNEL_CONFIG_FILE"
+          export CLOUDFLARE_TUNNEL_CREDENTIALS_FILE="$TUNNEL_CREDENTIALS_FILE"
+          docker compose -f docker-compose.yml config --format json > /tmp/testagram-video-ingest-compose.json
+          docker compose -f docker-compose.yml build d1-journal video-feed-ingest
           python3 - <<'PY'
           import json
           config=json.load(open("/tmp/testagram-video-ingest-compose.json", encoding="utf-8"))
@@ -124,8 +133,9 @@ jobs:
           if journal_env.get("D1_PUBLIC_SNAPSHOT_STATE_PATH") != "/var/lib/blueski-d1-journal/public-snapshots.json" or journal_env.get("D1_PUBLIC_SNAPSHOT_STATE_PATH") == journal_env.get("D1_JOURNAL_STATE_PATH"):
               raise SystemExit("Public snapshots must use a separate bounded state file, never the journal command state file")
           journal_secrets=journal.get("secrets", [])
-          if not any((s == "d1_journal_hmac_key") or (isinstance(s, dict) and s.get("source") == "d1_journal_hmac_key") for s in journal_secrets):
-              raise SystemExit("D1 journal must receive its HMAC key only through a mounted secret")
+          journal_secret_sources={s if isinstance(s, str) else s.get("source") for s in journal_secrets if isinstance(s, (str, dict))}
+          if not {"d1_journal_access_client_id", "d1_journal_access_client_secret"}.issubset(journal_secret_sources) or not {"D1_JOURNAL_ACCESS_CLIENT_ID_FILE", "D1_JOURNAL_ACCESS_CLIENT_SECRET_FILE"}.issubset(journal_env):
+              raise SystemExit("D1 journal must receive both scoped Access service-token credentials only through mounted secrets")
           if gateway.get("read_only") is not True or gateway.get("cap_drop") != ["ALL"] or gateway.get("user") != "10003:10003":
               raise SystemExit("Continuity gateway must be non-root, read-only and drop all capabilities")
           if gateway.get("mem_limit") not in ("100663296", 100663296) or gateway.get("pids_limit") != 16:
@@ -145,8 +155,8 @@ jobs:
           if "cloudflare/cloudflared@sha256:" not in tunnel.get("image", ""):
               raise SystemExit("Cloudflare Tunnel image must be pinned by immutable digest")
           command=tunnel.get("command", [])
-          if "--token-file" not in command or "/run/secrets/cloudflare_tunnel_token" not in command:
-              raise SystemExit("Cloudflare Tunnel must read its token from a mounted secret file")
+          if "--config" not in command or "/etc/cloudflared/config.yml" not in command or not any(v.get("target") == "/etc/cloudflared/config.yml" and v.get("read_only") is True for v in tunnel.get("volumes", [])):
+              raise SystemExit("Cloudflare Tunnel must read its protected named-tunnel config and credentials file")
           print("Four-service VPS continuity contract verified: bounded video staging, private durable journal, restricted gateway and outbound-only pinned tunnel.")
           PY
       - name: Validate Testagram-native API routes and runtime dependency boundary

@@ -3,8 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -39,10 +39,11 @@ const (
 )
 
 var (
-	idPattern     = regexp.MustCompile(`^[A-Za-z0-9_-]{16,96}$`)
-	actorPattern  = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
-	noncePattern  = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
-	blogIDPattern = regexp.MustCompile(`^[0-9]{5,30}$`)
+	idPattern                    = regexp.MustCompile(`^[A-Za-z0-9_-]{16,96}$`)
+	actorPattern                 = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
+	noncePattern                 = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
+	blogIDPattern                = regexp.MustCompile(`^[0-9]{5,30}$`)
+	encryptedRefreshTokenPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 )
 
 type journalBlog struct {
@@ -53,27 +54,30 @@ type journalBlog struct {
 }
 
 type commandInput struct {
-	CommandID string        `json:"command_id"`
-	Operation string        `json:"operation"`
-	ActorID   string        `json:"actor_id"`
-	GoogleSub string        `json:"google_sub,omitempty"`
-	PostKey   string        `json:"post_key"`
-	Liked     bool          `json:"liked"`
-	Blogs     []journalBlog `json:"blogs,omitempty"`
-	CreatedAt int64         `json:"created_at"`
-	ExpiresAt int64         `json:"expires_at"`
+	CommandID             string        `json:"command_id"`
+	Operation             string        `json:"operation"`
+	ActorID               string        `json:"actor_id"`
+	GoogleSub             string        `json:"google_sub,omitempty"`
+	EncryptedRefreshToken string        `json:"encrypted_refresh_token,omitempty"`
+	BlogID                string        `json:"blog_id,omitempty"`
+	PostKey               string        `json:"post_key"`
+	Liked                 bool          `json:"liked"`
+	Blogs                 []journalBlog `json:"blogs,omitempty"`
+	CreatedAt             int64         `json:"created_at"`
+	ExpiresAt             int64         `json:"expires_at"`
 }
 
 type commandRecord struct {
 	commandInput
-	PayloadSHA256 string `json:"payload_sha256"`
-	Sequence      uint64 `json:"sequence"`
-	Status        string `json:"status"`
-	LeaseID       string `json:"lease_id,omitempty"`
-	LeaseUntil    int64  `json:"lease_until,omitempty"`
-	Attempts      int    `json:"attempts"`
-	Reason        string `json:"reason,omitempty"`
-	UpdatedAt     int64  `json:"updated_at"`
+	PayloadSHA256            string `json:"payload_sha256"`
+	Sequence                 uint64 `json:"sequence"`
+	Status                   string `json:"status"`
+	LeaseID                  string `json:"lease_id,omitempty"`
+	LeaseUntil               int64  `json:"lease_until,omitempty"`
+	Attempts                 int    `json:"attempts"`
+	Reason                   string `json:"reason,omitempty"`
+	SensitivePayloadRedacted bool   `json:"sensitive_payload_redacted,omitempty"`
+	UpdatedAt                int64  `json:"updated_at"`
 }
 
 type nonceRecord struct {
@@ -179,7 +183,7 @@ func validateState(st journalState) error {
 	sequences := make(map[uint64]struct{}, len(st.Commands))
 	var maxSequence uint64
 	for _, command := range st.Commands {
-		if !idPattern.MatchString(command.CommandID) || !validJournalCommand(command.commandInput) ||
+		if !idPattern.MatchString(command.CommandID) || (!validJournalCommand(command.commandInput) && !(command.SensitivePayloadRedacted && command.Status != "pending" && command.Status != "leased" && command.Operation == "blogger.blogs.reconcile.v1" && command.GoogleSub != "" && command.EncryptedRefreshToken == "" && command.BlogID == "" && command.PostKey == "" && !command.Liked && len(command.Blogs) == 0)) ||
 			command.ExpiresAt <= command.CreatedAt ||
 			command.ExpiresAt-command.CreatedAt > int64(24*time.Hour/time.Second) ||
 			command.Sequence == 0 || command.UpdatedAt <= 0 {
@@ -349,10 +353,17 @@ func validJournalCommand(in commandInput) bool {
 	}
 	switch in.Operation {
 	case "reaction.set.v1":
-		return in.PostKey != "" && len(in.PostKey) <= 2048 &&
-			!strings.ContainsAny(in.PostKey, "\r\n\x00") && len(in.Blogs) == 0 && in.GoogleSub == ""
+		return in.GoogleSub == "" && in.EncryptedRefreshToken == "" && in.BlogID == "" && len(in.Blogs) == 0 && in.PostKey != "" &&
+			len(in.PostKey) <= 2048 && !strings.ContainsAny(in.PostKey, "\r\n\x00")
 	case "blogger.blogs.reconcile.v1":
-		if in.GoogleSub == "" || len(in.GoogleSub) > 255 || strings.ContainsAny(in.GoogleSub, "\r\n\x00") || in.PostKey != "" || in.Liked || len(in.Blogs) == 0 || len(in.Blogs) > 100 {
+		if in.GoogleSub == "" || len(in.GoogleSub) > 255 || strings.ContainsAny(in.GoogleSub, "\r\n\x00") ||
+			in.BlogID != "" || in.PostKey != "" || in.Liked {
+			return false
+		}
+		if in.EncryptedRefreshToken != "" {
+			return len(in.EncryptedRefreshToken) >= 40 && len(in.EncryptedRefreshToken) <= 8192 && encryptedRefreshTokenPattern.MatchString(in.EncryptedRefreshToken) && len(in.Blogs) == 0
+		}
+		if len(in.Blogs) == 0 || len(in.Blogs) > 100 {
 			return false
 		}
 		seen := make(map[string]struct{}, len(in.Blogs))
@@ -372,6 +383,9 @@ func validJournalCommand(in commandInput) bool {
 			seen[blog.ID] = struct{}{}
 		}
 		return true
+	case "blogger.blog.sync.v1":
+		return in.GoogleSub != "" && in.EncryptedRefreshToken == "" && len(in.GoogleSub) <= 255 && !strings.ContainsAny(in.GoogleSub, "\r\n\x00") &&
+			blogIDPattern.MatchString(in.BlogID) && in.PostKey == "" && !in.Liked && len(in.Blogs) == 0
 	default:
 		return false
 	}
@@ -382,7 +396,7 @@ func validateCommand(in commandInput, now time.Time) error {
 		return errors.New("invalid journal command")
 	}
 	if in.CreatedAt < now.Add(-2*time.Minute).Unix() || in.CreatedAt > now.Add(2*time.Minute).Unix() ||
-		in.ExpiresAt <= now.Unix() || in.ExpiresAt-in.CreatedAt > int64(24*time.Hour/time.Second) ||
+		in.ExpiresAt <= now.Unix() || in.ExpiresAt-in.CreatedAt > int64(commandRetention/time.Second) ||
 		in.ExpiresAt <= in.CreatedAt {
 		return errors.New("invalid journal command lifetime")
 	}
@@ -494,6 +508,10 @@ func (s *journalStore) acknowledge(commandID, leaseID, status, reason string, no
 				return errConflict
 			}
 			c.Status, c.Reason, c.LeaseID, c.LeaseUntil, c.UpdatedAt = status, reason, "", 0, now.Unix()
+			if c.EncryptedRefreshToken != "" {
+				c.EncryptedRefreshToken = ""
+				c.SensitivePayloadRedacted = true
+			}
 			return nil
 		}
 		return errors.New("journal command not found")
@@ -541,13 +559,18 @@ func readBody(r *http.Request) ([]byte, error) {
 	return data, nil
 }
 
-func authorizeRequest(r *http.Request, body []byte, secret string, store *journalStore, now time.Time) error {
-	if secret == "" || len(secret) < 32 {
-		return errors.New("journal authentication is not configured")
+func authorizeRequest(r *http.Request, clientID, clientSecret string, store *journalStore, now time.Time) error {
+	if clientID == "" || len(clientSecret) < 20 {
+		return errors.New("journal Cloudflare Access service token is not configured")
+	}
+	gotID := r.Header.Get("CF-Access-Client-Id")
+	gotSecret := r.Header.Get("CF-Access-Client-Secret")
+	if subtle.ConstantTimeCompare([]byte(gotID), []byte(clientID)) != 1 ||
+		subtle.ConstantTimeCompare([]byte(gotSecret), []byte(clientSecret)) != 1 {
+		return errors.New("invalid Cloudflare Access service token")
 	}
 	ts := r.Header.Get("X-Testagram-Timestamp")
 	nonce := r.Header.Get("X-Testagram-Nonce")
-	signature := strings.ToLower(r.Header.Get("X-Testagram-Signature"))
 	unix, err := strconv.ParseInt(ts, 10, 64)
 	if err != nil || now.Sub(time.Unix(unix, 0)) > 5*time.Minute || time.Unix(unix, 0).Sub(now) > 5*time.Minute {
 		return errors.New("request timestamp outside allowed window")
@@ -555,18 +578,10 @@ func authorizeRequest(r *http.Request, body []byte, secret string, store *journa
 	if !noncePattern.MatchString(nonce) {
 		return errors.New("invalid request nonce")
 	}
-	bodyHash := sha256.Sum256(body)
-	canonical := strings.Join([]string{r.Method, r.URL.EscapedPath(), ts, nonce, hex.EncodeToString(bodyHash[:])}, "\n")
-	mac := hmac.New(sha256.New, []byte(secret))
-	_, _ = mac.Write([]byte(canonical))
-	expected := hex.EncodeToString(mac.Sum(nil))
-	if !hmac.Equal([]byte(signature), []byte(expected)) {
-		return errors.New("invalid request signature")
-	}
 	return store.consumeNonce(nonce, now)
 }
 
-func handlers(store *journalStore, secret string, lifecycle *quota.LifecycleController, snapshotStores ...*publicSnapshotStore) http.Handler {
+func handlers(store *journalStore, accessClientID, accessClientSecret string, lifecycle *quota.LifecycleController, snapshotStores ...*publicSnapshotStore) http.Handler {
 	mux := http.NewServeMux()
 	var snapshots *publicSnapshotStore
 	if len(snapshotStores) > 0 {
@@ -605,7 +620,7 @@ func handlers(store *journalStore, secret string, lifecycle *quota.LifecycleCont
 			return
 		}
 		now := time.Now().UTC()
-		if err := authorizeRequest(r, body, secret, store, now); err != nil {
+		if err := authorizeRequest(r, accessClientID, accessClientSecret, store, now); err != nil {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 			return
 		}
@@ -639,7 +654,7 @@ func handlers(store *journalStore, secret string, lifecycle *quota.LifecycleCont
 			return
 		}
 		now := time.Now().UTC()
-		if err := authorizeRequest(r, body, secret, store, now); err != nil {
+		if err := authorizeRequest(r, accessClientID, accessClientSecret, store, now); err != nil {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 			return
 		}
@@ -674,7 +689,7 @@ func handlers(store *journalStore, secret string, lifecycle *quota.LifecycleCont
 			return
 		}
 		now := time.Now().UTC()
-		if err := authorizeRequest(r, body, secret, store, now); err != nil {
+		if err := authorizeRequest(r, accessClientID, accessClientSecret, store, now); err != nil {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 			return
 		}
@@ -704,7 +719,7 @@ func handlers(store *journalStore, secret string, lifecycle *quota.LifecycleCont
 			return
 		}
 		now := time.Now().UTC()
-		if err := authorizeRequest(r, body, secret, store, now); err != nil {
+		if err := authorizeRequest(r, accessClientID, accessClientSecret, store, now); err != nil {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 			return
 		}
@@ -739,7 +754,7 @@ func handlers(store *journalStore, secret string, lifecycle *quota.LifecycleCont
 			return
 		}
 		now := time.Now().UTC()
-		if err := authorizeRequest(r, body, secret, store, now); err != nil {
+		if err := authorizeRequest(r, accessClientID, accessClientSecret, store, now); err != nil {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 			return
 		}
@@ -773,7 +788,7 @@ func handlers(store *journalStore, secret string, lifecycle *quota.LifecycleCont
 			return
 		}
 		now := time.Now().UTC()
-		if err := authorizeRequest(r, body, secret, store, now); err != nil {
+		if err := authorizeRequest(r, accessClientID, accessClientSecret, store, now); err != nil {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 			return
 		}
@@ -809,25 +824,49 @@ func loopbackAddress(value string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+func loadProtectedSecret(envName, fileEnvName string) (string, error) {
+	if value := strings.TrimSpace(os.Getenv(envName)); value != "" {
+		return value, nil
+	}
+	path := strings.TrimSpace(os.Getenv(fileEnvName))
+	if path == "" {
+		return "", nil
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0077 != 0 {
+		return "", fmt.Errorf("%s must be a regular file with owner-only permissions", fileEnvName)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	value := strings.TrimSpace(string(data))
+	if value == "" {
+		return "", fmt.Errorf("%s is empty", fileEnvName)
+	}
+	return value, nil
+}
+
 func run() error {
 	path := strings.TrimSpace(os.Getenv("D1_JOURNAL_STATE_PATH"))
 	quotaPath := strings.TrimSpace(os.Getenv("D1_QUOTA_STATE_PATH"))
-	secret := strings.TrimSpace(os.Getenv("D1_JOURNAL_HMAC_KEY"))
-	if secret == "" {
-		if keyPath := strings.TrimSpace(os.Getenv("D1_JOURNAL_HMAC_KEY_FILE")); keyPath != "" {
-			keyBytes, err := os.ReadFile(keyPath)
-			if err != nil {
-				return errors.New("read D1 journal HMAC secret file failed")
-			}
-			secret = strings.TrimSpace(string(keyBytes))
-		}
+	accessClientID, err := loadProtectedSecret("D1_JOURNAL_ACCESS_CLIENT_ID", "D1_JOURNAL_ACCESS_CLIENT_ID_FILE")
+	if err != nil {
+		return fmt.Errorf("load D1 journal Access client ID: %w", err)
+	}
+	accessClientSecret, err := loadProtectedSecret("D1_JOURNAL_ACCESS_CLIENT_SECRET", "D1_JOURNAL_ACCESS_CLIENT_SECRET_FILE")
+	if err != nil {
+		return fmt.Errorf("load D1 journal Access client secret: %w", err)
 	}
 	addr := strings.TrimSpace(os.Getenv("D1_JOURNAL_LISTEN_ADDR"))
 	if addr == "" {
 		addr = "127.0.0.1:8791"
 	}
-	if path == "" || len(secret) < 32 || !loopbackAddress(addr) {
-		return errors.New("absolute state path, 32-byte HMAC key and loopback listener are required")
+	if path == "" || accessClientID == "" || len(accessClientSecret) < 20 || !loopbackAddress(addr) {
+		return errors.New("absolute state path, Cloudflare Access service token and loopback listener are required")
 	}
 	store, err := openJournal(path)
 	if err != nil {
@@ -859,7 +898,7 @@ func run() error {
 		}
 		lifecycle = &quota.LifecycleController{Store: quotaStore, Policy: quota.QuotaPolicy{WarningFraction: 0.70, CriticalFraction: 0.90, MaxSampleAge: 20 * time.Minute}}
 	}
-	server := &http.Server{Addr: addr, Handler: handlers(store, secret, lifecycle, snapshots), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second}
+	server := &http.Server{Addr: addr, Handler: handlers(store, accessClientID, accessClientSecret, lifecycle, snapshots), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	errCh := make(chan error, 1)

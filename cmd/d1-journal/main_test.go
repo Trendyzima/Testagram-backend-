@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -17,19 +16,17 @@ import (
 	"time"
 )
 
-const testSecret = "0123456789abcdef0123456789abcdef"
+const testAccessClientID = "testagram-access-client"
+const testAccessClientSecret = "0123456789abcdef0123456789abcdef"
 
-func signedRequest(t *testing.T, method, path string, body []byte, nonce string, now time.Time) *http.Request {
+func accessRequest(t *testing.T, method, path string, body []byte, nonce string, now time.Time) *http.Request {
 	t.Helper()
 	req := httptest.NewRequest(method, path, bytes.NewReader(body))
 	ts := strconv.FormatInt(now.Unix(), 10)
-	sum := sha256.Sum256(body)
-	canonical := strings.Join([]string{method, path, ts, nonce, hex.EncodeToString(sum[:])}, "\n")
-	mac := hmac.New(sha256.New, []byte(testSecret))
-	_, _ = mac.Write([]byte(canonical))
 	req.Header.Set("X-Testagram-Timestamp", ts)
 	req.Header.Set("X-Testagram-Nonce", nonce)
-	req.Header.Set("X-Testagram-Signature", hex.EncodeToString(mac.Sum(nil)))
+	req.Header.Set("CF-Access-Client-Id", testAccessClientID)
+	req.Header.Set("CF-Access-Client-Secret", testAccessClientSecret)
 	return req
 }
 
@@ -122,31 +119,31 @@ func TestExpiredPendingCommandStillLeasesForD1RecoveryCheck(t *testing.T) {
 	}
 }
 
-func TestSignedCommandLeaseAndAck(t *testing.T) {
+func TestAccessAuthenticatedCommandLeaseAndAck(t *testing.T) {
 	store, err := openJournal(filepath.Join(t.TempDir(), "state.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	h := handlers(store, testSecret, nil)
+	h := handlers(store, testAccessClientID, testAccessClientSecret, nil)
 	now := time.Now().UTC()
 	input := testInput(now)
 	body, _ := json.Marshal(input)
-	req := signedRequest(t, http.MethodPost, "/v1/journal/commands", body, "nonce_submit_123456", now)
+	req := accessRequest(t, http.MethodPost, "/v1/journal/commands", body, "nonce_submit_123456", now)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("submit status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	leaseBody := []byte(`{"lease_id":"lease_123456789012","limit":10}`)
-	req = signedRequest(t, http.MethodPost, "/v1/journal/lease", leaseBody, "nonce_lease_1234567", now.Add(time.Second))
+	req = accessRequest(t, http.MethodPost, "/v1/journal/lease", leaseBody, "nonce_lease_1234567", now.Add(time.Second))
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), input.CommandID) {
 		t.Fatalf("lease status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	ackBody := []byte(`{"command_id":"command_1234567890","lease_id":"lease_123456789012","status":"applied","reason":""}`)
-	req = signedRequest(t, http.MethodPost, "/v1/journal/ack", ackBody, "nonce_ack_12345678", now.Add(2*time.Second))
+	req = accessRequest(t, http.MethodPost, "/v1/journal/ack", ackBody, "nonce_ack_12345678", now.Add(2*time.Second))
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -162,14 +159,14 @@ func TestNonceReplayRejected(t *testing.T) {
 	defer store.Close()
 	now := time.Now().UTC()
 	body, _ := json.Marshal(testInput(now))
-	h := handlers(store, testSecret, nil)
-	req := signedRequest(t, http.MethodPost, "/v1/journal/commands", body, "nonce_replay_123456", now)
+	h := handlers(store, testAccessClientID, testAccessClientSecret, nil)
+	req := accessRequest(t, http.MethodPost, "/v1/journal/commands", body, "nonce_replay_123456", now)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusAccepted {
 		t.Fatal(rec.Code)
 	}
-	req = signedRequest(t, http.MethodPost, "/v1/journal/commands", body, "nonce_replay_123456", now)
+	req = accessRequest(t, http.MethodPost, "/v1/journal/commands", body, "nonce_replay_123456", now)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized {
@@ -185,13 +182,13 @@ func TestJournalRejectsInvalidSignatureAndExpiredCommand(t *testing.T) {
 	defer store.Close()
 	now := time.Now().UTC()
 	body, _ := json.Marshal(testInput(now))
-	h := handlers(store, testSecret, nil)
-	req := signedRequest(t, http.MethodPost, "/v1/journal/commands", body, "nonce_bad_sig_123456", now)
-	req.Header.Set("X-Testagram-Signature", strings.Repeat("0", 64))
+	h := handlers(store, testAccessClientID, testAccessClientSecret, nil)
+	req := accessRequest(t, http.MethodPost, "/v1/journal/commands", body, "nonce_bad_sig_123456", now)
+	req.Header.Set("CF-Access-Client-Secret", strings.Repeat("0", 32))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("bad signature status=%d", rec.Code)
+		t.Fatalf("bad Access service token status=%d", rec.Code)
 	}
 	in := testInput(now)
 	in.ExpiresAt = now.Add(-time.Second).Unix()
@@ -363,5 +360,210 @@ func TestBloggerReconcileCommandRejectsUnsafePayload(t *testing.T) {
 	httpCustomDomain.Blogs = []journalBlog{{ID: "123456789012345", Name: "Custom domain", URL: "http://creator.example/blog", Role: "AUTHOR"}}
 	if err := validateCommand(httpCustomDomain, now); err != nil {
 		t.Fatalf("valid Blogger custom-domain HTTP URL rejected: %v", err)
+	}
+}
+
+func testBloggerSyncInput(now time.Time) commandInput {
+	return commandInput{
+		CommandID: "blogger_sync_123456789",
+		Operation: "blogger.blog.sync.v1",
+		ActorID:   "user_1234567890",
+		GoogleSub: "google-subject-123456789",
+		BlogID:    "123456789012345",
+		PostKey:   "",
+		Liked:     false,
+		CreatedAt: now.Unix(),
+		ExpiresAt: now.Add(24 * time.Hour).Unix(),
+	}
+}
+
+func TestBloggerSyncCommandPersistsAndIsIdempotent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	store, err := openJournal(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	now := time.Now().UTC()
+	in := testBloggerSyncInput(now)
+	first, duplicate, err := store.submit(in, now)
+	if err != nil || duplicate || first.Status != "pending" {
+		t.Fatalf("first submit: %#v duplicate=%v err=%v", first, duplicate, err)
+	}
+	second, duplicate, err := store.submit(in, now.Add(3*time.Minute))
+	if err != nil || !duplicate || second.PayloadSHA256 != first.PayloadSHA256 {
+		t.Fatalf("duplicate submit: %#v duplicate=%v err=%v", second, duplicate, err)
+	}
+}
+
+func TestBloggerSyncDigestMatchesWorkerJSON(t *testing.T) {
+	now := time.Unix(1798700000, 0).UTC()
+	in := testBloggerSyncInput(now)
+	got, err := commandDigest(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	canonical := []byte("{\"command_id\":\"blogger_sync_123456789\",\"operation\":\"blogger.blog.sync.v1\",\"actor_id\":\"user_1234567890\",\"google_sub\":\"google-subject-123456789\",\"blog_id\":\"123456789012345\",\"post_key\":\"\",\"liked\":false,\"created_at\":" + strconv.FormatInt(in.CreatedAt, 10) + ",\"expires_at\":" + strconv.FormatInt(in.ExpiresAt, 10) + "}")
+	sum := sha256.Sum256(canonical)
+	if got != hex.EncodeToString(sum[:]) {
+		t.Fatalf("digest mismatch: got %s want %s", got, hex.EncodeToString(sum[:]))
+	}
+}
+
+func TestBloggerSyncRejectsUnsafePayload(t *testing.T) {
+	now := time.Now().UTC()
+	base := testBloggerSyncInput(now)
+	cases := []commandInput{base}
+	badID := base
+	badID.BlogID = "not-a-blog"
+	cases = append(cases, badID)
+	missingSubject := base
+	missingSubject.GoogleSub = ""
+	cases = append(cases, missingSubject)
+	mixedPost := base
+	mixedPost.PostKey = "https://example.test/post"
+	cases = append(cases, mixedPost)
+	mixedBlogs := base
+	mixedBlogs.Blogs = []journalBlog{{ID: "123456789012345", Name: "Blog", URL: "https://example.test", Role: "AUTHOR"}}
+	cases = append(cases, mixedBlogs)
+	for i, in := range cases {
+		if i == 0 {
+			continue
+		}
+		if err := validateCommand(in, now); err == nil {
+			t.Fatalf("unsafe Blogger sync payload %d accepted", i)
+		}
+	}
+}
+
+func testBloggerGrantInput(now time.Time) commandInput {
+	return commandInput{
+		CommandID:             "blogger_grant_123456789",
+		Operation:             "blogger.blogs.reconcile.v1",
+		ActorID:               "user_1234567890",
+		GoogleSub:             "google-subject-123456789",
+		EncryptedRefreshToken: strings.Repeat("A", 64),
+		PostKey:               "",
+		Liked:                 false,
+		CreatedAt:             now.Unix(),
+		ExpiresAt:             now.Add(24 * time.Hour).Unix(),
+	}
+}
+
+func TestBloggerGrantCommandPersistsAndRedactsEncryptedTokenAfterAck(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	store, err := openJournal(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	in := testBloggerGrantInput(now)
+	first, duplicate, err := store.submit(in, now)
+	if err != nil || duplicate || first.Status != "pending" {
+		t.Fatalf("submit: %#v duplicate=%v err=%v", first, duplicate, err)
+	}
+	second, duplicate, err := store.submit(in, now.Add(3*time.Minute))
+	if err != nil || !duplicate || second.PayloadSHA256 != first.PayloadSHA256 {
+		t.Fatalf("duplicate: %#v duplicate=%v err=%v", second, duplicate, err)
+	}
+	leased, err := store.lease("lease_123456789012", 1, now.Add(4*time.Minute))
+	if err != nil || len(leased) != 1 || leased[0].EncryptedRefreshToken != in.EncryptedRefreshToken {
+		t.Fatalf("lease: %#v err=%v", leased, err)
+	}
+	if err := store.acknowledge(in.CommandID, "lease_123456789012", "applied", "", now.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	record := store.snapshot().Commands[0]
+	if record.EncryptedRefreshToken != "" || !record.SensitivePayloadRedacted {
+		t.Fatalf("terminal grant retained ciphertext: %#v", record)
+	}
+	store.Close()
+	reopened, err := openJournal(path)
+	if err != nil {
+		t.Fatalf("redacted journal state must reopen safely: %v", err)
+	}
+	defer reopened.Close()
+	if got := reopened.snapshot().Commands[0]; got.EncryptedRefreshToken != "" || !got.SensitivePayloadRedacted {
+		t.Fatalf("reopened terminal record retained ciphertext: %#v", got)
+	}
+}
+
+func TestBloggerGrantCommandDigestMatchesWorkerJSON(t *testing.T) {
+	now := time.Unix(1798700000, 0).UTC()
+	in := testBloggerGrantInput(now)
+	got, err := commandDigest(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	canonical := []byte("{\"command_id\":\"blogger_grant_123456789\",\"operation\":\"blogger.blogs.reconcile.v1\",\"actor_id\":\"user_1234567890\",\"google_sub\":\"google-subject-123456789\",\"encrypted_refresh_token\":\"" + in.EncryptedRefreshToken + "\",\"post_key\":\"\",\"liked\":false,\"created_at\":" + strconv.FormatInt(in.CreatedAt, 10) + ",\"expires_at\":" + strconv.FormatInt(in.ExpiresAt, 10) + "}")
+	sum := sha256.Sum256(canonical)
+	if got != hex.EncodeToString(sum[:]) {
+		t.Fatalf("digest mismatch: got %s want %s", got, hex.EncodeToString(sum[:]))
+	}
+}
+
+func TestBloggerGrantCommandRejectsPlaintextAndMixedPayloads(t *testing.T) {
+	now := time.Now().UTC()
+	base := testBloggerGrantInput(now)
+	badPlaintext := base
+	badPlaintext.EncryptedRefreshToken = "plain-google-refresh-token"
+	mixedBlogs := base
+	mixedBlogs.Blogs = []journalBlog{{ID: "123456789012345", Name: "Blog", URL: "https://example.test", Role: "ADMIN"}}
+	missingSubject := base
+	missingSubject.GoogleSub = ""
+	for i, in := range []commandInput{badPlaintext, mixedBlogs, missingSubject} {
+		if err := validateCommand(in, now); err == nil {
+			t.Fatalf("unsafe grant payload %d accepted", i)
+		}
+	}
+}
+
+func TestBloggerGrantCommandLifetimeMatchesBoundedJournalRetention(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	in := testBloggerGrantInput(now)
+	in.ExpiresAt = in.CreatedAt + int64(commandRetention/time.Second)
+	if err := validateCommand(in, now); err != nil {
+		t.Fatalf("seven-day encrypted Blogger grant command should be accepted: %v", err)
+	}
+	in.ExpiresAt++
+	if err := validateCommand(in, now); err == nil {
+		t.Fatal("command lifetime beyond journal retention must be rejected")
+	}
+}
+
+func TestLoadD1JournalAccessCredentialsFromProtectedFiles(t *testing.T) {
+	dir := t.TempDir()
+	idPath := filepath.Join(dir, "access-client-id")
+	secretPath := filepath.Join(dir, "access-client-secret")
+	if err := os.WriteFile(idPath, []byte("journal-client-id\n"), 0400); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(secretPath, []byte("journal-client-secret-value\n"), 0400); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("D1_JOURNAL_ACCESS_CLIENT_ID", "")
+	t.Setenv("D1_JOURNAL_ACCESS_CLIENT_SECRET", "")
+	t.Setenv("D1_JOURNAL_ACCESS_CLIENT_ID_FILE", idPath)
+	t.Setenv("D1_JOURNAL_ACCESS_CLIENT_SECRET_FILE", secretPath)
+	id, err := loadProtectedSecret("D1_JOURNAL_ACCESS_CLIENT_ID", "D1_JOURNAL_ACCESS_CLIENT_ID_FILE")
+	if err != nil || id != "journal-client-id" {
+		t.Fatalf("journal Access ID load mismatch: %q %v", id, err)
+	}
+	secret, err := loadProtectedSecret("D1_JOURNAL_ACCESS_CLIENT_SECRET", "D1_JOURNAL_ACCESS_CLIENT_SECRET_FILE")
+	if err != nil || secret != "journal-client-secret-value" {
+		t.Fatalf("journal Access secret load mismatch: %q %v", secret, err)
+	}
+}
+
+func TestLoadD1JournalAccessCredentialsRejectUnsafeFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "unsafe-secret")
+	if err := os.WriteFile(path, []byte("secret"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("D1_JOURNAL_ACCESS_CLIENT_SECRET", "")
+	t.Setenv("D1_JOURNAL_ACCESS_CLIENT_SECRET_FILE", path)
+	if _, err := loadProtectedSecret("D1_JOURNAL_ACCESS_CLIENT_SECRET", "D1_JOURNAL_ACCESS_CLIENT_SECRET_FILE"); err == nil {
+		t.Fatal("group/world-readable credential file was accepted")
 	}
 }

@@ -1,16 +1,18 @@
 # Blueski D1 command journal
 
-A purpose-built, bounded durable journal for two allowlisted operations: `reaction.set.v1` (Like/Unlike) and `blogger.blogs.reconcile.v1` (verified member-owned Blogger blog discovery). It is not a product API, general SQL mirror, identity service, or alternate application backend.
+A purpose-built, bounded durable journal for three allowlisted operations: `reaction.set.v1` (Like/Unlike), `blogger.blogs.reconcile.v1` (verified member-owned Blogger blog discovery), and `blogger.blog.sync.v1` (a member/blog reference for Main to re-fetch canonical Blogger content after D1 recovers). It is not a product API, general SQL mirror, identity service, or alternate application backend.
 
 ## Protocol
 
-- The Cloudflare Worker authenticates the member and checks post visibility while D1 reads remain available.
-- It attempts the canonical D1 mutation first.
-- Only a specifically classified temporary D1 write-quota/capacity error may submit the validated desired reaction state to this journal.
-- The journal validates an HMAC-SHA256 request signature over method, path, timestamp, nonce and exact body digest; rejects stale timestamps and replayed nonces.
+- Main authenticates the member and performs the required ownership/privacy reads while D1 reads remain available.
+- Main attempts the canonical D1 mutation or Blogger synchronization first.
+- Only a specifically classified temporary D1 write-quota/capacity error may submit one of the three validated, operation-specific commands.
+- Blogger reconciliation stores verified blog metadata or an opaque Main-encrypted refresh-token ciphertext for first-time linking; Blogger content sync stores only actor ID, verified Google subject and numeric blog ID. No post bodies or media enter the journal. First-time Blogger grant continuity may carry an AES-GCM refresh-token ciphertext created by Main; the VPS has no decryption key, and the ciphertext is erased from the journal record after applied/rejected acknowledgement.
+- Journal requests require their dedicated Cloudflare Access service-token pair in `CF-Access-Client-Id` and `CF-Access-Client-Secret`, plus `X-Testagram-Timestamp` and a persisted one-use `X-Testagram-Nonce`. Stale timestamps and replayed nonces are rejected. D1 journal authentication does not use an HMAC request-signature key.
 - It fsyncs the bounded state file before returning HTTP 202.
-- The Worker later leases commands, revalidates actor/post/block/private-account state, applies the idempotent desired state to D1, and acknowledges only after the D1 transaction succeeds.
-- The journal never connects to D1 and never executes SQL.
+- Main later leases commands, revalidates the actor, current Google grant, blog ownership and privacy, performs the canonical D1 mutation or re-fetches canonical content from the member-owned Blogger blog, and acknowledges only after the operation succeeds.
+- The journal never connects to D1 and never executes SQL. Encrypted grant commands expire within 24 hours; terminal acknowledgements redact the ciphertext while retaining the non-secret command digest and status.
+- Public snapshots are strictly public-only, integrity-checked and capped at 32 entries, 256 KiB per payload and five minutes TTL. They are not enabled until Main's privacy, deletion and moderation invalidation checks pass. The quota-signal endpoint accepts only classified daily D1 row-read or row-write exhaustion.
 
 ## Limits
 
@@ -29,13 +31,16 @@ A purpose-built, bounded durable journal for two allowlisted operations: `reacti
 - `POST /v1/journal/commands`
 - `POST /v1/journal/lease`
 - `POST /v1/journal/ack`
+- `POST /v1/continuity/public-snapshots/put`
+- `POST /v1/continuity/public-snapshots/get`
+- `POST /v1/continuity/quota-signal`
 
 The service binds only to loopback (default `127.0.0.1:8791`). It must be exposed only through a separately reviewed authenticated private ingress route. No DNS, tunnel or production route is configured by this source change.
 
 ## Environment
 
 - `D1_JOURNAL_STATE_PATH`: absolute path on a dedicated persistent volume.
-- `D1_JOURNAL_HMAC_KEY`: independent random secret, minimum 32 bytes.
+- `D1_JOURNAL_ACCESS_CLIENT_ID_FILE` and `D1_JOURNAL_ACCESS_CLIENT_SECRET_FILE`: protected files containing the dedicated Cloudflare Access service-token pair. This pair must be different from the video-ingest and optional Federation relay credentials.
 - `D1_JOURNAL_LISTEN_ADDR`: literal loopback host:port only.
 
 ## Build and test
@@ -43,4 +48,4 @@ The service binds only to loopback (default `127.0.0.1:8791`). It must be expose
     go test -race ./cmd/d1-journal
     docker build -f cmd/d1-journal/Dockerfile -t blueski-d1-journal:local .
 
-The root production Compose remains unchanged until the VPS disk, memory, CPU and private ingress route are reviewed. This service is source-only until deployment is separately approved.
+The root Compose declares this bounded service, but that declaration is not evidence of live deployment. The service remains inactive until the VPS disk, memory, CPU, persistent state directory, separate Access service-token pair, one-use nonce replay protection and private named-tunnel ingress route are reviewed and verified.
