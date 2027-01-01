@@ -396,6 +396,7 @@ type Server struct {
 	publishSem chan struct{}
 	nonceStore *nonceStore
 	jobMu      sync.Mutex
+	publishMu  sync.Mutex
 	rateMu     sync.Mutex
 	blogFetch  map[string]time.Time
 	windowAt   time.Time
