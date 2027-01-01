@@ -285,3 +285,83 @@ func TestHybridBloggerPublishFailsClosedWhenMultiplePostsShareOperationKey(t *te
 		t.Fatalf("expected ambiguous duplicate state to fail closed without insert, status=%d calls=%d body=%s", w.Code, calls, w.Body.String())
 	}
 }
+
+func TestHybridBloggerPublishRecoversLostInsertResponseAfterRelayRestart(t *testing.T) {
+	input := validBloggerPublishRequest()
+	metadata, _ := json.Marshal(map[string]string{"blueskiPublishKey": input.IdempotencyKey})
+	created := false
+	insertCalls := 0
+	transport := bloggerPublishRoundTripper(func(r *http.Request) (*http.Response, error) {
+		if r.Method == http.MethodGet {
+			items := []any{}
+			if created {
+				items = append(items, map[string]any{
+					"id": "123456789012349",
+					"url": "https://owner.blogspot.com/2027/01/recovered.html",
+					"title": input.Title,
+					"customMetaData": string(metadata),
+					"blog": map[string]string{"id": input.BlogID},
+				})
+			}
+			payload, _ := json.Marshal(map[string]any{"items": items})
+			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(payload))}, nil
+		}
+		if r.Method != http.MethodPost {
+			t.Fatalf("unexpected provider method %s", r.Method)
+		}
+		insertCalls++
+		created = true
+		return nil, errors.New("simulated connection loss after provider acceptance")
+	})
+
+	first := testServer(t)
+	first.client.Transport = transport
+	firstRequest := signedPublishRequest(t, first, input, "publish-restart-nonce-123456")
+	firstResponse := httptest.NewRecorder()
+	first.handleBloggerPublish(firstResponse, firstRequest)
+	if firstResponse.Code != http.StatusBadGateway ||
+		!strings.Contains(firstResponse.Body.String(), "\"publishStatus\":\"unknown\"") ||
+		insertCalls != 1 {
+		t.Fatalf("expected ambiguous first response after one provider insert, status=%d inserts=%d body=%s",
+			firstResponse.Code, insertCalls, firstResponse.Body.String())
+	}
+
+	restarted := testServer(t)
+	restarted.client.Transport = transport
+	retryRequest := signedPublishRequest(t, restarted, input, "publish-restart-nonce-223456")
+	retryResponse := httptest.NewRecorder()
+	restarted.handleBloggerPublish(retryResponse, retryRequest)
+
+	var result bloggerPublishResult
+	if retryResponse.Code != http.StatusOK ||
+		json.Unmarshal(retryResponse.Body.Bytes(), &result) != nil ||
+		result.PublishStatus != "succeeded" || !result.Duplicate ||
+		result.ID != "123456789012349" || insertCalls != 1 {
+		t.Fatalf("expected restart recovery by Blogger metadata without second insert, status=%d inserts=%d body=%s",
+			retryResponse.Code, insertCalls, retryResponse.Body.String())
+	}
+}
+
+func TestHybridBloggerPublishDistinguishesProviderQuotaFromRelayCapacity(t *testing.T) {
+	s := testServer(t)
+	providerCalls := 0
+	s.client.Transport = bloggerPublishRoundTripper(func(r *http.Request) (*http.Response, error) {
+		providerCalls++
+		if r.Method != http.MethodGet {
+			t.Fatalf("provider quota response must stop before insert, got %s", r.Method)
+		}
+		return &http.Response{
+			StatusCode: http.StatusTooManyRequests,
+			Header: make(http.Header),
+			Body: io.NopCloser(strings.NewReader(`{"error":{"message":"Blogger quota exceeded"}}`)),
+		}, nil
+	})
+	r := signedPublishRequest(t, s, validBloggerPublishRequest(), "publish-quota-nonce-123456")
+	w := httptest.NewRecorder()
+	s.handleBloggerPublish(w, r)
+	if w.Code != http.StatusTooManyRequests || providerCalls != 1 ||
+		!strings.Contains(w.Body.String(), "\"failureStage\":\"provider\"") ||
+		strings.Contains(w.Body.String(), "\"failureStage\":\"relay\"") {
+		t.Fatalf("expected provider quota classification, status=%d calls=%d body=%s", w.Code, providerCalls, w.Body.String())
+	}
+}
