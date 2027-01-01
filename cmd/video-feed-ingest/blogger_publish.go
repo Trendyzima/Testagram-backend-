@@ -8,7 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-		"io"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -20,15 +20,15 @@ import (
 )
 
 const (
-	maxBloggerPublishRequestBytes = 128 << 10
+	maxBloggerPublishRequestBytes  = 128 << 10
 	maxBloggerPublishResponseBytes = 256 << 10
-	maxBloggerPublishTokenBytes = 4096
-	maxBloggerPublishTitleBytes = 300
-	maxBloggerPublishContentBytes = 100_000
+	maxBloggerPublishTokenBytes    = 4096
+	maxBloggerPublishTitleBytes    = 300
+	maxBloggerPublishContentBytes  = 100_000
 	maxBloggerPublishMetadataBytes = 32 << 10
-	maxBloggerPublishLabels = 20
-	maxBloggerPublishPages = 20
-	maxBloggerPublishPageSize = 500
+	maxBloggerPublishLabels        = 20
+	maxBloggerPublishPages         = 20
+	maxBloggerPublishPageSize      = 500
 )
 
 var bloggerPublishKeyPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
@@ -47,16 +47,16 @@ type bloggerPublishRequest struct {
 }
 
 type bloggerPublishReceipt struct {
-	ID           string `json:"id"`
-	URL          string `json:"url,omitempty"`
-	Title        string `json:"title"`
-	Draft        bool   `json:"draft"`
-	Published    bool   `json:"published"`
+	ID            string `json:"id"`
+	URL           string `json:"url,omitempty"`
+	Title         string `json:"title"`
+	Draft         bool   `json:"draft"`
+	Published     bool   `json:"published"`
 	PublishStatus string `json:"publishStatus"`
-	Duplicate    bool   `json:"duplicate,omitempty"`
-	FailureStage string `json:"failureStage,omitempty"`
-	Error        string `json:"error,omitempty"`
-	RetryAfter   string `json:"retryAfter,omitempty"`
+	Duplicate     bool   `json:"duplicate,omitempty"`
+	FailureStage  string `json:"failureStage,omitempty"`
+	Error         string `json:"error,omitempty"`
+	RetryAfter    string `json:"retryAfter,omitempty"`
 }
 
 type bloggerPublishState struct {
@@ -78,14 +78,16 @@ type bloggerPostList struct {
 }
 
 type bloggerProviderPost struct {
-	ID           string `json:"id"`
-	URL          string `json:"url"`
-	Title        string `json:"title"`
-	Content      string `json:"content"`
-	Published    string `json:"published"`
-	Status       string `json:"status"`
+	ID             string `json:"id"`
+	URL            string `json:"url"`
+	Title          string `json:"title"`
+	Content        string `json:"content"`
+	Published      string `json:"published"`
+	Status         string `json:"status"`
 	CustomMetaData string `json:"customMetaData"`
-	Blog         struct { ID string `json:"id"` } `json:"blog"`
+	Blog           struct {
+		ID string `json:"id"`
+	} `json:"blog"`
 }
 
 func (s *Server) bloggerPublishHandler() http.Handler {
@@ -210,16 +212,18 @@ func bloggerPublishPayloadHash(input bloggerPublishRequest) (string, error) {
 	// Exclude the rotating short-lived access token. Bind every provider-visible
 	// field so reusing an operation key for a different post fails closed.
 	payload := struct {
-		BlogID string `json:"blog_id"`
-		Title string `json:"title"`
-		Content string `json:"content"`
-		Labels []string `json:"labels"`
-		Draft bool `json:"draft"`
-		CustomMetadata string `json:"custom_metadata"`
-		SourcePostID string `json:"source_post_id,omitempty"`
+		BlogID         string   `json:"blog_id"`
+		Title          string   `json:"title"`
+		Content        string   `json:"content"`
+		Labels         []string `json:"labels"`
+		Draft          bool     `json:"draft"`
+		CustomMetadata string   `json:"custom_metadata"`
+		SourcePostID   string   `json:"source_post_id,omitempty"`
 	}{input.BlogID, input.Title, input.Content, input.Labels, input.Draft, input.CustomMetadata, input.SourcePostID}
 	raw, err := json.Marshal(payload)
-	if err != nil { return "", err }
+	if err != nil {
+		return "", err
+	}
 	digest := sha256.Sum256(raw)
 	return hex.EncodeToString(digest[:]), nil
 }
@@ -228,7 +232,9 @@ func (s *Server) publishToBlogger(ctx context.Context, input bloggerPublishReque
 	operationHash := sha256.Sum256([]byte(input.BlogID + "\n" + input.IdempotencyKey))
 	blogHash := sha256.Sum256([]byte(input.BlogID))
 	payloadHash, err := bloggerPublishPayloadHash(input)
-	if err != nil { return bloggerPublishReceipt{PublishStatus: "failed", FailureStage: "relay", Error: "invalid publish payload"}, http.StatusBadRequest }
+	if err != nil {
+		return bloggerPublishReceipt{PublishStatus: "failed", FailureStage: "relay", Error: "invalid publish payload"}, http.StatusBadRequest
+	}
 	statePath := filepath.Join(s.cfg.BloggerPublishStateDir, hex.EncodeToString(operationHash[:])+".json")
 	state := bloggerPublishState{
 		Version: 1, OperationHash: hex.EncodeToString(operationHash[:]), BlogHash: hex.EncodeToString(blogHash[:]), PayloadHash: payloadHash,
@@ -249,14 +255,20 @@ func (s *Server) publishToBlogger(ctx context.Context, input bloggerPublishReque
 		// second insert merely because the first process or response disappeared.
 		if input.SourcePostID != "" {
 			post, found, lookupErr := s.getBloggerPost(ctx, input.AccessToken, input.BlogID, input.SourcePostID)
-			if lookupErr != nil { return classifyBloggerPublishError(lookupErr) }
+			if lookupErr != nil {
+				return classifyBloggerPublishError(lookupErr)
+			}
 			if found && (post.Blog.ID == "" || post.Blog.ID == input.BlogID) && bloggerPostHasOperation(post, input.IdempotencyKey) {
 				return s.reconcileExistingBloggerPost(ctx, input, statePath, state, post)
 			}
 		} else {
 			post, found, scanErr := s.findBloggerOperation(ctx, input.AccessToken, input.BlogID, input.IdempotencyKey)
-			if scanErr != nil { return classifyBloggerPublishError(scanErr) }
-			if found { return s.reconcileExistingBloggerPost(ctx, input, statePath, state, post) }
+			if scanErr != nil {
+				return classifyBloggerPublishError(scanErr)
+			}
+			if found {
+				return s.reconcileExistingBloggerPost(ctx, input, statePath, state, post)
+			}
 		}
 		return bloggerPublishReceipt{PublishStatus: "unknown", Error: "previous provider attempt requires reconciliation; no second insert was issued"}, http.StatusConflict
 	}
@@ -282,13 +294,17 @@ func (s *Server) publishToBlogger(ctx context.Context, input bloggerPublishReque
 		}
 		if err := s.bloggerRequest(ctx, input.AccessToken, http.MethodPatch,
 			"blogs/"+url.PathEscape(input.BlogID)+"/posts/"+url.PathEscape(input.SourcePostID), patch, &post); err != nil {
-			if !isAmbiguousBloggerError(err) { clearBloggerPublishState(statePath) }
+			if !isAmbiguousBloggerError(err) {
+				clearBloggerPublishState(statePath)
+			}
 			return classifyBloggerPublishError(err)
 		}
 		if !input.Draft {
 			if err := s.bloggerRequest(ctx, input.AccessToken, http.MethodPost,
 				"blogs/"+url.PathEscape(input.BlogID)+"/posts/"+url.PathEscape(input.SourcePostID)+"/publish", nil, &post); err != nil {
-				if !isAmbiguousBloggerError(err) { clearBloggerPublishState(statePath) }
+				if !isAmbiguousBloggerError(err) {
+					clearBloggerPublishState(statePath)
+				}
 				return classifyBloggerPublishError(err)
 			}
 		}
@@ -312,7 +328,9 @@ func (s *Server) publishToBlogger(ctx context.Context, input bloggerPublishReque
 		var createdPost bloggerProviderPost
 		if err := s.bloggerRequest(ctx, input.AccessToken, http.MethodPost,
 			"blogs/"+url.PathEscape(input.BlogID)+"/posts/", post, &createdPost); err != nil {
-			if !isAmbiguousBloggerError(err) { clearBloggerPublishState(statePath) }
+			if !isAmbiguousBloggerError(err) {
+				clearBloggerPublishState(statePath)
+			}
 			return classifyBloggerPublishError(err)
 		}
 		return s.completeBloggerPublishState(statePath, state, createdPost, input.Draft)
@@ -343,9 +361,15 @@ func (e *bloggerProviderError) Error() string { return "Blogger provider request
 
 func safeRetryAfter(value string) string {
 	value = strings.TrimSpace(value)
-	if len(value) > 64 || strings.ContainsAny(value, "\r\n") { return "" }
-	if seconds, err := strconv.Atoi(value); err == nil && seconds >= 0 && seconds <= 86400 { return value }
-	if parsed, err := http.ParseTime(value); err == nil && parsed.After(time.Now().Add(-time.Minute)) { return value }
+	if len(value) > 64 || strings.ContainsAny(value, "\r\n") {
+		return ""
+	}
+	if seconds, err := strconv.Atoi(value); err == nil && seconds >= 0 && seconds <= 86400 {
+		return value
+	}
+	if parsed, err := http.ParseTime(value); err == nil && parsed.After(time.Now().Add(-time.Minute)) {
+		return value
+	}
 	return ""
 }
 
@@ -416,9 +440,9 @@ func (s *Server) findBloggerOperation(ctx context.Context, token, blogID, key st
 	matches := 0
 	pageToken := ""
 	for page := 0; page < maxBloggerPublishPages; page++ {
-		path := "blogs/"+url.PathEscape(blogID)+"/posts?status=all&fetchBodies=false&maxResults="+strconv.Itoa(maxBloggerPublishPageSize)
+		path := "blogs/" + url.PathEscape(blogID) + "/posts?status=all&fetchBodies=false&maxResults=" + strconv.Itoa(maxBloggerPublishPageSize)
 		if pageToken != "" {
-			path += "&pageToken="+url.QueryEscape(pageToken)
+			path += "&pageToken=" + url.QueryEscape(pageToken)
 		}
 		var listing bloggerPostList
 		if err := s.bloggerRequest(ctx, token, http.MethodGet, path, nil, &listing); err != nil {
@@ -491,52 +515,86 @@ func (s *Server) completeBloggerPublishState(path string, state bloggerPublishSt
 	return bloggerPublishReceipt{ID: post.ID, URL: post.URL, Title: post.Title, Draft: draft, Published: !draft, PublishStatus: "succeeded"}, http.StatusOK
 }
 
-
 func createBloggerPublishState(path string, state bloggerPublishState) (bool, bloggerPublishState, error) {
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0700); err != nil { return false, bloggerPublishState{}, err }
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return false, bloggerPublishState{}, err
+	}
 	entries, err := os.ReadDir(dir)
-	if err != nil { return false, bloggerPublishState{}, err }
+	if err != nil {
+		return false, bloggerPublishState{}, err
+	}
 	active := 0
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") { continue }
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
 		entryPath := filepath.Join(dir, entry.Name())
 		raw, readErr := os.ReadFile(entryPath)
-		if readErr != nil { return false, bloggerPublishState{}, readErr }
+		if readErr != nil {
+			return false, bloggerPublishState{}, readErr
+		}
 		var existing bloggerPublishState
-		if json.Unmarshal(raw, &existing) != nil { return false, bloggerPublishState{}, errors.New("invalid publisher operation state") }
+		if json.Unmarshal(raw, &existing) != nil {
+			return false, bloggerPublishState{}, errors.New("invalid publisher operation state")
+		}
 		if existing.Status == "completed" && time.Since(existing.UpdatedAt) > 30*24*time.Hour {
 			_ = os.Remove(entryPath)
 			continue
 		}
 		active++
 	}
-	if active >= 10000 { return false, bloggerPublishState{}, errors.New("publisher operation state capacity reached") }
+	if active >= 10000 {
+		return false, bloggerPublishState{}, errors.New("publisher operation state capacity reached")
+	}
 	raw, err := json.Marshal(state)
-	if err != nil { return false, bloggerPublishState{}, err }
+	if err != nil {
+		return false, bloggerPublishState{}, err
+	}
 	tmp, err := os.CreateTemp(dir, ".publish-state-*.tmp")
-	if err != nil { return false, bloggerPublishState{}, err }
+	if err != nil {
+		return false, bloggerPublishState{}, err
+	}
 	tmpName := tmp.Name()
 	defer os.Remove(tmpName)
-	if err := tmp.Chmod(0600); err != nil { tmp.Close(); return false, bloggerPublishState{}, err }
-	if _, err := tmp.Write(raw); err != nil { tmp.Close(); return false, bloggerPublishState{}, err }
-	if err := tmp.Sync(); err != nil { tmp.Close(); return false, bloggerPublishState{}, err }
-	if err := tmp.Close(); err != nil { return false, bloggerPublishState{}, err }
+	if err := tmp.Chmod(0600); err != nil {
+		tmp.Close()
+		return false, bloggerPublishState{}, err
+	}
+	if _, err := tmp.Write(raw); err != nil {
+		tmp.Close()
+		return false, bloggerPublishState{}, err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return false, bloggerPublishState{}, err
+	}
+	if err := tmp.Close(); err != nil {
+		return false, bloggerPublishState{}, err
+	}
 	if err := os.Link(tmpName, path); err != nil {
 		if errors.Is(err, os.ErrExist) {
 			existingRaw, readErr := os.ReadFile(path)
-			if readErr != nil { return false, bloggerPublishState{}, readErr }
+			if readErr != nil {
+				return false, bloggerPublishState{}, readErr
+			}
 			var existing bloggerPublishState
-			if json.Unmarshal(existingRaw, &existing) != nil { return false, bloggerPublishState{}, errors.New("invalid publisher operation state") }
+			if json.Unmarshal(existingRaw, &existing) != nil {
+				return false, bloggerPublishState{}, errors.New("invalid publisher operation state")
+			}
 			return false, existing, nil
 		}
 		return false, bloggerPublishState{}, err
 	}
 	directory, err := os.Open(dir)
-	if err != nil { return false, bloggerPublishState{}, err }
+	if err != nil {
+		return false, bloggerPublishState{}, err
+	}
 	err = directory.Sync()
 	closeErr := directory.Close()
-	if err != nil || closeErr != nil { return false, bloggerPublishState{}, errors.New("publisher state directory sync failed") }
+	if err != nil || closeErr != nil {
+		return false, bloggerPublishState{}, errors.New("publisher state directory sync failed")
+	}
 	return true, state, nil
 }
 
