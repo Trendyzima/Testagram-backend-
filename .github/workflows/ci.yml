@@ -165,6 +165,8 @@ jobs:
           journal_secret_sources={s if isinstance(s, str) else s.get("source") for s in journal_secrets if isinstance(s, (str, dict))}
           if not {"d1_journal_access_client_id", "d1_journal_access_client_secret", "d1_journal_hmac_key"}.issubset(journal_secret_sources) or not {"D1_JOURNAL_ACCESS_CLIENT_ID_FILE", "D1_JOURNAL_ACCESS_CLIENT_SECRET_FILE", "D1_JOURNAL_HMAC_KEY_FILE"}.issubset(journal_env):
               raise SystemExit("D1 journal must receive its scoped HMAC key and both Access service-token credentials only through mounted secrets")
+          if journal.get("ports"):
+              raise SystemExit("D1 journal must not publish any host ports")
           if journal_env.get("D1_JOURNAL_ALLOW_PRIVATE_NETWORK_BIND") != "true":
               raise SystemExit("D1 journal wildcard bind must require the explicit private-network opt-in")
           network_defs=config.get("networks", {})
