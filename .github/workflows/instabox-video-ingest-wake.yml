@@ -247,6 +247,10 @@ jobs:
           FEDERATION_RELAY_HMAC_KEY: ${{ secrets.FEDERATION_RELAY_HMAC_KEY }}
           FEDERATION_RELAY_ACCESS_CLIENT_ID: ${{ secrets.FEDERATION_RELAY_ACCESS_CLIENT_ID }}
           FEDERATION_RELAY_ACCESS_CLIENT_SECRET: ${{ secrets.FEDERATION_RELAY_ACCESS_CLIENT_SECRET }}
+          BLOGGER_PUBLISH_RELAY_ENABLED: ${{ vars.BLOGGER_PUBLISH_RELAY_ENABLED || 'false' }}
+          BLOGGER_PUBLISH_ACCESS_CLIENT_ID: ${{ secrets.BLOGGER_PUBLISH_ACCESS_CLIENT_ID }}
+          BLOGGER_PUBLISH_ACCESS_CLIENT_SECRET: ${{ secrets.BLOGGER_PUBLISH_ACCESS_CLIENT_SECRET }}
+          BLOGGER_PUBLISH_HMAC_KEY: ${{ secrets.BLOGGER_PUBLISH_HMAC_KEY }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -282,6 +286,30 @@ jobs:
                   raise SystemExit("Enabled Fusion relay requires its separately scoped relay credentials.")
               if relay[1] in (values["VIDEO_INGEST_ACCESS_CLIENT_ID"], values["D1_JOURNAL_ACCESS_CLIENT_ID"]) or relay[2] in (values["VIDEO_INGEST_ACCESS_CLIENT_SECRET"], values["D1_JOURNAL_ACCESS_CLIENT_SECRET"]):
                   raise SystemExit("Federation relay Access credentials must be distinct from video-ingest and D1-journal credentials.")
+          blogger_enabled = os.environ.get("BLOGGER_PUBLISH_RELAY_ENABLED", "false").lower()
+          if blogger_enabled not in ("true", "false"):
+              raise SystemExit("BLOGGER_PUBLISH_RELAY_ENABLED must be true or false.")
+          blogger_names = ("BLOGGER_PUBLISH_ACCESS_CLIENT_ID", "BLOGGER_PUBLISH_ACCESS_CLIENT_SECRET", "BLOGGER_PUBLISH_HMAC_KEY")
+          blogger = {name: os.environ.get(name, "") for name in blogger_names}
+          blogger_count = sum(bool(value.strip()) for value in blogger.values())
+          if blogger_count not in (0, 3):
+              raise SystemExit("Blogger publishing relay requires all three dedicated Access/HMAC secrets or none.")
+          if blogger_enabled == "true":
+              if blogger_count != 3 or any(any(ch.isspace() for ch in value) for value in blogger.values()):
+                  raise SystemExit("Enabled Blogger publishing relay requires three non-empty, whitespace-free secrets.")
+              if len(blogger["BLOGGER_PUBLISH_ACCESS_CLIENT_SECRET"]) < 20 or len(blogger["BLOGGER_PUBLISH_HMAC_KEY"].encode()) < 32:
+                  raise SystemExit("Blogger publishing relay Access secret or HMAC key is too short.")
+              other_ids = {values["VIDEO_INGEST_ACCESS_CLIENT_ID"], values["D1_JOURNAL_ACCESS_CLIENT_ID"]}
+              other_secrets = {values["VIDEO_INGEST_ACCESS_CLIENT_SECRET"], values["D1_JOURNAL_ACCESS_CLIENT_SECRET"]}
+              other_hmac = {values["VIDEO_INGEST_HMAC_KEY"], values["D1_JOURNAL_HMAC_KEY"]}
+              if enabled == "true":
+                  other_ids.add(os.environ["FEDERATION_RELAY_ACCESS_CLIENT_ID"])
+                  other_secrets.add(os.environ["FEDERATION_RELAY_ACCESS_CLIENT_SECRET"])
+                  other_hmac.add(os.environ["FEDERATION_RELAY_HMAC_KEY"])
+              if blogger["BLOGGER_PUBLISH_ACCESS_CLIENT_ID"] in other_ids or blogger["BLOGGER_PUBLISH_ACCESS_CLIENT_SECRET"] in other_secrets:
+                  raise SystemExit("Blogger publishing relay Access credentials must be distinct from video-ingest, D1-journal and enabled Federation credentials.")
+              if blogger["BLOGGER_PUBLISH_HMAC_KEY"] in other_hmac:
+                  raise SystemExit("Blogger publishing relay HMAC key must be distinct from video-ingest, D1-journal and enabled Federation keys.")
           PY
       - name: Compute expected deployment fingerprint from protected Access credentials
         id: release
@@ -298,6 +326,10 @@ jobs:
           FEDERATION_RELAY_HMAC_KEY: ${{ secrets.FEDERATION_RELAY_HMAC_KEY }}
           FEDERATION_RELAY_ACCESS_CLIENT_ID: ${{ secrets.FEDERATION_RELAY_ACCESS_CLIENT_ID }}
           FEDERATION_RELAY_ACCESS_CLIENT_SECRET: ${{ secrets.FEDERATION_RELAY_ACCESS_CLIENT_SECRET }}
+          BLOGGER_PUBLISH_RELAY_ENABLED: ${{ vars.BLOGGER_PUBLISH_RELAY_ENABLED || 'false' }}
+          BLOGGER_PUBLISH_ACCESS_CLIENT_ID: ${{ secrets.BLOGGER_PUBLISH_ACCESS_CLIENT_ID }}
+          BLOGGER_PUBLISH_ACCESS_CLIENT_SECRET: ${{ secrets.BLOGGER_PUBLISH_ACCESS_CLIENT_SECRET }}
+          BLOGGER_PUBLISH_HMAC_KEY: ${{ secrets.BLOGGER_PUBLISH_HMAC_KEY }}
           VIDEO_IMAGE_REF: ${{ steps.image.outputs.video_image_ref }}
           JOURNAL_IMAGE_REF: ${{ steps.image.outputs.journal_image_ref }}
           GATEWAY_IMAGE_REF: ${{ steps.image.outputs.gateway_image_ref }}
@@ -363,6 +395,10 @@ jobs:
           FEDERATION_RELAY_HMAC_KEY: ${{ secrets.FEDERATION_RELAY_HMAC_KEY }}
           FEDERATION_RELAY_ACCESS_CLIENT_ID: ${{ secrets.FEDERATION_RELAY_ACCESS_CLIENT_ID }}
           FEDERATION_RELAY_ACCESS_CLIENT_SECRET: ${{ secrets.FEDERATION_RELAY_ACCESS_CLIENT_SECRET }}
+          BLOGGER_PUBLISH_RELAY_ENABLED: ${{ vars.BLOGGER_PUBLISH_RELAY_ENABLED || 'false' }}
+          BLOGGER_PUBLISH_ACCESS_CLIENT_ID: ${{ secrets.BLOGGER_PUBLISH_ACCESS_CLIENT_ID }}
+          BLOGGER_PUBLISH_ACCESS_CLIENT_SECRET: ${{ secrets.BLOGGER_PUBLISH_ACCESS_CLIENT_SECRET }}
+          BLOGGER_PUBLISH_HMAC_KEY: ${{ secrets.BLOGGER_PUBLISH_HMAC_KEY }}
           VIDEO_IMAGE_REF: ${{ steps.image.outputs.video_image_ref }}
           JOURNAL_IMAGE_REF: ${{ steps.image.outputs.journal_image_ref }}
           GATEWAY_IMAGE_REF: ${{ steps.image.outputs.gateway_image_ref }}
