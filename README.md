@@ -39,7 +39,7 @@ The separate `cmd/d1-journal` service is a restricted durability aid for three e
 
 The journal never connects to D1, executes SQL, authenticates members, makes authorization decisions, stores plaintext OAuth credentials or post bodies, or accepts arbitrary mutations. A first-time Blogger grant may carry only Main-encrypted refresh-token ciphertext, which is opaque to the VPS and redacted after the Worker acknowledges the command. Main revalidates the actor, current Google grant, blog ownership and privacy before replay. It acknowledges only after the relevant D1 commit or synchronization succeeds.
 
-The journal is source-only in this change. It binds to loopback and has bounded state/body/record/lease limits, fsync-backed acceptance, idempotency, expiry and fail-closed admission when full. A private ingress route, secrets, VPS deployment, DNS or production activation require separate approval and verification.
+The journal remains disabled by default. It binds to loopback by default; the root Compose may explicitly set `D1_JOURNAL_ALLOW_PRIVATE_NETWORK_BIND=true` to bind on the dedicated internal-only `d1-journal-private` Docker network. It has no published host port, and only the continuity gateway joins that network; the existing tunnel reaches the loopback-bound gateway, never the journal directly. The journal retains bounded state/body/record/lease limits, fsync-backed acceptance, idempotency, expiry and fail-closed admission when full. A private Access ingress route, secrets, VPS deployment, DNS or production activation still require separate approval and verification.
 
 ## Implementation
 
