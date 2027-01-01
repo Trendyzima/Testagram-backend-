@@ -1,0 +1,125 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+type bloggerPublishRoundTripper func(*http.Request) (*http.Response, error)
+
+func (f bloggerPublishRoundTripper) RoundTrip(r *http.Request) (*http.Response, error) {
+	return f(r)
+}
+
+func signedPublishRequest(t *testing.T, s *Server, input bloggerPublishRequest, nonce string) *http.Request {
+	t.Helper()
+	body, err := json.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodPost, bloggerPublishPath, bytes.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	timestamp := time.Now().Unix()
+	ts := fmtInt(timestamp)
+	r.Header.Set("X-Testagram-Timestamp", ts)
+	r.Header.Set("X-Testagram-Nonce", nonce)
+	r.Header.Set("X-Testagram-Signature", videoIngestRequestSignature(s.cfg.HMACSecret, r.Method, r.URL.Path, ts, nonce, body))
+	r.Header.Set("CF-Access-Client-Id", s.cfg.AccessClientID)
+	r.Header.Set("CF-Access-Client-Secret", s.cfg.AccessClientSecret)
+	return r
+}
+
+func validBloggerPublishRequest() bloggerPublishRequest {
+	return bloggerPublishRequest{
+		AccessToken: "test-google-access-token-0123456789",
+		BlogID: "123456789012345",
+		IdempotencyKey: "blueski_operation_123456789",
+		Title: "A test post",
+		Content: "<p>Published through the hybrid route.</p>",
+		Labels: []string{"test"},
+		CustomMetadata: `{"testagram":{"schema":"testagram.blogger-metadata.v1"}}`,
+	}
+}
+
+func TestHybridBloggerPublishPreflightsAndInsertsWithSharedOperationKey(t *testing.T) {
+	s := testServer(t)
+	calls := 0
+	s.client.Transport = bloggerPublishRoundTripper(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if r.Header.Get("Authorization") != "Bearer test-google-access-token-0123456789" {
+			t.Fatalf("Blogger access token was not forwarded to the provider request")
+		}
+		if r.Method == http.MethodGet {
+			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"items":[]}`))}, nil
+		}
+		if r.Method != http.MethodPost {
+			t.Fatalf("unexpected Blogger method: %s", r.Method)
+		}
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var post map[string]any
+		if json.Unmarshal(raw, &post) != nil {
+			t.Fatal("invalid Blogger insert payload")
+		}
+		var metadata map[string]any
+		if json.Unmarshal([]byte(post["customMetaData"].(string)), &metadata) != nil {
+			t.Fatal("custom metadata was not valid JSON")
+		}
+		if metadata["blueskiPublishKey"] != "blueski_operation_123456789" {
+			t.Fatalf("shared operation key missing from Blogger metadata: %#v", metadata)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"id":"123456789012345","url":"https://owner.blogspot.com/2027/01/test.html","title":"A test post","blog":{"id":"123456789012345"}}`))}, nil
+	})
+	r := signedPublishRequest(t, s, validBloggerPublishRequest(), "publish-nonce-123456789")
+	w := httptest.NewRecorder()
+	s.handleBloggerPublish(w, r)
+	if w.Code != http.StatusOK || calls != 2 {
+		t.Fatalf("expected preflight + insert success, got status=%d calls=%d body=%s", w.Code, calls, w.Body.String())
+	}
+	var result bloggerPublishResult
+	if json.Unmarshal(w.Body.Bytes(), &result) != nil || result.PublishStatus != "succeeded" || result.ID == "" || result.Duplicate {
+		t.Fatalf("unexpected hybrid publish result: %+v", result)
+	}
+}
+
+func TestHybridBloggerPublishReconcilesExistingOperationWithoutInsert(t *testing.T) {
+	s := testServer(t)
+	calls := 0
+	s.client.Transport = bloggerPublishRoundTripper(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if r.Method != http.MethodGet {
+			t.Fatal("duplicate operation must never issue a second Blogger insert")
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"items":[{"id":"123456789012345","url":"https://owner.blogspot.com/2027/01/test.html","title":"A test post","customMetaData":"{\\"blueskiPublishKey\\":\\"blueski_operation_123456789\\"}","blog":{"id":"123456789012345"}}]}`))}, nil
+	})
+	r := signedPublishRequest(t, s, validBloggerPublishRequest(), "publish-nonce-223456789")
+	w := httptest.NewRecorder()
+	s.handleBloggerPublish(w, r)
+	var result bloggerPublishResult
+	if w.Code != http.StatusOK || calls != 1 || json.Unmarshal(w.Body.Bytes(), &result) != nil || !result.Duplicate {
+		t.Fatalf("expected duplicate reconciliation without insert, status=%d calls=%d body=%s", w.Code, calls, w.Body.String())
+	}
+}
+
+func TestHybridBloggerPublishFailsClosedWhenProviderPreflightIsRateLimited(t *testing.T) {
+	s := testServer(t)
+	calls := 0
+	s.client.Transport = bloggerPublishRoundTripper(func(r *http.Request) (*http.Response, error) {
+		calls++
+		return &http.Response{StatusCode: http.StatusTooManyRequests, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"error":{"message":"quota exceeded"}}`))}, nil
+	})
+	r := signedPublishRequest(t, s, validBloggerPublishRequest(), "publish-nonce-323456789")
+	w := httptest.NewRecorder()
+	s.handleBloggerPublish(w, r)
+	if w.Code != http.StatusTooManyRequests || calls != 1 || !strings.Contains(w.Body.String(), `"publishStatus":"failed"`) {
+		t.Fatalf("expected provider rate-limit without insert, status=%d calls=%d body=%s", w.Code, calls, w.Body.String())
+	}
+}
