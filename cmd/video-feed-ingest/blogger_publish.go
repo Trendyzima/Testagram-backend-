@@ -441,7 +441,7 @@ func (s *Server) findBloggerOperation(ctx context.Context, token, blogID, key, p
 	matches := 0
 	pageToken := ""
 	for page := 0; page < maxBloggerPublishPages; page++ {
-		path := "blogs/" + url.PathEscape(blogID) + "/posts?status=all&fetchBodies=false&maxResults=" + strconv.Itoa(maxBloggerPublishPageSize)
+		path := "blogs/" + url.PathEscape(blogID) + "/posts?status=LIVE,DRAFT,SCHEDULED&fetchBodies=false&maxResults=" + strconv.Itoa(maxBloggerPublishPageSize)
 		if publishMarker != "" {
 			path += "&labels=" + url.QueryEscape(publishMarker)
 		}
