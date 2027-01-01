@@ -385,3 +385,45 @@ func TestBloggerPublishRejectsQueryAndWhitespaceBearingAccessToken(t *testing.T)
 	response := servePublish(srv, input)
 	if response.Code != http.StatusBadRequest { t.Fatalf("whitespace token status=%d body=%s", response.Code, response.Body.String()) }
 }
+
+
+func TestBloggerPublishReconcilesFoundDraftBeforeSuccessReceipt(t *testing.T) {
+	input := publishTestInput()
+	var lists, publishes, inserts atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/posts"):
+			lists.Add(1)
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{
+				map[string]any{"id": "987654321098765", "blog": map[string]string{"id": input.BlogID},
+					"title": input.Title, "url": "https://owner.blogspot.com/2027/01/existing.html",
+					"customMetaData": input.CustomMetadata, "status": "DRAFT"},
+			}})
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/posts/987654321098765/publish"):
+			publishes.Add(1)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id": "987654321098765", "blog": map[string]string{"id": input.BlogID},
+				"title": input.Title, "url": "https://owner.blogspot.com/2027/01/existing.html",
+				"published": time.Now().UTC().Format(time.RFC3339), "customMetaData": input.CustomMetadata,
+			})
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/posts/"):
+			inserts.Add(1)
+			http.Error(w, "duplicate insert forbidden", http.StatusInternalServerError)
+		default:
+			http.Error(w, "unexpected provider route", http.StatusMethodNotAllowed)
+		}
+	}))
+	defer provider.Close()
+	srv := newPublishTestServer(t, filepath.Join(t.TempDir(), "publisher-state"), nil)
+	srv.bloggerPublishClient = rewriteBloggerOriginClient(provider.Client(), provider.URL)
+	response := servePublish(srv, input)
+	if response.Code != http.StatusOK { t.Fatalf("status=%d body=%s", response.Code, response.Body.String()) }
+	var receipt bloggerPublishReceipt
+	if err := json.Unmarshal(response.Body.Bytes(), &receipt); err != nil { t.Fatal(err) }
+	if !receipt.Published || receipt.Draft || receipt.ID != "987654321098765" {
+		t.Fatalf("false provider state in receipt: %+v", receipt)
+	}
+	if lists.Load() != 1 || publishes.Load() != 1 || inserts.Load() != 0 {
+		t.Fatalf("lists=%d publishes=%d inserts=%d", lists.Load(), publishes.Load(), inserts.Load())
+	}
+}
