@@ -512,6 +512,22 @@ func bloggerPostHasOperation(post bloggerProviderPost, key, publishMarker string
 	return metadata["blueskiPublishKey"] == key
 }
 
+func (s *Server) reconcileExistingBloggerPost(ctx context.Context, input bloggerPublishRequest, statePath string, state bloggerPublishState, post bloggerProviderPost) (bloggerPublishReceipt, int) {
+	if post.Blog.ID != "" && post.Blog.ID != input.BlogID {
+		return bloggerPublishReceipt{PublishStatus: "unknown", Error: "Blogger duplicate belongs to a different blog"}, http.StatusConflict
+	}
+	// A prior insert may have created a draft before the publish call completed.
+	// Reconcile the provider's actual state before persisting the terminal receipt.
+	if !input.Draft && post.Published == "" {
+		if err := s.bloggerRequest(ctx, input.AccessToken, http.MethodPost,
+			"blogs/"+url.PathEscape(input.BlogID)+"/posts/"+url.PathEscape(post.ID)+"/publish", nil, &post); err != nil {
+			return classifyBloggerPublishError(err)
+		}
+	}
+	actualDraft := input.Draft && post.Published == ""
+	return s.completeBloggerPublishState(statePath, state, post, actualDraft)
+}
+
 // sanitizeBloggerPublishStateDir removes legacy or unknown payload fields from
 // durable relay receipts before the HTTP server starts accepting requests.
 // Operation hashes and provider receipt identifiers are retained; post titles,
