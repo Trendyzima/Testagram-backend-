@@ -293,7 +293,7 @@ func (s *Server) publishToBlogger(ctx context.Context, input bloggerPublishReque
 		}
 		return s.completeBloggerPublishState(statePath, state, createdPost, input.Draft)
 	}
-	return s.completeBloggerPublishState(statePath, state, post, input.Draft)
+	return bloggerPublishReceipt{PublishStatus: "unknown", Error: "unreachable publish state"}, http.StatusInternalServerError
 }
 
 func classifyBloggerPublishError(err error) (bloggerPublishReceipt, int) {
@@ -437,7 +437,7 @@ func (s *Server) completeBloggerPublishState(path string, state bloggerPublishSt
 		return bloggerPublishReceipt{PublishStatus: "unknown", Error: "Blogger returned an invalid post identity"}, http.StatusBadGateway
 	}
 	parsed, err := url.Parse(post.URL)
-	if !draft && (err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || parsed.Password != "" || parsed.Port() != "") {
+	if !draft && (err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || parsed.Port() != "") {
 		return bloggerPublishReceipt{PublishStatus: "unknown", Error: "Blogger returned an unsafe post URL"}, http.StatusBadGateway
 	}
 	state.Status = "completed"
