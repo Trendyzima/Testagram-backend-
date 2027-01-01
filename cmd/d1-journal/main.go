@@ -832,13 +832,18 @@ func handlers(store *journalStore, hmacKey, accessClientID, accessClientSecret s
 	return mux
 }
 
-func loopbackAddress(value string) bool {
+func safeListenAddress(value string, allowPrivateNetwork bool) bool {
 	host, _, err := net.SplitHostPort(value)
 	if err != nil {
 		return false
 	}
 	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
+	if ip == nil {
+		return false
+	}
+	// Wildcard binding is disabled by default. Compose may opt in only for
+	// the journal's dedicated internal Docker network, with no host port.
+	return ip.IsLoopback() || (allowPrivateNetwork && ip.Equal(net.IPv4(0, 0, 0, 0)))
 }
 
 func loadProtectedSecret(envName, fileEnvName string) (string, error) {
@@ -889,8 +894,9 @@ func run() error {
 	if addr == "" {
 		addr = "127.0.0.1:8791"
 	}
-	if path == "" || len([]byte(hmacKey)) < 32 || accessClientID == "" || len(accessClientSecret) < 20 || !loopbackAddress(addr) {
-		return errors.New("absolute state path, HMAC key, Cloudflare Access service token and loopback listener are required")
+	allowPrivateNetworkBind := strings.EqualFold(strings.TrimSpace(os.Getenv("D1_JOURNAL_ALLOW_PRIVATE_NETWORK_BIND")), "true")
+	if path == "" || len([]byte(hmacKey)) < 32 || accessClientID == "" || len(accessClientSecret) < 20 || !safeListenAddress(addr, allowPrivateNetworkBind) {
+		return errors.New("absolute state path, HMAC key, Cloudflare Access service token and safe listener are required")
 	}
 	store, err := openJournal(path)
 	if err != nil {

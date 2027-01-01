@@ -68,6 +68,7 @@ services:
     user: "${D1_JOURNAL_UID:?Set D1_JOURNAL_UID}:${D1_JOURNAL_GID:?Set D1_JOURNAL_GID}"
     environment:
       D1_JOURNAL_LISTEN_ADDR: "0.0.0.0:8791"
+      D1_JOURNAL_ALLOW_PRIVATE_NETWORK_BIND: "true"
       D1_JOURNAL_STATE_PATH: "/var/lib/blueski-d1-journal/state.json"
       D1_QUOTA_STATE_PATH: "/var/lib/blueski-d1-journal/quota-state.json"
       D1_PUBLIC_SNAPSHOT_STATE_PATH: "/var/lib/blueski-d1-journal/public-snapshots.json"
@@ -84,6 +85,8 @@ services:
         target: /var/lib/blueski-d1-journal
     expose:
       - "8791"
+    networks:
+      - d1-journal-private
     read_only: true
     tmpfs:
       - /tmp:size=8m,noexec,nosuid,nodev
@@ -117,6 +120,9 @@ services:
         condition: service_healthy
       video-feed-ingest-app:
         condition: service_started
+    networks:
+      - default
+      - d1-journal-private
     expose:
       - "8788"
     ports:
@@ -200,3 +206,7 @@ secrets:
     file: ${FEDERATION_RELAY_ACCESS_CLIENT_ID_HOST_FILE:-./deploy/secrets/relay-disabled-placeholder}
   federation_relay_access_client_secret:
     file: ${FEDERATION_RELAY_ACCESS_CLIENT_SECRET_HOST_FILE:-./deploy/secrets/relay-disabled-placeholder}
+
+networks:
+  d1-journal-private:
+    internal: true

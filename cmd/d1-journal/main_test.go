@@ -589,3 +589,28 @@ func TestLoadD1JournalAccessCredentialsRejectUnsafeFile(t *testing.T) {
 		t.Fatal("group/world-readable credential file was accepted")
 	}
 }
+
+func TestSafeListenAddress(t *testing.T) {
+	cases := []struct {
+		name                string
+		address             string
+		allowPrivateNetwork bool
+		want                bool
+	}{
+		{name: "IPv4 loopback by default", address: "127.0.0.1:8791", want: true},
+		{name: "IPv6 loopback by default", address: "[::1]:8791", want: true},
+		{name: "wildcard denied by default", address: "0.0.0.0:8791", want: false},
+		{name: "wildcard allowed only with private-network opt-in", address: "0.0.0.0:8791", allowPrivateNetwork: true, want: true},
+		{name: "public IPv4 never allowed", address: "203.0.113.10:8791", allowPrivateNetwork: true, want: false},
+		{name: "IPv6 wildcard never allowed", address: "[::]:8791", allowPrivateNetwork: true, want: false},
+		{name: "hostname never allowed", address: "d1-journal:8791", allowPrivateNetwork: true, want: false},
+		{name: "malformed address rejected", address: ":8791", allowPrivateNetwork: true, want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := safeListenAddress(tc.address, tc.allowPrivateNetwork); got != tc.want {
+				t.Fatalf("safeListenAddress(%q, %v) = %v, want %v", tc.address, tc.allowPrivateNetwork, got, tc.want)
+			}
+		})
+	}
+}

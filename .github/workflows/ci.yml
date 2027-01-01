@@ -77,8 +77,9 @@ jobs:
           VIDEO_HMAC_FILE=$(mktemp)
           TUNNEL_CONFIG_FILE=$(mktemp)
           TUNNEL_CREDENTIALS_FILE=$(mktemp)
+          D1_STATE_DIR=$(mktemp -d)
           TUNNEL_ID=00000000-0000-4000-8000-000000000001
-          trap 'rm -f "$D1_ID_FILE" "$D1_SECRET_FILE" "$D1_HMAC_FILE" "$VIDEO_ID_FILE" "$VIDEO_SECRET_FILE" "$VIDEO_HMAC_FILE" "$TUNNEL_CONFIG_FILE" "$TUNNEL_CREDENTIALS_FILE"' EXIT
+          trap 'docker compose -f docker-compose.yml down --remove-orphans >/dev/null 2>&1 || true; sudo rm -f "$D1_ID_FILE" "$D1_SECRET_FILE" "$D1_HMAC_FILE" "$VIDEO_ID_FILE" "$VIDEO_SECRET_FILE" "$VIDEO_HMAC_FILE" "$TUNNEL_CONFIG_FILE" "$TUNNEL_CREDENTIALS_FILE"; sudo rm -rf "$D1_STATE_DIR"' EXIT
           printf '%s' 'ci-d1-journal-access-client-id' > "$D1_ID_FILE"
           printf '%s' 'ci-d1-journal-access-client-secret-0123456789' > "$D1_SECRET_FILE"
           printf '%s' 'ci-d1-journal-hmac-key-0123456789abcdef' > "$D1_HMAC_FILE"
@@ -95,9 +96,11 @@ jobs:
           EOF
           printf '{"AccountTag":"ci","TunnelSecret":"Y2ktb25seS10dW5uZWwtc2VjcmV0","TunnelID":"%s"}' "$TUNNEL_ID" > "$TUNNEL_CREDENTIALS_FILE"
           chmod 0400 "$D1_ID_FILE" "$D1_SECRET_FILE" "$D1_HMAC_FILE" "$VIDEO_ID_FILE" "$VIDEO_SECRET_FILE" "$VIDEO_HMAC_FILE" "$TUNNEL_CONFIG_FILE" "$TUNNEL_CREDENTIALS_FILE"
+          sudo chown 10002:10002 "$D1_ID_FILE" "$D1_SECRET_FILE" "$D1_HMAC_FILE" "$D1_STATE_DIR"
           export VIDEO_INGEST_IMAGE=ghcr.io/trendyzima/testagram-video-feed-ingest:ci
-          export D1_JOURNAL_IMAGE=ghcr.io/trendyzima/blueski-d1-journal:ci
+          export D1_JOURNAL_IMAGE=blueski-d1-journal:ci
           export CONTINUITY_GATEWAY_IMAGE=ghcr.io/trendyzima/blueski-continuity-gateway:ci
+          export D1_JOURNAL_STATE_HOST_DIR=/data/blueski-d1-journal
           export INGEST_UID=10001 INGEST_GID=10001 D1_JOURNAL_UID=10002 D1_JOURNAL_GID=10002
           export D1_JOURNAL_ACCESS_CLIENT_ID_FILE="$D1_ID_FILE"
           export D1_JOURNAL_ACCESS_CLIENT_SECRET_FILE="$D1_SECRET_FILE"
@@ -109,7 +112,23 @@ jobs:
           export CLOUDFLARE_TUNNEL_CONFIG_FILE="$TUNNEL_CONFIG_FILE"
           export CLOUDFLARE_TUNNEL_CREDENTIALS_FILE="$TUNNEL_CREDENTIALS_FILE"
           docker compose -f docker-compose.yml config --format json > /tmp/testagram-video-ingest-compose.json
-          docker compose -f docker-compose.yml build d1-journal video-feed-ingest
+          export D1_JOURNAL_STATE_HOST_DIR="$D1_STATE_DIR"
+          docker build --pull -f cmd/d1-journal/Dockerfile -t "$D1_JOURNAL_IMAGE" .
+          docker compose -f docker-compose.yml up -d d1-journal
+          journal_ready=0
+          for attempt in $(seq 1 20); do
+            if docker compose -f docker-compose.yml exec -T d1-journal wget -q -O /dev/null http://127.0.0.1:8791/readyz; then
+              journal_ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [[ "$journal_ready" != "1" ]]; then
+            docker compose -f docker-compose.yml logs d1-journal
+            echo "::error::D1 journal did not become ready on its isolated private network."
+            exit 1
+          fi
+          docker compose -f docker-compose.yml down --remove-orphans
           python3 - <<'PY'
           import json
           config=json.load(open("/tmp/testagram-video-ingest-compose.json", encoding="utf-8"))
@@ -147,6 +166,31 @@ jobs:
           journal_secret_sources={s if isinstance(s, str) else s.get("source") for s in journal_secrets if isinstance(s, (str, dict))}
           if not {"d1_journal_access_client_id", "d1_journal_access_client_secret", "d1_journal_hmac_key"}.issubset(journal_secret_sources) or not {"D1_JOURNAL_ACCESS_CLIENT_ID_FILE", "D1_JOURNAL_ACCESS_CLIENT_SECRET_FILE", "D1_JOURNAL_HMAC_KEY_FILE"}.issubset(journal_env):
               raise SystemExit("D1 journal must receive its scoped HMAC key and both Access service-token credentials only through mounted secrets")
+          if journal.get("ports"):
+              raise SystemExit("D1 journal must not publish any host ports")
+          if journal_env.get("D1_JOURNAL_ALLOW_PRIVATE_NETWORK_BIND") != "true":
+              raise SystemExit("D1 journal wildcard bind must require the explicit private-network opt-in")
+          network_defs=config.get("networks", {})
+          journal_networks=set(journal.get("networks", {}))
+          gateway_networks=set(gateway.get("networks", {}))
+          private_networks={name for name, spec in network_defs.items() if name.endswith("d1-journal-private") and spec.get("internal") is True}
+          print("Resolved Compose network topology:", {
+              "journal": sorted(journal_networks),
+              "gateway": sorted(gateway_networks),
+              "worker": sorted(worker.get("networks", {})),
+              "tunnel": sorted(tunnel.get("networks", {})),
+              "private_networks": sorted(private_networks),
+              "network_definitions": {name: {"internal": spec.get("internal"), "name": spec.get("name")} for name, spec in network_defs.items()},
+          })
+          if len(private_networks) != 1:
+              raise SystemExit("D1 journal private network must be defined exactly once with internal isolation enabled")
+          private_network=next(iter(private_networks))
+          if journal_networks != {private_network}:
+              raise SystemExit("D1 journal must be isolated exclusively on its dedicated internal-only Docker network")
+          if private_network not in gateway_networks or not any(name == "default" or name.endswith("_default") for name in gateway_networks):
+              raise SystemExit("Only the continuity gateway may bridge the default and private journal networks")
+          if private_network in worker.get("networks", {}) or private_network in tunnel.get("networks", {}):
+              raise SystemExit("Video worker and outbound tunnel must not join the private journal network")
           if gateway.get("read_only") is not True or gateway.get("cap_drop") != ["ALL"] or gateway.get("user") != "10003:10003":
               raise SystemExit("Continuity gateway must be non-root, read-only and drop all capabilities")
           if gateway.get("mem_limit") not in ("100663296", 100663296) or gateway.get("pids_limit") != 16:
@@ -170,6 +214,8 @@ jobs:
               raise SystemExit("Cloudflare Tunnel must read its protected named-tunnel config and credentials file")
           print("Four-service VPS continuity contract verified: bounded video staging, private durable journal, restricted gateway and outbound-only pinned tunnel.")
           PY
+      - name: Test D1 journal and video-ingest access contracts
+        run: python3 -m unittest discover -s tests -p 'test_video_ingest_access_contract.py' -v
       - name: Validate Testagram-native API routes and runtime dependency boundary
         run: python3 scripts/validate-native-api-contract.py
       - name: Verify optional metadata-only video worker boundary
