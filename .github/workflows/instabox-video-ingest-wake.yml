@@ -516,11 +516,15 @@ jobs:
           CLOUDFLARE_TUNNEL_CREDENTIALS_FILE=/data/blueski-video-ingest/cloudflare_tunnel_credentials.json
           CLOUDFLARE_TUNNEL_CONFIG_FILE=/data/blueski-video-ingest/cloudflared-config.yml
           FEDERATION_RELAY_ENABLED=$FEDERATION_RELAY_ENABLED
+          BLOGGER_PUBLISH_RELAY_ENABLED=$BLOGGER_PUBLISH_RELAY_ENABLED
+          EOF
+          if [[ "$FEDERATION_RELAY_ENABLED" == "true" ]]; then
+            cat >> "$env_file" <<EOF
           FEDERATION_RELAY_HMAC_KEY_HOST_FILE=/data/blueski-video-ingest/federation_relay_hmac_key
           FEDERATION_RELAY_ACCESS_CLIENT_ID_HOST_FILE=/data/blueski-video-ingest/federation_relay_access_client_id
           FEDERATION_RELAY_ACCESS_CLIENT_SECRET_HOST_FILE=/data/blueski-video-ingest/federation_relay_access_client_secret
-          BLOGGER_PUBLISH_RELAY_ENABLED=$BLOGGER_PUBLISH_RELAY_ENABLED
           EOF
+          fi
           if [[ "$BLOGGER_PUBLISH_RELAY_ENABLED" == "true" ]]; then
             cat >> "$env_file" <<EOF
           BLOGGER_PUBLISH_ACCESS_CLIENT_ID_HOST_FILE=/data/blueski-blogger-publish/access_client_id
