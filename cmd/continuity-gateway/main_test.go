@@ -46,7 +46,9 @@ func TestGatewayRoutesOnlyContinuityPrefixesToJournal(t *testing.T) {
 		t.Fatalf("video path routed incorrectly: status=%d upstream=%s", response.StatusCode, response.Header.Get("X-Upstream"))
 	}
 	response, err = http.Post(gateway.URL+"/v1/publish", "application/json", strings.NewReader("{}"))
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	response.Body.Close()
 	if response.StatusCode != http.StatusOK || response.Header.Get("X-Upstream") != "ingest" {
 		t.Fatalf("Blogger publish path routed incorrectly: status=%d upstream=%s", response.StatusCode, response.Header.Get("X-Upstream"))
