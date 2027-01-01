@@ -458,7 +458,7 @@ func NewServer(cfg Config) (*Server, error) {
 		}
 		server.publishNonceStore = publishNonceStore
 		server.publishSem = make(chan struct{}, 4)
-		server.bloggerPublishClient = &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
+		server.bloggerPublishClient = &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
 	}
 	if cfg.FederationRelayEnabled {
 		if len(cfg.FederationRelayHMACSecret) < 32 ||
@@ -471,6 +471,9 @@ func NewServer(cfg Config) (*Server, error) {
 		}
 		if hmac.Equal(cfg.HMACSecret, cfg.FederationRelayHMACSecret) {
 			return nil, errors.New("Federation relay HMAC key must be distinct from video-ingest HMAC key")
+		}
+		if cfg.BloggerPublishRelayEnabled && (subtle.ConstantTimeCompare([]byte(cfg.BloggerPublishAccessClientID), []byte(cfg.FederationRelayAccessClientID)) == 1 || subtle.ConstantTimeCompare([]byte(cfg.BloggerPublishAccessClientSecret), []byte(cfg.FederationRelayAccessClientSecret)) == 1 || hmac.Equal(cfg.BloggerPublishHMACSecret, cfg.FederationRelayHMACSecret)) {
+			return nil, errors.New("Blogger publishing credentials must be distinct from Federation relay credentials")
 		}
 		relaySpool, err := federationrelay.NewSpool(cfg.FederationRelaySpoolDir, federationrelay.MaxSpoolBytes, federationrelay.MaxRecords)
 		if err != nil {
