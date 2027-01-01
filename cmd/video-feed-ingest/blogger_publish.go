@@ -257,7 +257,7 @@ func (s *Server) handleBloggerPublish(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unsupported content type", http.StatusUnsupportedMediaType)
 		return
 	}
-	if s.cfg.BloggerPublishAccessClientID == "" || s.cfg.BloggerPublishAccessClientSecret == "" || len(s.cfg.BloggerPublishHMACSecret) < 32 {
+	if !s.cfg.BloggerPublishRelayEnabled || s.cfg.BloggerPublishAccessClientID == "" || s.cfg.BloggerPublishAccessClientSecret == "" || len(s.cfg.BloggerPublishHMACSecret) < 32 {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"publishStatus": "failed", "route": "hybrid", "failureStage": "relay", "error": "dedicated Blogger publish relay credentials are not configured"})
 		return
 	}
