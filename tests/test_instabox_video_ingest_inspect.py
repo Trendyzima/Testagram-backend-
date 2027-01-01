@@ -217,5 +217,12 @@ class BloggerPublishRelayReleaseBoundaryTests(unittest.TestCase):
 
 
 
+
+    def test_federation_relay_access_secret_is_bound_to_copied_host_file(self):
+        self.assertIn(
+            "FEDERATION_RELAY_ACCESS_CLIENT_SECRET_HOST_FILE=/data/blueski-video-ingest/federation_relay_access_client_secret",
+            self.workflow,
+        )
+
 if __name__ == "__main__":
     unittest.main()
