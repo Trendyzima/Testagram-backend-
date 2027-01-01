@@ -174,10 +174,17 @@ func (s *Server) updateAndMaybePublishBloggerDraft(ctx context.Context, input bl
 	}
 	var existing bloggerPublishPost
 	if json.Unmarshal(detailBody, &existing) != nil || existing.ID != input.SourcePostID ||
-		(existing.Blog.ID != "" && existing.Blog.ID != input.BlogID) ||
-		(existing.Status != "" && !strings.EqualFold(existing.Status, "DRAFT")) ||
-		(existing.Status == "" && existing.Published != "") {
+		(existing.Blog.ID != "" && existing.Blog.ID != input.BlogID) {
 		return nil, http.StatusConflict, "failed"
+	}
+	if existing.Status != "" && !strings.EqualFold(existing.Status, "DRAFT") {
+		if strings.EqualFold(existing.Status, "LIVE") && existing.URL != "" {
+			return &existing, http.StatusOK, "succeeded"
+		}
+		return nil, http.StatusConflict, "failed"
+	}
+	if existing.Status == "" && existing.Published != "" {
+		return &existing, http.StatusOK, "succeeded"
 	}
 	patchBody, err := json.Marshal(map[string]any{
 		"id": input.SourcePostID,
@@ -303,7 +310,7 @@ func (s *Server) handleBloggerPublish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if duplicate != nil {
-		if input.SourcePostID != "" && !input.Draft && strings.EqualFold(duplicate.Status, "DRAFT") {
+		if input.SourcePostID != "" && !input.Draft {
 			post, status, publishStatus := s.updateAndMaybePublishBloggerDraft(ctx, input, customMetadata)
 			if post == nil {
 				writeJSON(w, status, map[string]any{"publishStatus": publishStatus, "failureStage": "provider", "error": "Blogger media draft could not be safely finalized"})
