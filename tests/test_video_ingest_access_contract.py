@@ -39,7 +39,7 @@ class VideoIngestAccessContractTests(unittest.TestCase):
         self.assertIn("X-Testagram-Signature: $SIGNATURE", workflow)
         self.assertIn("hmac.new(os.environ[\"VIDEO_INGEST_HMAC_KEY\"]", workflow)
         self.assertIn("hashlib.sha256(body).hexdigest()", workflow)
-        self.assertIn('canonical = "\n".join', workflow)
+        self.assertIn('canonical = "\\n".join', workflow)
         self.assertIn("/api/internal/instabox/wake/ack", workflow)
         self.assertIn("export TIMESTAMP NONCE", workflow)
 
