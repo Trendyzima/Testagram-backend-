@@ -1,13 +1,14 @@
-# Bounded Blogger video-feed metadata worker
+# Bounded Blogger metadata and hybrid publishing worker
 
-This is the only workload this repository may provide to the Blueski/Testagram platform: a small, optional Go worker that reads public Blogger Atom feed metadata for one explicitly connected member-owned blog and returns candidate post IDs and metadata to Main.
+This repository provides a small, optional Go worker with two narrowly scoped workloads: (1) read public Blogger Atom feed metadata for one explicitly connected member-owned blog and return candidate IDs to Main, and (2) accept a signed, short-lived publishing request from Main and forward it to the member's own Blogger blog. It is not a general-purpose application backend, identity authority, database mirror, or permanent media origin.
 
 ## Ownership and data flow
 
 - Main (Trendyzima/blogger-and-GitHub-) owns identity, OAuth grants, blog ownership, authorization, durable D1 state, candidate verification, public video inventory, feeds and playback policy.
 - Each member owns their Blogger blog. Blogger remains the durable publishing and media-binary origin.
-- This worker reads feed metadata only. It never downloads, stores, proxies, transcodes or re-hosts video bytes.
-- Main independently re-fetches the exact Blogger blog and post using that member's OAuth grant. A worker response is untrusted candidate metadata, never proof of ownership or publication.
+- The feed-ingestion path reads metadata only. The publishing path forwards a single bounded post request to Blogger; it does not store post content, access tokens, cookies or media bytes on disk, and it never becomes a permanent content origin.
+- Main independently verifies the exact Blogger blog and member ownership before dispatching a publish request. For feed discovery, Main re-fetches every candidate using that member's OAuth grant; a worker response is untrusted metadata, never proof of ownership or publication.
+- Route 1 is Main/Cloudflare -> this bounded VPS relay -> Blogger. Route 2 is the member's browser -> Google Identity Services -> Blogger API directly. Both routes use the same stable Blogger custom-metadata operation key. Main remains the canonical Blueski identity and ownership authority; the VPS never authenticates a member or decides who owns a blog.
 - If the worker is unavailable, Main continues to serve verified D1 feed records and direct Blogger playback; only new discovery is deferred.
 
 ## Worker API
@@ -16,6 +17,7 @@ This is the only workload this repository may provide to the Blueski/Testagram p
 - GET /readyz: verifies that the dedicated spool can be inspected safely and reports bounded usage only.
 - POST /v1/jobs: Cloudflare Access service-token-authenticated JSON with a stable job ID, numeric Blogger blog ID and optional ETag/Last-Modified validators.
 - DELETE /v1/jobs/{job_id}: same Access service-token authentication; deletes the manifest after Main has durably accepted candidate metadata.
+- POST /v1/publish: a Main-only signed request containing the member's short-lived Blogger access token, member-owned numeric blog ID, stable idempotency key, title, content, labels, draft flag and Testagram metadata. The worker performs a complete paginated metadata preflight, returns an existing post carrying the same key when found, and otherwise makes one Blogger insert. It never blindly retries an ambiguous provider outcome. The access token and post payload are memory-only and are never added to the metadata spool.
 - Main sends the dedicated Cloudflare Access client ID/secret headers plus a fresh timestamp, one-use nonce and HMAC-SHA256 signature. The signature binds the uppercase method, exact URL path, timestamp, nonce and SHA-256 digest of the exact request body using the separately scoped VIDEO_INGEST_HMAC_KEY. The worker validates the Access pair and signature, rejects stale timestamps, altered bodies and reused nonces, and rejects unknown fields, arbitrary URLs and malformed IDs.
 - Feed fetches are HTTPS-only to www.blogger.com; redirects, unbounded responses and arbitrary destinations are rejected.
 - Repeated job IDs return the same cached manifest. Main revalidates every candidate.
@@ -72,7 +74,7 @@ The tunnel token is mounted as a Docker secret, not passed in command-line argum
 
 ## Enablement evidence
 
-Main's signed dispatch, manifest validation, candidate queue, exact Blogger ownership/post verification and authenticated acknowledgment are implemented in worker/video-ingest-vps.ts and worker/index.ts, with tests in tool/test_vps_video_ingestion.mjs. The Go worker's protocol and cleanup are tested in main_test.go.
+Main's signed metadata dispatch, manifest validation, candidate queue, exact Blogger ownership/post verification and authenticated acknowledgment are implemented in worker/video-ingest-vps.ts and worker/index.ts, with tests in tool/test_vps_video_ingestion.mjs. The hybrid publishing dispatch uses the same signed private ingress, and the Go endpoint's duplicate preflight, one-shot insert, provider rate-limit and ambiguous-outcome behavior are covered by blogger_publish_test.go. The direct browser-to-Blogger route is implemented in the Main repository's src/blogger-direct.ts and shares the blueskiPublishKey metadata field.
 
 These source tests do not prove that a VPS process, private DNS name, Cloudflare Access policy or production secrets are configured. Enablement remains optional and must be checked against actual provider quotas and current service health. Do not assume a free-tier provider will remain free or available indefinitely.
 
