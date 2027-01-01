@@ -177,14 +177,9 @@ func (s *Server) updateAndMaybePublishBloggerDraft(ctx context.Context, input bl
 		(existing.Blog.ID != "" && existing.Blog.ID != input.BlogID) {
 		return nil, http.StatusConflict, "failed"
 	}
-	if existing.Status != "" && !strings.EqualFold(existing.Status, "DRAFT") {
-		if strings.EqualFold(existing.Status, "LIVE") && existing.URL != "" {
-			return &existing, http.StatusOK, "succeeded"
-		}
+	alreadyPublished := strings.EqualFold(existing.Status, "LIVE") || existing.Published != ""
+	if existing.Status != "" && !strings.EqualFold(existing.Status, "DRAFT") && !alreadyPublished {
 		return nil, http.StatusConflict, "failed"
-	}
-	if existing.Status == "" && existing.Published != "" {
-		return &existing, http.StatusOK, "succeeded"
 	}
 	patchBody, err := json.Marshal(map[string]any{
 		"id": input.SourcePostID,
@@ -221,7 +216,7 @@ func (s *Server) updateAndMaybePublishBloggerDraft(ctx context.Context, input bl
 		(post.Blog.ID != "" && post.Blog.ID != input.BlogID) {
 		return nil, http.StatusBadGateway, "unknown"
 	}
-	if input.Draft {
+	if input.Draft || alreadyPublished {
 		return &post, http.StatusOK, "succeeded"
 	}
 	publishPath := detailPath + "/publish"
