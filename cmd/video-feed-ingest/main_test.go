@@ -25,9 +25,12 @@ func testServer(t *testing.T) *Server {
 		SpoolDir:           filepath.Join(t.TempDir(), "spool"),
 		SpoolMaxBytes:      1 << 20,
 		SpoolMaxFiles:      10,
-		AccessClientID:     "video-ingest-client-id",
-		AccessClientSecret: "video-ingest-client-secret",
-		HMACSecret:         []byte("video-ingest-hmac-test-key-0123456789abcdef"),
+		AccessClientID:                    "video-ingest-client-id",
+		AccessClientSecret:                "video-ingest-client-secret",
+		HMACSecret:                        []byte("video-ingest-hmac-test-key-0123456789abcdef"),
+		BloggerPublishAccessClientID:      "blogger-publish-client-id",
+		BloggerPublishAccessClientSecret:  "blogger-publish-client-secret",
+		BloggerPublishHMACSecret:          []byte("blogger-publish-hmac-test-key-0123456789abcdef"),
 		FeedBaseURL:        "https://www.blogger.com/feeds",
 	})
 	if err != nil {
