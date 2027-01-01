@@ -108,8 +108,25 @@ func TestBloggerPublishStartupRemovesLegacyPersistedPayloadFields(t *testing.T) 
 	if err := os.WriteFile(statePath, raw, 0600); err != nil {
 		t.Fatal(err)
 	}
+	staleTempPath := filepath.Join(stateDir, ".legacy-publish-state.stale.tmp")
+	if err := os.WriteFile(staleTempPath, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(staleTempPath, time.Now().Add(-time.Hour), time.Now().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	recentTempPath := filepath.Join(stateDir, ".legacy-publish-state.recent.tmp")
+	if err := os.WriteFile(recentTempPath, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
 
 	_ = newPublishTestServer(t, stateDir, nil)
+	if _, err := os.Stat(staleTempPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stale temporary payload file was not removed: %v", err)
+	}
+	if _, err := os.Stat(recentTempPath); err != nil {
+		t.Fatalf("recent temporary state was touched during possible multi-instance write: %v", err)
+	}
 	cleaned, err := os.ReadFile(statePath)
 	if err != nil {
 		t.Fatal(err)
