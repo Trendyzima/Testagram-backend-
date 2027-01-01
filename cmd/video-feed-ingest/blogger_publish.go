@@ -15,10 +15,10 @@ import (
 )
 
 const (
-	bloggerPublishPath          = "/v1/publish"
-	maxBloggerPublishBodyBytes  = 128 << 10
-	maxBloggerCustomMetadata    = 32 << 10
-	bloggerPublishOperationTTL  = 4 * time.Hour
+	bloggerPublishPath         = "/v1/publish"
+	maxBloggerPublishBodyBytes = 128 << 10
+	maxBloggerCustomMetadata   = 32 << 10
+	bloggerPublishOperationTTL = 4 * time.Hour
 )
 
 var bloggerPublishKeyPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
@@ -36,14 +36,16 @@ type bloggerPublishRequest struct {
 }
 
 type bloggerPublishPost struct {
-	ID           string          `json:"id"`
-	URL          string          `json:"url"`
-	Title        string          `json:"title"`
-	Blog         struct { ID string `json:"id"` } `json:"blog"`
-	CustomMetadata string        `json:"customMetaData"`
-	Status         string          `json:"status"`
-	Published      string          `json:"published"`
-	Content        string          `json:"content"`
+	ID    string `json:"id"`
+	URL   string `json:"url"`
+	Title string `json:"title"`
+	Blog  struct {
+		ID string `json:"id"`
+	} `json:"blog"`
+	CustomMetadata string `json:"customMetaData"`
+	Status         string `json:"status"`
+	Published      string `json:"published"`
+	Content        string `json:"content"`
 }
 
 type bloggerPublishList struct {
@@ -182,11 +184,11 @@ func (s *Server) updateAndMaybePublishBloggerDraft(ctx context.Context, input bl
 		return nil, http.StatusConflict, "failed"
 	}
 	patchBody, err := json.Marshal(map[string]any{
-		"id": input.SourcePostID,
-		"blog": map[string]string{"id": input.BlogID},
-		"title": strings.TrimSpace(input.Title),
-		"content": input.Content,
-		"labels": input.Labels,
+		"id":             input.SourcePostID,
+		"blog":           map[string]string{"id": input.BlogID},
+		"title":          strings.TrimSpace(input.Title),
+		"content":        input.Content,
+		"labels":         input.Labels,
 		"customMetaData": customMetadata,
 	})
 	if err != nil {
@@ -329,11 +331,11 @@ func (s *Server) handleBloggerPublish(w http.ResponseWriter, r *http.Request) {
 
 	labels := append([]string{}, input.Labels...)
 	postBody := map[string]any{
-		"kind": "blogger#post",
-		"blog": map[string]string{"id": input.BlogID},
-		"title": strings.TrimSpace(input.Title),
-		"content": input.Content,
-		"labels": labels,
+		"kind":           "blogger#post",
+		"blog":           map[string]string{"id": input.BlogID},
+		"title":          strings.TrimSpace(input.Title),
+		"content":        input.Content,
+		"labels":         labels,
 		"customMetaData": customMetadata,
 	}
 	encoded, err := json.Marshal(postBody)
