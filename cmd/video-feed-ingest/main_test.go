@@ -582,11 +582,26 @@ func TestPublishOperationLocksSerializeSameKeyAndAllowDistinctKeys(t *testing.T)
 		unlock()
 	}()
 	<-sameStarted
-	select {
-	case <-sameAcquired:
-		unlockFirst()
-		t.Fatal("the same operation key must remain serialized")
-	case <-time.After(30 * time.Millisecond):
+	deadline := time.Now().Add(time.Second)
+	for {
+		s.publishLocksMu.Lock()
+		lock := s.publishLocks["same-operation-key"]
+		registered := lock != nil && lock.refs == 2
+		s.publishLocksMu.Unlock()
+		select {
+		case <-sameAcquired:
+			unlockFirst()
+			t.Fatal("the same operation key must remain serialized")
+		default:
+		}
+		if registered {
+			break
+		}
+		if time.Now().After(deadline) {
+			unlockFirst()
+			t.Fatal("the same-key waiter did not register")
+		}
+		time.Sleep(time.Millisecond)
 	}
 
 	distinctAcquired := make(chan struct{})
