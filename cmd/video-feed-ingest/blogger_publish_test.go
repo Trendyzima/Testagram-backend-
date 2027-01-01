@@ -29,9 +29,9 @@ func signedPublishRequest(t *testing.T, s *Server, input bloggerPublishRequest, 
 	ts := fmtInt(timestamp)
 	r.Header.Set("X-Testagram-Timestamp", ts)
 	r.Header.Set("X-Testagram-Nonce", nonce)
-	r.Header.Set("X-Testagram-Signature", videoIngestRequestSignature(s.cfg.HMACSecret, r.Method, r.URL.Path, ts, nonce, body))
-	r.Header.Set("CF-Access-Client-Id", s.cfg.AccessClientID)
-	r.Header.Set("CF-Access-Client-Secret", s.cfg.AccessClientSecret)
+	r.Header.Set("X-Testagram-Signature", videoIngestRequestSignature(s.cfg.BloggerPublishHMACSecret, r.Method, r.URL.Path, ts, nonce, body))
+	r.Header.Set("CF-Access-Client-Id", s.cfg.BloggerPublishAccessClientID)
+	r.Header.Set("CF-Access-Client-Secret", s.cfg.BloggerPublishAccessClientSecret)
 	return r
 }
 
