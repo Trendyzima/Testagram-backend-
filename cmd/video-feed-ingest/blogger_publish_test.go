@@ -51,7 +51,7 @@ func publishTestInput() bloggerPublishRequest {
 	return bloggerPublishRequest{
 		AccessToken: publishTestToken, BlogID: publishTestBlogID, IdempotencyKey: publishTestKey,
 		Title: "Dynamic relay test", Content: "<p>Integration test content</p>",
-		Labels: []string{"integration-test"}, Draft: false, CustomMetadata: string(metadata),
+		Labels: []string{"integration-test", "tgpub_12345678901234567890123456789012"}, Draft: false, CustomMetadata: string(metadata),
 	}
 }
 
@@ -82,7 +82,7 @@ func providerPost(input bloggerPublishRequest) map[string]any {
 	return map[string]any{
 		"id": "987654321098765", "url": "https://example.blogspot.com/2027/01/dynamic-relay-test.html",
 		"title": input.Title, "content": input.Content, "published": time.Now().UTC().Format(time.RFC3339),
-		"customMetaData": input.CustomMetadata, "blog": map[string]string{"id": input.BlogID},
+		"labels": input.Labels, "customMetaData": input.CustomMetadata, "blog": map[string]string{"id": input.BlogID},
 	}
 }
 
