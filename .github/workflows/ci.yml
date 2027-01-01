@@ -77,8 +77,9 @@ jobs:
           VIDEO_HMAC_FILE=$(mktemp)
           TUNNEL_CONFIG_FILE=$(mktemp)
           TUNNEL_CREDENTIALS_FILE=$(mktemp)
+          D1_STATE_DIR=$(mktemp -d)
           TUNNEL_ID=00000000-0000-4000-8000-000000000001
-          trap 'rm -f "$D1_ID_FILE" "$D1_SECRET_FILE" "$D1_HMAC_FILE" "$VIDEO_ID_FILE" "$VIDEO_SECRET_FILE" "$VIDEO_HMAC_FILE" "$TUNNEL_CONFIG_FILE" "$TUNNEL_CREDENTIALS_FILE"' EXIT
+          trap 'docker compose -f docker-compose.yml down --remove-orphans >/dev/null 2>&1 || true; rm -f "$D1_ID_FILE" "$D1_SECRET_FILE" "$D1_HMAC_FILE" "$VIDEO_ID_FILE" "$VIDEO_SECRET_FILE" "$VIDEO_HMAC_FILE" "$TUNNEL_CONFIG_FILE" "$TUNNEL_CREDENTIALS_FILE"; rm -rf "$D1_STATE_DIR"' EXIT
           printf '%s' 'ci-d1-journal-access-client-id' > "$D1_ID_FILE"
           printf '%s' 'ci-d1-journal-access-client-secret-0123456789' > "$D1_SECRET_FILE"
           printf '%s' 'ci-d1-journal-hmac-key-0123456789abcdef' > "$D1_HMAC_FILE"
@@ -95,9 +96,11 @@ jobs:
           EOF
           printf '{"AccountTag":"ci","TunnelSecret":"Y2ktb25seS10dW5uZWwtc2VjcmV0","TunnelID":"%s"}' "$TUNNEL_ID" > "$TUNNEL_CREDENTIALS_FILE"
           chmod 0400 "$D1_ID_FILE" "$D1_SECRET_FILE" "$D1_HMAC_FILE" "$VIDEO_ID_FILE" "$VIDEO_SECRET_FILE" "$VIDEO_HMAC_FILE" "$TUNNEL_CONFIG_FILE" "$TUNNEL_CREDENTIALS_FILE"
+          sudo chown 10002:10002 "$D1_ID_FILE" "$D1_SECRET_FILE" "$D1_HMAC_FILE" "$D1_STATE_DIR"
           export VIDEO_INGEST_IMAGE=ghcr.io/trendyzima/testagram-video-feed-ingest:ci
-          export D1_JOURNAL_IMAGE=ghcr.io/trendyzima/blueski-d1-journal:ci
+          export D1_JOURNAL_IMAGE=blueski-d1-journal:ci
           export CONTINUITY_GATEWAY_IMAGE=ghcr.io/trendyzima/blueski-continuity-gateway:ci
+          export D1_JOURNAL_STATE_HOST_DIR="$D1_STATE_DIR"
           export INGEST_UID=10001 INGEST_GID=10001 D1_JOURNAL_UID=10002 D1_JOURNAL_GID=10002
           export D1_JOURNAL_ACCESS_CLIENT_ID_FILE="$D1_ID_FILE"
           export D1_JOURNAL_ACCESS_CLIENT_SECRET_FILE="$D1_SECRET_FILE"
@@ -109,7 +112,26 @@ jobs:
           export CLOUDFLARE_TUNNEL_CONFIG_FILE="$TUNNEL_CONFIG_FILE"
           export CLOUDFLARE_TUNNEL_CREDENTIALS_FILE="$TUNNEL_CREDENTIALS_FILE"
           docker compose -f docker-compose.yml config --format json > /tmp/testagram-video-ingest-compose.json
-          docker compose -f docker-compose.yml build d1-journal video-feed-ingest
+          docker build --pull -f cmd/d1-journal/Dockerfile -t "$D1_JOURNAL_IMAGE" .
+          docker compose -f docker-compose.yml up -d d1-journal
+          journal_ready=0
+          for attempt in $(seq 1 20); do
+            if docker compose -f docker-compose.yml exec -T d1-journal wget -q -O /dev/null http://127.0.0.1:8791/readyz; then
+              journal_ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [[ "$journal_ready" != "1" ]]; then
+            docker compose -f docker-compose.yml logs d1-journal
+            echo "::error::D1 journal did not become ready on its isolated private network."
+            exit 1
+          fi
+          if [[ -n "$(docker compose -f docker-compose.yml port d1-journal 8791 2>/dev/null || true)" ]]; then
+            echo "::error::D1 journal must not publish a host port."
+            exit 1
+          fi
+          docker compose -f docker-compose.yml down --remove-orphans
           python3 - <<'PY'
           import json
           config=json.load(open("/tmp/testagram-video-ingest-compose.json", encoding="utf-8"))
