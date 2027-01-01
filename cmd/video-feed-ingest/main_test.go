@@ -136,7 +136,7 @@ func TestAccessCredentialsAndNonceRejectUnauthorizedAndReplay(t *testing.T) {
 	if !s.authenticate(r, body, now) {
 		t.Fatal("valid Access service token rejected")
 	}
-	if s.authenticate(r, now) {
+	if s.authenticate(r, body, now) {
 		t.Fatal("replayed nonce accepted")
 	}
 	r2 := accessRequest(s, body, now, "nonce-223456789012345")
@@ -151,7 +151,7 @@ func TestAccessRejectsExpiredTimestamp(t *testing.T) {
 	now := time.Now()
 	body := []byte("{}")
 	r := accessRequest(s, body, now.Add(-signatureSkew-time.Second), "nonce-123456789012345")
-	if s.authenticate(r, now) {
+	if s.authenticate(r, body, now) {
 		t.Fatal("expired timestamp accepted")
 	}
 }
