@@ -535,11 +535,15 @@ func TestBloggerGrantCommandLifetimeMatchesBoundedJournalRetention(t *testing.T)
 
 func TestJournalRejectsInvalidHMACSignature(t *testing.T) {
 	store, err := openJournal(filepath.Join(t.TempDir(), "state.json"))
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer store.Close()
 	now := time.Now().UTC()
 	body, err := json.Marshal(testInput(now))
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	req := accessRequest(t, http.MethodPost, "/v1/journal/commands", body, "nonce_bad_hmac_123456", now)
 	req.Header.Set("X-Testagram-Signature", strings.Repeat("0", 64))
 	recorder := httptest.NewRecorder()
