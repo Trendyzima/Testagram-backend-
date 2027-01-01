@@ -22,7 +22,7 @@ import (
 
 const (
 	maxBloggerPublishRequestBytes = 128 << 10
-	maxBloggerPublishResponseBytes = 32 << 10
+	maxBloggerPublishResponseBytes = 256 << 10
 	maxBloggerPublishTokenBytes = 4096
 	maxBloggerPublishTitleBytes = 300
 	maxBloggerPublishContentBytes = 100_000
@@ -234,6 +234,7 @@ func (s *Server) publishToBlogger(ctx context.Context, input bloggerPublishReque
 	if input.SourcePostID != "" {
 		post, found, lookupErr := s.getBloggerPost(ctx, input.AccessToken, input.BlogID, input.SourcePostID)
 		if lookupErr != nil || !found {
+			if lookupErr != nil { clearBloggerPublishState(statePath) }
 			return bloggerPublishReceipt{PublishStatus: "unknown", FailureStage: "provider", Error: "source post could not be verified"}, http.StatusBadGateway
 		}
 		if post.Blog.ID != "" && post.Blog.ID != input.BlogID {
@@ -246,17 +247,20 @@ func (s *Server) publishToBlogger(ctx context.Context, input bloggerPublishReque
 		}
 		if err := s.bloggerRequest(ctx, input.AccessToken, http.MethodPatch,
 			"blogs/"+url.PathEscape(input.BlogID)+"/posts/"+url.PathEscape(input.SourcePostID), patch, &post); err != nil {
+			if !isAmbiguousBloggerError(err) { clearBloggerPublishState(statePath) }
 			return classifyBloggerPublishError(err)
 		}
 		if !input.Draft {
 			if err := s.bloggerRequest(ctx, input.AccessToken, http.MethodPost,
 				"blogs/"+url.PathEscape(input.BlogID)+"/posts/"+url.PathEscape(input.SourcePostID)+"/publish", nil, &post); err != nil {
+				if !isAmbiguousBloggerError(err) { clearBloggerPublishState(statePath) }
 				return classifyBloggerPublishError(err)
 			}
 		}
 	} else {
 		existing, found, scanErr := s.findBloggerOperation(ctx, input.AccessToken, input.BlogID, input.IdempotencyKey)
 		if scanErr != nil {
+			clearBloggerPublishState(statePath)
 			return bloggerPublishReceipt{PublishStatus: "failed", FailureStage: "provider", Error: "complete duplicate scan could not be established"}, http.StatusBadGateway
 		}
 		if found {
@@ -272,6 +276,7 @@ func (s *Server) publishToBlogger(ctx context.Context, input bloggerPublishReque
 		var createdPost bloggerProviderPost
 		if err := s.bloggerRequest(ctx, input.AccessToken, http.MethodPost,
 			"blogs/"+url.PathEscape(input.BlogID)+"/posts/", post, &createdPost); err != nil {
+			if !isAmbiguousBloggerError(err) { clearBloggerPublishState(statePath) }
 			return classifyBloggerPublishError(err)
 		}
 		return s.completeBloggerPublishState(statePath, state, createdPost, input.Draft)
@@ -299,6 +304,13 @@ type bloggerProviderError struct {
 }
 
 func (e *bloggerProviderError) Error() string { return "Blogger provider request failed" }
+
+func isAmbiguousBloggerError(err error) bool {
+	var providerErr *bloggerProviderError
+	return errors.As(err, &providerErr) && providerErr.Ambiguous
+}
+
+func clearBloggerPublishState(path string) { _ = os.Remove(path) }
 
 func (s *Server) bloggerRequest(ctx context.Context, token, method, path string, payload any, target any) error {
 	var body io.Reader
@@ -369,6 +381,9 @@ func (s *Server) findBloggerOperation(ctx context.Context, token, blogID, key st
 			return match, false, err
 		}
 		for _, post := range listing.Items {
+			if post.Blog.ID != "" && post.Blog.ID != blogID {
+				return bloggerProviderPost{}, false, errors.New("Blogger returned a post bound to another blog")
+			}
 			if bloggerPostHasOperation(post, key) {
 				matches++
 				match = post
@@ -397,12 +412,8 @@ func bloggerPostHasOperation(post bloggerProviderPost, key string) bool {
 }
 
 func (s *Server) completeBloggerPublishState(path string, state bloggerPublishState, post bloggerProviderPost, draft bool) (bloggerPublishReceipt, int) {
-	if !bloggerPostIDPattern.MatchString(post.ID) || (post.Blog.ID != "" && post.Blog.ID != strings.TrimSpace(stateBlogIDFromHash(state.BlogHash))) {
-		// The blog hash is deliberately non-reversible; verify blog binding at
-		// each provider read before this point and require a numeric post ID.
-		if !bloggerPostIDPattern.MatchString(post.ID) {
-			return bloggerPublishReceipt{PublishStatus: "unknown", Error: "Blogger returned an invalid post identity"}, http.StatusBadGateway
-		}
+	if !bloggerPostIDPattern.MatchString(post.ID) {
+		return bloggerPublishReceipt{PublishStatus: "unknown", Error: "Blogger returned an invalid post identity"}, http.StatusBadGateway
 	}
 	parsed, err := url.Parse(post.URL)
 	if !draft && (err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || parsed.Password != "" || parsed.Port() != "") {
@@ -420,54 +431,52 @@ func (s *Server) completeBloggerPublishState(path string, state bloggerPublishSt
 	return bloggerPublishReceipt{ID: post.ID, URL: post.URL, Title: post.Title, Draft: draft, Published: !draft, PublishStatus: "succeeded"}, http.StatusOK
 }
 
-func stateBlogIDFromHash(hash string) string { return hash }
 
 func createBloggerPublishState(path string, state bloggerPublishState) (bool, bloggerPublishState, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return false, bloggerPublishState{}, err
-	}
-	raw, err := json.Marshal(state)
-	if err != nil {
-		return false, bloggerPublishState{}, err
-	}
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if errors.Is(err, os.ErrExist) {
-		existingRaw, readErr := os.ReadFile(path)
-		if readErr != nil {
-			return false, bloggerPublishState{}, readErr
-		}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil { return false, bloggerPublishState{}, err }
+	entries, err := os.ReadDir(dir)
+	if err != nil { return false, bloggerPublishState{}, err }
+	active := 0
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") { continue }
+		entryPath := filepath.Join(dir, entry.Name())
+		raw, readErr := os.ReadFile(entryPath)
+		if readErr != nil { return false, bloggerPublishState{}, readErr }
 		var existing bloggerPublishState
-		if json.Unmarshal(existingRaw, &existing) != nil {
-			return false, bloggerPublishState{}, errors.New("invalid publisher operation state")
+		if json.Unmarshal(raw, &existing) != nil { return false, bloggerPublishState{}, errors.New("invalid publisher operation state") }
+		if existing.Status == "completed" && time.Since(existing.UpdatedAt) > 30*24*time.Hour {
+			_ = os.Remove(entryPath)
+			continue
 		}
-		return false, existing, nil
+		active++
 	}
-	if err != nil {
+	if active >= 10000 { return false, bloggerPublishState{}, errors.New("publisher operation state capacity reached") }
+	raw, err := json.Marshal(state)
+	if err != nil { return false, bloggerPublishState{}, err }
+	tmp, err := os.CreateTemp(dir, ".publish-state-*.tmp")
+	if err != nil { return false, bloggerPublishState{}, err }
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if err := tmp.Chmod(0600); err != nil { tmp.Close(); return false, bloggerPublishState{}, err }
+	if _, err := tmp.Write(raw); err != nil { tmp.Close(); return false, bloggerPublishState{}, err }
+	if err := tmp.Sync(); err != nil { tmp.Close(); return false, bloggerPublishState{}, err }
+	if err := tmp.Close(); err != nil { return false, bloggerPublishState{}, err }
+	if err := os.Link(tmpName, path); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			existingRaw, readErr := os.ReadFile(path)
+			if readErr != nil { return false, bloggerPublishState{}, readErr }
+			var existing bloggerPublishState
+			if json.Unmarshal(existingRaw, &existing) != nil { return false, bloggerPublishState{}, errors.New("invalid publisher operation state") }
+			return false, existing, nil
+		}
 		return false, bloggerPublishState{}, err
 	}
-	if _, err := file.Write(raw); err != nil {
-		file.Close()
-		os.Remove(path)
-		return false, bloggerPublishState{}, err
-	}
-	if err := file.Sync(); err != nil {
-		file.Close()
-		os.Remove(path)
-		return false, bloggerPublishState{}, err
-	}
-	if err := file.Close(); err != nil {
-		os.Remove(path)
-		return false, bloggerPublishState{}, err
-	}
-	dir, err := os.Open(filepath.Dir(path))
-	if err != nil {
-		return false, bloggerPublishState{}, err
-	}
-	err = dir.Sync()
-	closeErr := dir.Close()
-	if err != nil || closeErr != nil {
-		return false, bloggerPublishState{}, errors.New("publisher state directory sync failed")
-	}
+	directory, err := os.Open(dir)
+	if err != nil { return false, bloggerPublishState{}, err }
+	err = directory.Sync()
+	closeErr := directory.Close()
+	if err != nil || closeErr != nil { return false, bloggerPublishState{}, errors.New("publisher state directory sync failed") }
 	return true, state, nil
 }
 
