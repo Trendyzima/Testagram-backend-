@@ -205,7 +205,7 @@ class BloggerPublishRelayReleaseBoundaryTests(unittest.TestCase):
         self.assertIn("force_wake", self.workflow)
 
     def test_blogger_publish_relay_is_disabled_by_default_and_uses_dedicated_service_secrets(self):
-        self.assertIn("BLOGGER_PUBLISH_RELAY_ENABLED: \${{ vars.BLOGGER_PUBLISH_RELAY_ENABLED || 'false' }}", self.workflow)
+        self.assertIn("BLOGGER_PUBLISH_RELAY_ENABLED: ${{ vars.BLOGGER_PUBLISH_RELAY_ENABLED || 'false' }}", self.workflow)
         for name in ("BLOGGER_PUBLISH_ACCESS_CLIENT_ID", "BLOGGER_PUBLISH_ACCESS_CLIENT_SECRET", "BLOGGER_PUBLISH_HMAC_KEY"):
             self.assertIn(name, self.workflow)
         self.assertIn('if [[ "$BLOGGER_PUBLISH_RELAY_ENABLED" == "true" ]]; then', self.workflow)
