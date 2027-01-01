@@ -146,8 +146,8 @@ func validBloggerPublishRequest(input bloggerPublishRequest) bool {
 		len(input.AccessToken) == 0 || len(input.AccessToken) > maxBloggerPublishTokenBytes || strings.ContainsAny(input.AccessToken, " \t\r\n") ||
 		strings.TrimSpace(input.Title) == "" || len(input.Title) > maxBloggerPublishTitleBytes ||
 		strings.TrimSpace(input.Content) == "" || len(input.Content) > maxBloggerPublishContentBytes ||
-		len(input.Labels) > maxBloggerPublishLabels || len(input.CustomMetadata) == 0 ||
-		len(input.CustomMetadata) > maxBloggerPublishMetadataBytes ||
+		len(input.Labels) > maxBloggerPublishLabels || bloggerPublishMarkerFromLabels(input.Labels) == "" ||
+		len(input.CustomMetadata) == 0 || len(input.CustomMetadata) > maxBloggerPublishMetadataBytes ||
 		(input.SourcePostID != "" && !bloggerPostIDPattern.MatchString(input.SourcePostID)) {
 		return false
 	}
