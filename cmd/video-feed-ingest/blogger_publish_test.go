@@ -164,12 +164,12 @@ func TestBloggerPublishDuplicateScanUsesDocumentedLabelsWithoutCustomMetadata(t 
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"items": []any{map[string]any{
-				"id": "987654321098766",
-				"url": "https://example.blogspot.com/2027/01/label-recovery.html",
-				"title": "Label recovery",
+				"id":        "987654321098766",
+				"url":       "https://example.blogspot.com/2027/01/label-recovery.html",
+				"title":     "Label recovery",
 				"published": time.Now().UTC().Format(time.RFC3339),
-				"labels": []string{marker},
-				"blog": map[string]string{"id": publishTestBlogID},
+				"labels":    []string{marker},
+				"blog":      map[string]string{"id": publishTestBlogID},
 			}},
 		})
 	}))
