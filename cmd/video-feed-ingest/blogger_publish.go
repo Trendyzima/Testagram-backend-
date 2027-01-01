@@ -32,6 +32,7 @@ type bloggerPublishRequest struct {
 	Labels         []string `json:"labels"`
 	Draft          bool     `json:"draft"`
 	CustomMetadata string   `json:"custom_metadata,omitempty"`
+	SourcePostID   string   `json:"source_post_id,omitempty"`
 }
 
 type bloggerPublishPost struct {
@@ -40,6 +41,9 @@ type bloggerPublishPost struct {
 	Title        string          `json:"title"`
 	Blog         struct { ID string `json:"id"` } `json:"blog"`
 	CustomMetadata string        `json:"customMetaData"`
+	Status         string          `json:"status"`
+	Published      string          `json:"published"`
+	Content        string          `json:"content"`
 }
 
 type bloggerPublishList struct {
@@ -148,6 +152,98 @@ func (s *Server) findBloggerPublishDuplicate(ctx context.Context, input bloggerP
 	return nil, errors.New("Blogger duplicate preflight exceeded its 10,000-post safety bound")
 }
 
+func (s *Server) updateAndMaybePublishBloggerDraft(ctx context.Context, input bloggerPublishRequest, customMetadata string) (*bloggerPublishPost, int, string) {
+	detailPath := "/blogs/" + url.PathEscape(input.BlogID) + "/posts/" + url.PathEscape(input.SourcePostID)
+	detail, err := s.bloggerPublishRequest(ctx, http.MethodGet, detailPath, input.AccessToken, nil)
+	if err != nil {
+		return nil, http.StatusBadGateway, "unknown"
+	}
+	detailBody, readErr := io.ReadAll(io.LimitReader(detail.Body, 1<<20+1))
+	detail.Body.Close()
+	if readErr != nil || len(detailBody) > 1<<20 {
+		return nil, http.StatusBadGateway, "unknown"
+	}
+	if detail.StatusCode == http.StatusTooManyRequests {
+		return nil, http.StatusTooManyRequests, "failed"
+	}
+	if detail.StatusCode == http.StatusNotFound {
+		return nil, http.StatusNotFound, "failed"
+	}
+	if detail.StatusCode < 200 || detail.StatusCode >= 300 {
+		return nil, http.StatusBadGateway, "unknown"
+	}
+	var existing bloggerPublishPost
+	if json.Unmarshal(detailBody, &existing) != nil || existing.ID != input.SourcePostID ||
+		(existing.Blog.ID != "" && existing.Blog.ID != input.BlogID) ||
+		(existing.Status != "" && !strings.EqualFold(existing.Status, "DRAFT")) ||
+		(existing.Status == "" && existing.Published != "") {
+		return nil, http.StatusConflict, "failed"
+	}
+	patchBody, err := json.Marshal(map[string]any{
+		"id": input.SourcePostID,
+		"blog": map[string]string{"id": input.BlogID},
+		"title": strings.TrimSpace(input.Title),
+		"content": input.Content,
+		"labels": input.Labels,
+		"customMetaData": customMetadata,
+	})
+	if err != nil {
+		return nil, http.StatusBadRequest, "failed"
+	}
+	patched, err := s.bloggerPublishRequest(ctx, http.MethodPatch, detailPath, input.AccessToken, patchBody)
+	if err != nil {
+		return nil, http.StatusBadGateway, "unknown"
+	}
+	patchedBody, readErr := io.ReadAll(io.LimitReader(patched.Body, 1<<20+1))
+	patched.Body.Close()
+	if readErr != nil || len(patchedBody) > 1<<20 {
+		return nil, http.StatusBadGateway, "unknown"
+	}
+	if patched.StatusCode == http.StatusTooManyRequests {
+		return nil, http.StatusTooManyRequests, "failed"
+	}
+	if patched.StatusCode < 200 || patched.StatusCode >= 300 {
+		status := patched.StatusCode
+		if status >= 500 || status == http.StatusRequestTimeout {
+			return nil, http.StatusBadGateway, "unknown"
+		}
+		return nil, status, "failed"
+	}
+	var post bloggerPublishPost
+	if json.Unmarshal(patchedBody, &post) != nil || post.ID != input.SourcePostID ||
+		(post.Blog.ID != "" && post.Blog.ID != input.BlogID) {
+		return nil, http.StatusBadGateway, "unknown"
+	}
+	if input.Draft {
+		return &post, http.StatusOK, "succeeded"
+	}
+	publishPath := detailPath + "/publish"
+	published, err := s.bloggerPublishRequest(ctx, http.MethodPost, publishPath, input.AccessToken, nil)
+	if err != nil {
+		return nil, http.StatusBadGateway, "unknown"
+	}
+	publishedBody, readErr := io.ReadAll(io.LimitReader(published.Body, 1<<20+1))
+	published.Body.Close()
+	if readErr != nil || len(publishedBody) > 1<<20 {
+		return nil, http.StatusBadGateway, "unknown"
+	}
+	if published.StatusCode == http.StatusTooManyRequests {
+		return nil, http.StatusTooManyRequests, "failed"
+	}
+	if published.StatusCode < 200 || published.StatusCode >= 300 {
+		status := published.StatusCode
+		if status >= 500 || status == http.StatusRequestTimeout {
+			return nil, http.StatusBadGateway, "unknown"
+		}
+		return nil, status, "failed"
+	}
+	if json.Unmarshal(publishedBody, &post) != nil || post.ID != input.SourcePostID ||
+		(post.Blog.ID != "" && post.Blog.ID != input.BlogID) || post.URL == "" {
+		return nil, http.StatusBadGateway, "unknown"
+	}
+	return &post, http.StatusOK, "succeeded"
+}
+
 func (s *Server) handleBloggerPublish(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost || r.URL.Path != bloggerPublishPath {
 		http.NotFound(w, r)
@@ -170,7 +266,7 @@ func (s *Server) handleBloggerPublish(w http.ResponseWriter, r *http.Request) {
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&input) != nil || decoder.Decode(&struct{}{}) != io.EOF ||
-		!blogIDPattern.MatchString(input.BlogID) || !bloggerPublishKeyPattern.MatchString(input.IdempotencyKey) ||
+		!blogIDPattern.MatchString(input.BlogID) || (input.SourcePostID != "" && !blogIDPattern.MatchString(input.SourcePostID)) || !bloggerPublishKeyPattern.MatchString(input.IdempotencyKey) ||
 		len(input.AccessToken) < 20 || len(input.AccessToken) > 4096 ||
 		strings.TrimSpace(input.Title) == "" || len(input.Title) > 300 ||
 		strings.TrimSpace(input.Content) == "" || len(input.Content) > 100000 ||
@@ -208,6 +304,15 @@ func (s *Server) handleBloggerPublish(w http.ResponseWriter, r *http.Request) {
 	}
 	if duplicate != nil {
 		writeJSON(w, http.StatusOK, bloggerPublishResult{ID: duplicate.ID, URL: duplicate.URL, Title: duplicate.Title, Draft: input.Draft, Published: !input.Draft, PublishStatus: "succeeded", Duplicate: true})
+		return
+	}
+	if input.SourcePostID != "" {
+		post, status, publishStatus := s.updateAndMaybePublishBloggerDraft(ctx, input, customMetadata)
+		if post == nil {
+			writeJSON(w, status, map[string]any{"publishStatus": publishStatus, "failureStage": "provider", "error": "Blogger media draft could not be safely updated or published"})
+			return
+		}
+		writeJSON(w, http.StatusOK, bloggerPublishResult{ID: post.ID, URL: post.URL, Title: post.Title, Draft: input.Draft, Published: !input.Draft, PublishStatus: "succeeded"})
 		return
 	}
 
