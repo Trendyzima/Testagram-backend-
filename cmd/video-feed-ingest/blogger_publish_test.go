@@ -238,3 +238,27 @@ func TestBloggerPublishRejectsInvalidMetadataAndAccessSignature(t *testing.T) {
 	s.Handler().ServeHTTP(w, request)
 	if w.Code != http.StatusUnauthorized { t.Fatalf("invalid signature status=%d", w.Code) }
 }
+
+
+func TestBloggerPublishRejectsOperationKeyReusedForDifferentPayload(t *testing.T) {
+	input := publishTestInput()
+	var inserts atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{}})
+			return
+		}
+		inserts.Add(1)
+		_ = json.NewEncoder(w).Encode(providerPost(input))
+	}))
+	defer provider.Close()
+	srv := newPublishTestServer(t, filepath.Join(t.TempDir(), "publisher-state"), nil)
+	srv.bloggerPublishClient = rewriteBloggerOriginClient(provider.Client(), provider.URL)
+	first := servePublish(srv, input)
+	if first.Code != http.StatusOK { t.Fatalf("first publish status=%d body=%s", first.Code, first.Body.String()) }
+	changed := input
+	changed.Title = "Different payload under the same key"
+	second := servePublish(srv, changed)
+	if second.Code != http.StatusConflict { t.Fatalf("changed payload status=%d body=%s", second.Code, second.Body.String()) }
+	if inserts.Load() != 1 { t.Fatalf("provider inserts=%d, want one", inserts.Load()) }
+}
