@@ -465,8 +465,11 @@ jobs:
           relay_key_file="$RUNNER_TEMP/blueski-federation-relay-hmac-key"
           relay_id_file="$RUNNER_TEMP/blueski-federation-relay-access-id"
           relay_secret_file="$RUNNER_TEMP/blueski-federation-relay-access-secret"
+          blogger_publish_id_file="$RUNNER_TEMP/blueski-blogger-publish-access-id"
+          blogger_publish_secret_file="$RUNNER_TEMP/blueski-blogger-publish-access-secret"
+          blogger_publish_hmac_file="$RUNNER_TEMP/blueski-blogger-publish-hmac-key"
           env_file="$RUNNER_TEMP/blueski-video-ingest.env"
-          trap 'rm -f "$video_id_file" "$video_secret_file" "$video_hmac_file" "$journal_id_file" "$journal_secret_file" "$journal_hmac_file" "$tunnel_credentials_file" "$tunnel_config_file" "$relay_key_file" "$relay_id_file" "$relay_secret_file" "$env_file"' EXIT
+          trap 'rm -f "$video_id_file" "$video_secret_file" "$video_hmac_file" "$journal_id_file" "$journal_secret_file" "$journal_hmac_file" "$tunnel_credentials_file" "$tunnel_config_file" "$relay_key_file" "$relay_id_file" "$relay_secret_file" "$blogger_publish_id_file" "$blogger_publish_secret_file" "$blogger_publish_hmac_file" "$env_file"' EXIT
           printf '%s' "$VIDEO_INGEST_ACCESS_CLIENT_ID" > "$video_id_file"
           printf '%s' "$VIDEO_INGEST_ACCESS_CLIENT_SECRET" > "$video_secret_file"
           printf '%s' "$VIDEO_INGEST_HMAC_KEY" > "$video_hmac_file"
@@ -489,6 +492,12 @@ jobs:
             printf '%s' "$FEDERATION_RELAY_ACCESS_CLIENT_SECRET" > "$relay_secret_file"
             chmod 0600 "$relay_key_file" "$relay_id_file" "$relay_secret_file"
           fi
+          if [[ "$BLOGGER_PUBLISH_RELAY_ENABLED" == "true" ]]; then
+            printf '%s' "$BLOGGER_PUBLISH_ACCESS_CLIENT_ID" > "$blogger_publish_id_file"
+            printf '%s' "$BLOGGER_PUBLISH_ACCESS_CLIENT_SECRET" > "$blogger_publish_secret_file"
+            printf '%s' "$BLOGGER_PUBLISH_HMAC_KEY" > "$blogger_publish_hmac_file"
+            chmod 0600 "$blogger_publish_id_file" "$blogger_publish_secret_file" "$blogger_publish_hmac_file"
+          fi
           cat > "$env_file" <<EOF
           VIDEO_INGEST_IMAGE=$VIDEO_IMAGE_REF
           D1_JOURNAL_IMAGE=$JOURNAL_IMAGE_REF
@@ -510,8 +519,15 @@ jobs:
           FEDERATION_RELAY_ENABLED=$FEDERATION_RELAY_ENABLED
           FEDERATION_RELAY_HMAC_KEY_HOST_FILE=/data/blueski-video-ingest/federation_relay_hmac_key
           FEDERATION_RELAY_ACCESS_CLIENT_ID_HOST_FILE=/data/blueski-video-ingest/federation_relay_access_client_id
-          FEDERATION_RELAY_ACCESS_CLIENT_SECRET_HOST_FILE=/data/blueski-video-ingest/federation_relay_access_client_secret
+          BLOGGER_PUBLISH_RELAY_ENABLED=$BLOGGER_PUBLISH_RELAY_ENABLED
           EOF
+          if [[ "$BLOGGER_PUBLISH_RELAY_ENABLED" == "true" ]]; then
+            cat >> "$env_file" <<EOF
+          BLOGGER_PUBLISH_ACCESS_CLIENT_ID_HOST_FILE=/data/blueski-blogger-publish/access_client_id
+          BLOGGER_PUBLISH_ACCESS_CLIENT_SECRET_HOST_FILE=/data/blueski-blogger-publish/access_client_secret
+          BLOGGER_PUBLISH_HMAC_KEY_HOST_FILE=/data/blueski-blogger-publish/hmac_key
+          EOF
+          fi
           chmod 0600 "$env_file"
           instabox cp "$video_id_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/access_client_id"
           instabox cp "$video_secret_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/access_client_secret"
@@ -526,6 +542,11 @@ jobs:
             instabox cp "$relay_id_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/federation_relay_access_client_id"
             instabox cp "$relay_secret_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/federation_relay_access_client_secret"
           fi
+          if [[ "$BLOGGER_PUBLISH_RELAY_ENABLED" == "true" ]]; then
+            instabox cp "$blogger_publish_id_file" "$INSTABOX_MACHINE_NAME:/data/blueski-blogger-publish/access_client_id"
+            instabox cp "$blogger_publish_secret_file" "$INSTABOX_MACHINE_NAME:/data/blueski-blogger-publish/access_client_secret"
+            instabox cp "$blogger_publish_hmac_file" "$INSTABOX_MACHINE_NAME:/data/blueski-blogger-publish/hmac_key"
+          fi
           instabox cp "$env_file" "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/.env"
           instabox cp docker-compose.yml "$INSTABOX_MACHINE_NAME:/data/blueski-video-ingest/docker-compose.yml"
           instabox exec "$INSTABOX_MACHINE_NAME" -- bash -lc '
@@ -537,6 +558,12 @@ jobs:
               [[ -f "$path" && ! -L "$path" ]] || { echo "Unsafe optional federation relay secret file: $file"; exit 1; }
             done
             chmod 0400 /data/blueski-video-ingest/federation_relay_hmac_key /data/blueski-video-ingest/federation_relay_access_client_id /data/blueski-video-ingest/federation_relay_access_client_secret
+            if [[ "$BLOGGER_PUBLISH_RELAY_ENABLED" == "true" ]]; then
+              for file in /data/blueski-blogger-publish/access_client_id /data/blueski-blogger-publish/access_client_secret /data/blueski-blogger-publish/hmac_key; do
+                [[ -f "$file" && ! -L "$file" ]] || { echo "Missing or unsafe Blogger publishing relay secret file."; exit 1; }
+              done
+              chmod 0400 /data/blueski-blogger-publish/access_client_id /data/blueski-blogger-publish/access_client_secret /data/blueski-blogger-publish/hmac_key
+            fi
             chmod 0600 /data/blueski-video-ingest/.env /data/blueski-video-ingest/docker-compose.yml
             docker compose --env-file /data/blueski-video-ingest/.env -f /data/blueski-video-ingest/docker-compose.yml config --quiet
           '
