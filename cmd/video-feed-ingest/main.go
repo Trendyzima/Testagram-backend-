@@ -393,6 +393,7 @@ type Server struct {
 	client     *http.Client
 	fetchBase  string
 	sem        chan struct{}
+	publishSem chan struct{}
 	nonceStore *nonceStore
 	jobMu      sync.Mutex
 	rateMu     sync.Mutex
@@ -408,6 +409,27 @@ type Server struct {
 func NewServer(cfg Config) (*Server, error) {
 	if cfg.AccessClientID == "" || len(cfg.AccessClientSecret) < 20 || len(cfg.HMACSecret) < 32 {
 		return nil, errors.New("video ingest requires HMAC and dedicated Cloudflare Access credentials")
+	}
+	if cfg.BloggerPublishRelayEnabled {
+		if cfg.BloggerPublishAccessClientID == "" || len(cfg.BloggerPublishAccessClientSecret) < 20 || len(cfg.BloggerPublishHMACSecret) < 32 {
+			return nil, errors.New("Blogger publish relay requires its own HMAC key and dedicated Cloudflare Access credentials")
+		}
+		if subtle.ConstantTimeCompare([]byte(cfg.BloggerPublishAccessClientID), []byte(cfg.AccessClientID)) == 1 ||
+			subtle.ConstantTimeCompare([]byte(cfg.BloggerPublishAccessClientSecret), []byte(cfg.AccessClientSecret)) == 1 {
+			return nil, errors.New("Blogger publish Access credentials must be distinct from video-ingest credentials")
+		}
+		if hmac.Equal(cfg.BloggerPublishHMACSecret, cfg.HMACSecret) {
+			return nil, errors.New("Blogger publish HMAC key must be distinct from video-ingest HMAC key")
+		}
+		if cfg.FederationRelayEnabled {
+			if subtle.ConstantTimeCompare([]byte(cfg.BloggerPublishAccessClientID), []byte(cfg.FederationRelayAccessClientID)) == 1 ||
+				subtle.ConstantTimeCompare([]byte(cfg.BloggerPublishAccessClientSecret), []byte(cfg.FederationRelayAccessClientSecret)) == 1 {
+				return nil, errors.New("Blogger publish Access credentials must be distinct from Federation relay credentials")
+			}
+			if hmac.Equal(cfg.BloggerPublishHMACSecret, cfg.FederationRelayHMACSecret) {
+				return nil, errors.New("Blogger publish HMAC key must be distinct from Federation relay HMAC key")
+			}
+		}
 	}
 	if cfg.FeedBaseURL == "" {
 		cfg.FeedBaseURL = "https://www.blogger.com/feeds"
@@ -427,7 +449,7 @@ func NewServer(cfg Config) (*Server, error) {
 	server := &Server{
 		cfg: cfg, spool: spool, fetchBase: strings.TrimRight(cfg.FeedBaseURL, "/"), nonceStore: nonceStore,
 		client: &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }},
-		sem:    make(chan struct{}, 1), blogFetch: make(map[string]time.Time),
+		sem:    make(chan struct{}, 1), publishSem: make(chan struct{}, 4), blogFetch: make(map[string]time.Time),
 	}
 	if cfg.FederationRelayEnabled {
 		if len(cfg.FederationRelayHMACSecret) < 32 ||
