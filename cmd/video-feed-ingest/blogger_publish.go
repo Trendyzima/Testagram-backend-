@@ -317,7 +317,6 @@ func (s *Server) publishToBlogger(ctx context.Context, input bloggerPublishReque
 		}
 		return s.completeBloggerPublishState(statePath, state, createdPost, input.Draft)
 	}
-	return bloggerPublishReceipt{PublishStatus: "unknown", Error: "unreachable publish state"}, http.StatusInternalServerError
 }
 
 func classifyBloggerPublishError(err error) (bloggerPublishReceipt, int) {
