@@ -129,3 +129,52 @@ func TestHybridBloggerPublishFailsClosedWhenProviderPreflightIsRateLimited(t *te
 		t.Fatalf("expected provider rate-limit without insert, status=%d calls=%d body=%s", w.Code, calls, w.Body.String())
 	}
 }
+
+func TestHybridBloggerPublishFinalizesVerifiedMemberOwnedMediaDraft(t *testing.T) {
+	s := testServer(t)
+	methods := []string{}
+	s.client.Transport = bloggerPublishRoundTripper(func(r *http.Request) (*http.Response, error) {
+		methods = append(methods, r.Method+" "+r.URL.Path)
+		switch {
+		case r.Method == http.MethodGet && strings.Contains(r.URL.RawQuery, "maxResults=100"):
+			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"items":[]}`))}, nil
+		case r.Method == http.MethodGet:
+			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"id":"123456789012346","status":"DRAFT","blog":{"id":"123456789012345"}}`))}, nil
+		case r.Method == http.MethodPatch:
+			raw, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var payload map[string]any
+			if json.Unmarshal(raw, &payload) != nil {
+				t.Fatal("invalid Blogger draft patch payload")
+			}
+			var metadata map[string]any
+			if json.Unmarshal([]byte(payload["customMetaData"].(string)), &metadata) != nil ||
+				metadata["blueskiPublishKey"] != "blueski_operation_123456789" {
+				t.Fatal("shared operation key missing from media-draft metadata")
+			}
+			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"id":"123456789012346","status":"DRAFT","blog":{"id":"123456789012345"}}`))}, nil
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/publish"):
+			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"id":"123456789012346","status":"LIVE","url":"https://owner.blogspot.com/2027/01/media.html","title":"Media post","published":"2027-01-01T10:00:00Z","blog":{"id":"123456789012345"}}`))}, nil
+		default:
+			t.Fatalf("unexpected Blogger request: %s %s", r.Method, r.URL.String())
+			return nil, nil
+		}
+	})
+	input := validBloggerPublishRequest()
+	input.SourcePostID = "123456789012346"
+	r := signedPublishRequest(t, s, input, "publish-nonce-423456789")
+	w := httptest.NewRecorder()
+	s.handleBloggerPublish(w, r)
+	var result bloggerPublishResult
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &result) != nil ||
+		result.PublishStatus != "succeeded" || !result.Published || result.ID != input.SourcePostID {
+		t.Fatalf("expected verified media draft to publish through hybrid route, status=%d body=%s", w.Code, w.Body.String())
+	}
+	if len(methods) != 4 || !strings.HasPrefix(methods[0], "GET ") ||
+		!strings.HasPrefix(methods[1], "GET ") || !strings.HasPrefix(methods[2], "PATCH ") ||
+		!strings.HasPrefix(methods[3], "POST ") {
+		t.Fatalf("unexpected media-draft request sequence: %#v", methods)
+	}
+}
