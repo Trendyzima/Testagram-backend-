@@ -394,8 +394,8 @@ type Server struct {
 }
 
 func NewServer(cfg Config) (*Server, error) {
-	if cfg.AccessClientID == "" || len(cfg.AccessClientSecret) < 20 {
-		return nil, errors.New("video ingest requires dedicated Cloudflare Access credentials")
+	if cfg.AccessClientID == "" || len(cfg.AccessClientSecret) < 20 || len(cfg.HMACSecret) < 32 {
+		return nil, errors.New("video ingest requires HMAC and dedicated Cloudflare Access credentials")
 	}
 	if cfg.FeedBaseURL == "" {
 		cfg.FeedBaseURL = "https://www.blogger.com/feeds"
