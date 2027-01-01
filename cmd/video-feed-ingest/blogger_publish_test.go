@@ -298,11 +298,11 @@ func TestHybridBloggerPublishRecoversLostInsertResponseAfterRelayRestart(t *test
 			items := []any{}
 			if created {
 				items = append(items, map[string]any{
-					"id": "123456789012349",
-					"url": "https://owner.blogspot.com/2027/01/recovered.html",
-					"title": input.Title,
+					"id":             "123456789012349",
+					"url":            "https://owner.blogspot.com/2027/01/recovered.html",
+					"title":          input.Title,
 					"customMetaData": string(metadata),
-					"blog": map[string]string{"id": input.BlogID},
+					"blog":           map[string]string{"id": input.BlogID},
 				})
 			}
 			payload, _ := json.Marshal(map[string]any{"items": items})
@@ -354,8 +354,8 @@ func TestHybridBloggerPublishDistinguishesProviderQuotaFromRelayCapacity(t *test
 		}
 		return &http.Response{
 			StatusCode: http.StatusTooManyRequests,
-			Header: make(http.Header),
-			Body: io.NopCloser(strings.NewReader(`{"error":{"message":"Blogger quota exceeded"}}`)),
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader(`{"error":{"message":"Blogger quota exceeded"}}`)),
 		}, nil
 	})
 	r := signedPublishRequest(t, s, validBloggerPublishRequest(), "publish-quota-nonce-123456")
@@ -383,11 +383,11 @@ func TestHybridBloggerPublishSerializesConcurrentSameOperationKey(t *testing.T) 
 			items := []any{}
 			if exists {
 				items = append(items, map[string]any{
-					"id": "123456789012348",
-					"url": "https://owner.blogspot.com/2027/01/concurrent.html",
-					"title": input.Title,
+					"id":             "123456789012348",
+					"url":            "https://owner.blogspot.com/2027/01/concurrent.html",
+					"title":          input.Title,
 					"customMetaData": string(metadata),
-					"blog": map[string]string{"id": input.BlogID},
+					"blog":           map[string]string{"id": input.BlogID},
 				})
 			}
 			payload, _ := json.Marshal(map[string]any{"items": items})
@@ -404,7 +404,10 @@ func TestHybridBloggerPublishSerializesConcurrentSameOperationKey(t *testing.T) 
 			`{"id":"123456789012348","url":"https://owner.blogspot.com/2027/01/concurrent.html","title":"A test post","blog":{"id":"123456789012345"}}`))}, nil
 	})
 
-	type outcome struct { status int; body string }
+	type outcome struct {
+		status int
+		body   string
+	}
 	outcomes := make(chan outcome, 2)
 	start := make(chan struct{})
 	var wg sync.WaitGroup
@@ -430,7 +433,9 @@ func TestHybridBloggerPublishSerializesConcurrentSameOperationKey(t *testing.T) 
 			t.Fatalf("concurrent same-key operation did not reconcile successfully: status=%d body=%s", result.status, result.body)
 		}
 		successes++
-		if decoded.Duplicate { duplicates++ }
+		if decoded.Duplicate {
+			duplicates++
+		}
 	}
 	if successes != 2 || duplicates != 1 || insertCalls != 1 {
 		t.Fatalf("expected one insert and one duplicate receipt, successes=%d duplicates=%d inserts=%d", successes, duplicates, insertCalls)
