@@ -178,3 +178,45 @@ func TestHybridBloggerPublishFinalizesVerifiedMemberOwnedMediaDraft(t *testing.T
 		t.Fatalf("unexpected media-draft request sequence: %#v", methods)
 	}
 }
+
+func TestBloggerPublishRejectsVideoIngestServiceCredentials(t *testing.T) {
+	s := testServer(t)
+	input := validBloggerPublishRequest()
+	body, err := json.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodPost, bloggerPublishPath, bytes.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	ts := fmtInt(time.Now().Unix())
+	nonce := "video-ingest-nonce-523456789"
+	r.Header.Set("X-Testagram-Timestamp", ts)
+	r.Header.Set("X-Testagram-Nonce", nonce)
+	r.Header.Set("X-Testagram-Signature", videoIngestRequestSignature(s.cfg.HMACSecret, r.Method, r.URL.Path, ts, nonce, body))
+	r.Header.Set("CF-Access-Client-Id", s.cfg.AccessClientID)
+	r.Header.Set("CF-Access-Client-Secret", s.cfg.AccessClientSecret)
+	w := httptest.NewRecorder()
+	s.handleBloggerPublish(w, r)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("video-ingest credentials must not authorize Blogger publishing, got %d", w.Code)
+	}
+}
+
+func TestVideoIngestRejectsBloggerPublishServiceCredentials(t *testing.T) {
+	s := testServer(t)
+	body := []byte(`{"job_id":"job_1234567890123456","blog_id":"123456789012345"}`)
+	r := httptest.NewRequest(http.MethodPost, "/v1/jobs", bytes.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	ts := fmtInt(time.Now().Unix())
+	nonce := "publish-route-nonce-623456789"
+	r.Header.Set("X-Testagram-Timestamp", ts)
+	r.Header.Set("X-Testagram-Nonce", nonce)
+	r.Header.Set("X-Testagram-Signature", videoIngestRequestSignature(s.cfg.BloggerPublishHMACSecret, r.Method, r.URL.Path, ts, nonce, body))
+	r.Header.Set("CF-Access-Client-Id", s.cfg.BloggerPublishAccessClientID)
+	r.Header.Set("CF-Access-Client-Secret", s.cfg.BloggerPublishAccessClientSecret)
+	w := httptest.NewRecorder()
+	s.handleJob(w, r)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("Blogger-publish credentials must not authorize video ingestion, got %d", w.Code)
+	}
+}
