@@ -135,7 +135,7 @@ func TestPublicSnapshotEndpointsRequireAccessAuthenticatedRequests(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := handlers(journal, testAccessClientID, testAccessClientSecret, nil, snapshots)
+	h := handlers(journal, testJournalHMACKey, testAccessClientID, testAccessClientSecret, nil, snapshots)
 	now := time.Now().UTC().Truncate(time.Second)
 	input := snapshotPutInput("public-posts:v1:20:1", now)
 	inputBody, err := json.Marshal(input)
