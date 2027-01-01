@@ -603,6 +603,7 @@ func TestSafeListenAddress(t *testing.T) {
 		{name: "wildcard denied by default", address: "0.0.0.0:8791", want: false},
 		{name: "wildcard allowed only with private-network opt-in", address: "0.0.0.0:8791", allowPrivateNetwork: true, want: true},
 		{name: "public IPv4 never allowed", address: "203.0.113.10:8791", allowPrivateNetwork: true, want: false},
+		{name: "IPv6 wildcard never allowed", address: "[::]:8791", allowPrivateNetwork: true, want: false},
 		{name: "hostname never allowed", address: "d1-journal:8791", allowPrivateNetwork: true, want: false},
 		{name: "malformed address rejected", address: ":8791", allowPrivateNetwork: true, want: false},
 	}
