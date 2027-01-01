@@ -303,6 +303,15 @@ func (s *Server) handleBloggerPublish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if duplicate != nil {
+		if input.SourcePostID != "" && !input.Draft && strings.EqualFold(duplicate.Status, "DRAFT") {
+			post, status, publishStatus := s.updateAndMaybePublishBloggerDraft(ctx, input, customMetadata)
+			if post == nil {
+				writeJSON(w, status, map[string]any{"publishStatus": publishStatus, "failureStage": "provider", "error": "Blogger media draft could not be safely finalized"})
+				return
+			}
+			writeJSON(w, http.StatusOK, bloggerPublishResult{ID: post.ID, URL: post.URL, Title: post.Title, Draft: false, Published: true, PublishStatus: "succeeded", Duplicate: true})
+			return
+		}
 		writeJSON(w, http.StatusOK, bloggerPublishResult{ID: duplicate.ID, URL: duplicate.URL, Title: duplicate.Title, Draft: input.Draft, Published: !input.Draft, PublishStatus: "succeeded", Duplicate: true})
 		return
 	}
