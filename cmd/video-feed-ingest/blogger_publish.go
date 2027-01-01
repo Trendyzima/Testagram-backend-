@@ -251,15 +251,12 @@ func (s *Server) publishToBlogger(ctx context.Context, input bloggerPublishReque
 			post, found, lookupErr := s.getBloggerPost(ctx, input.AccessToken, input.BlogID, input.SourcePostID)
 			if lookupErr != nil { return classifyBloggerPublishError(lookupErr) }
 			if found && (post.Blog.ID == "" || post.Blog.ID == input.BlogID) && bloggerPostHasOperation(post, input.IdempotencyKey) {
-				if !input.Draft && post.Published == "" {
-					if err := s.bloggerRequest(ctx, input.AccessToken, http.MethodPost, "blogs/"+url.PathEscape(input.BlogID)+"/posts/"+url.PathEscape(input.SourcePostID)+"/publish", nil, &post); err != nil { return classifyBloggerPublishError(err) }
-				}
-				return s.completeBloggerPublishState(statePath, state, post, input.Draft)
+				return s.reconcileExistingBloggerPost(ctx, input, statePath, state, post)
 			}
 		} else {
 			post, found, scanErr := s.findBloggerOperation(ctx, input.AccessToken, input.BlogID, input.IdempotencyKey)
 			if scanErr != nil { return classifyBloggerPublishError(scanErr) }
-			if found { return s.completeBloggerPublishState(statePath, state, post, input.Draft) }
+			if found { return s.reconcileExistingBloggerPost(ctx, input, statePath, state, post) }
 		}
 		return bloggerPublishReceipt{PublishStatus: "unknown", Error: "previous provider attempt requires reconciliation; no second insert was issued"}, http.StatusConflict
 	}
@@ -302,7 +299,7 @@ func (s *Server) publishToBlogger(ctx context.Context, input bloggerPublishReque
 			return classifyBloggerPublishError(scanErr)
 		}
 		if found {
-			return s.completeBloggerPublishState(statePath, state, existing, input.Draft)
+			return s.reconcileExistingBloggerPost(ctx, input, statePath, state, existing)
 		}
 		post := map[string]any{
 			"kind": "blogger#post", "title": input.Title, "content": input.Content,
@@ -448,6 +445,22 @@ func (s *Server) findBloggerOperation(ctx context.Context, token, blogID, key st
 		pageToken = listing.NextPageToken
 	}
 	return bloggerProviderPost{}, false, errors.New("Blogger duplicate scan exceeded its bounded page count")
+}
+
+func (s *Server) reconcileExistingBloggerPost(ctx context.Context, input bloggerPublishRequest, statePath string, state bloggerPublishState, post bloggerProviderPost) (bloggerPublishReceipt, int) {
+	if post.Blog.ID != "" && post.Blog.ID != input.BlogID {
+		return bloggerPublishReceipt{PublishStatus: "unknown", Error: "Blogger duplicate belongs to a different blog"}, http.StatusConflict
+	}
+	// A prior insert may have created a draft before the publish call completed.
+	// Reconcile the provider's actual state before persisting the terminal receipt.
+	if !input.Draft && post.Published == "" {
+		if err := s.bloggerRequest(ctx, input.AccessToken, http.MethodPost,
+			"blogs/"+url.PathEscape(input.BlogID)+"/posts/"+url.PathEscape(post.ID)+"/publish", nil, &post); err != nil {
+			return classifyBloggerPublishError(err)
+		}
+	}
+	actualDraft := input.Draft && post.Published == ""
+	return s.completeBloggerPublishState(statePath, state, post, actualDraft)
 }
 
 func bloggerPostHasOperation(post bloggerProviderPost, key string) bool {
