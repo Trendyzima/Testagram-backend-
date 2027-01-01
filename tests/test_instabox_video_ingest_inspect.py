@@ -182,5 +182,40 @@ class InstaBoxVideoIngestInspectionTests(unittest.TestCase):
         self.assertNotIn("provider-error-body-must-not-be-logged", error.getvalue())
 
 
+
+class BloggerPublishRelayReleaseBoundaryTests(unittest.TestCase):
+    def setUp(self):
+        self.workflow = (ROOT / ".github/workflows/instabox-video-ingest-wake.yml").read_text(encoding="utf-8")
+
+    def test_successful_image_publication_does_not_auto_wake_or_deploy_production_vps(self):
+        release = self.workflow.split('if [[ "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then', 1)[1]
+        release = release.split('if [[ "$GITHUB_EVENT_NAME" == "repository_dispatch" ]]; then', 1)[0]
+        self.assertIn("automatic production VPS deployment is disabled", release)
+        self.assertIn('echo "pending=false" >> "$GITHUB_OUTPUT"', release)
+        self.assertNotIn('echo "pending=true" >> "$GITHUB_OUTPUT"', release)
+        self.assertNotIn('echo "force_wake=true" >> "$GITHUB_OUTPUT"', release)
+        self.assertIn("if: needs.check.outputs.pending == 'true'", self.workflow)
+
+    def test_main_signed_quota_wake_and_manual_dispatch_remain_separate_authorized_paths(self):
+        dispatch = self.workflow.split('if [[ "$GITHUB_EVENT_NAME" == "repository_dispatch" ]]; then', 1)[1]
+        dispatch = dispatch.split('status="$(curl', 1)[0]
+        self.assertIn('echo "pending=true" >> "$GITHUB_OUTPUT"', dispatch)
+        self.assertIn('echo "source=dispatch" >> "$GITHUB_OUTPUT"', dispatch)
+        self.assertIn('github.event_name == \'workflow_dispatch\'', self.workflow)
+        self.assertIn("force_wake", self.workflow)
+
+    def test_blogger_publish_relay_is_disabled_by_default_and_uses_dedicated_service_secrets(self):
+        self.assertIn("BLOGGER_PUBLISH_RELAY_ENABLED: \${{ vars.BLOGGER_PUBLISH_RELAY_ENABLED || 'false' }}", self.workflow)
+        for name in ("BLOGGER_PUBLISH_ACCESS_CLIENT_ID", "BLOGGER_PUBLISH_ACCESS_CLIENT_SECRET", "BLOGGER_PUBLISH_HMAC_KEY"):
+            self.assertIn(name, self.workflow)
+        self.assertIn('if [[ "$BLOGGER_PUBLISH_RELAY_ENABLED" == "true" ]]; then', self.workflow)
+        self.assertIn("BLOGGER_PUBLISH_ACCESS_CLIENT_ID_HOST_FILE=/data/blueski-blogger-publish/access_client_id", self.workflow)
+        self.assertIn("BLOGGER_PUBLISH_ACCESS_CLIENT_SECRET_HOST_FILE=/data/blueski-blogger-publish/access_client_secret", self.workflow)
+        self.assertIn("BLOGGER_PUBLISH_HMAC_KEY_HOST_FILE=/data/blueski-blogger-publish/hmac_key", self.workflow)
+        for forbidden in ("BLOGGER_PUBLISH_ACCESS_TOKEN", "BLOGGER_PUBLISH_POST_CONTENT", "BLOGGER_PUBLISH_REFRESH_TOKEN"):
+            self.assertNotIn(forbidden, self.workflow)
+
+
+
 if __name__ == "__main__":
     unittest.main()
