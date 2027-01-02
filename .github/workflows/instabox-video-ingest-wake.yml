@@ -722,7 +722,7 @@ jobs:
             if command -v journalctl >/dev/null 2>&1; then
               journalctl --vacuum-time=7d || true
             fi
-            # Only stale temporary files carrying this service's explicit prefix.
+            # Only stale temporary files carrying this service-specific prefix.
             find /tmp -maxdepth 1 -type f -name "blueski-*" -mmin +1440 -delete
             root_after="$(df -P / | awk "NR==2 {gsub(/%/, \"\", \$5); print \$5}")"
             data_after="$(df -P /data | awk "NR==2 {gsub(/%/, \"\", \$5); print \$5}")"
