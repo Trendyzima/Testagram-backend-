@@ -711,8 +711,8 @@ jobs:
           instabox exec "$INSTABOX_MACHINE_NAME" -- bash -lc '
             set -euo pipefail
             mountpoint -q /data
-            root_before="$(df -P / | awk "NR==2 {gsub(/%/, \"\", \\$5); print \\$5}")"
-            data_before="$(df -P /data | awk "NR==2 {gsub(/%/, \"\", \\$5); print \\$5}")"
+            root_before="$(df -P / | awk "NR==2 {gsub(/%/, \"\", \$5); print \$5}")"
+            data_before="$(df -P /data | awk "NR==2 {gsub(/%/, \"\", \$5); print \$5}")"
             [[ "$root_before" =~ ^[0-9]+$ && "$data_before" =~ ^[0-9]+$ ]] || { echo "Cannot measure root and /data usage; refusing cleanup."; exit 1; }
             echo "Root filesystem usage before refresh: ${root_before}%"
             echo "Persistent /data usage before refresh: ${data_before}%"
@@ -724,8 +724,8 @@ jobs:
             fi
             # Only stale temporary files carrying this service's explicit prefix.
             find /tmp -maxdepth 1 -type f -name "blueski-*" -mmin +1440 -delete
-            root_after="$(df -P / | awk "NR==2 {gsub(/%/, \"\", \\$5); print \\$5}")"
-            data_after="$(df -P /data | awk "NR==2 {gsub(/%/, \"\", \\$5); print \\$5}")"
+            root_after="$(df -P / | awk "NR==2 {gsub(/%/, \"\", \$5); print \$5}")"
+            data_after="$(df -P /data | awk "NR==2 {gsub(/%/, \"\", \$5); print \$5}")"
             [[ "$root_after" =~ ^[0-9]+$ && "$data_after" =~ ^[0-9]+$ ]] || { echo "Cannot measure root and /data usage after refresh."; exit 1; }
             echo "Root filesystem usage after refresh: ${root_after}%"
             echo "Persistent /data usage after refresh: ${data_after}%"
