@@ -7,6 +7,7 @@ on:
       - 'scripts/instabox-video-ingest-inspect.py'
       - 'tests/test_instabox_video_ingest_inspect.py'
       - '.github/workflows/instabox-video-ingest-readonly-inspection.yml'
+      - '.github/workflows/video-feed-ingest-image.yml'
       - 'cmd/video-feed-ingest/main.go'
       - 'docker-compose.yml'
   push:
