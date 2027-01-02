@@ -1,6 +1,6 @@
 # Bounded Blogger publishing relay and video-feed metadata worker
 
-This repository provides two narrowly scoped workloads to the Blueski/Testagram platform: (1) optional discovery of public Blogger video-feed metadata for Main to verify, and (2) the signed Route 1 hybrid Blogger publishing relay. It is not a general-purpose backend, public product API, identity authority, canonical database, or permanent media origin.
+This repository provides two narrowly scoped workloads to the Blueski/Testagram platform: (1) optional discovery of public Blogger video-feed metadata for Main to verify, and (2) the signed Route 1 hybrid Blogger publishing relay, which is required for Route 1 but remains opt-in until private configuration and acceptance are complete. It is not a general-purpose backend, public product API, identity authority, canonical database, or permanent media origin.
 
 ## Ownership and data flow
 
@@ -20,7 +20,7 @@ This repository provides two narrowly scoped workloads to the Blueski/Testagram 
 - GET /readyz: verifies that the dedicated spool can be inspected safely and reports bounded usage only.
 - POST /v1/jobs: Cloudflare Access service-token-authenticated JSON with a stable job ID, numeric Blogger blog ID and optional ETag/Last-Modified validators.
 - DELETE /v1/jobs/{job_id}: same Access service-token authentication; deletes the manifest after Main has durably accepted candidate metadata.
-- POST /v1/publish: optional Route 1 endpoint. It is absent unless `BLOGGER_PUBLISH_RELAY_ENABLED=true` and the dedicated publishing credentials/state directory pass startup validation. It accepts the exact Main-verified blog ID, short-lived access token, stable operation key, bounded post payload and optional Main-verified source draft ID.
+- POST /v1/publish: Route 1 publishing endpoint. It is absent unless `BLOGGER_PUBLISH_RELAY_ENABLED=true` and the dedicated publishing credentials/state directory pass startup validation. Route 1 requires this relay; Route 2 is the separate direct client-to-Blogger path. It accepts the exact Main-verified blog ID, short-lived access token, stable operation key, bounded post payload and optional Main-verified source draft ID.
 - The publish endpoint requires its own Cloudflare Access service-token pair and `BLOGGER_PUBLISH_HMAC_KEY`; these must be distinct from video ingestion, D1 journal and Federation credentials. Main signs the exact method, path, timestamp, one-use nonce and request-body digest.
 - Before an insert, the relay completes a paginated Blogger duplicate scan using the shared operation key and its marker label/custom metadata. One match is reconciled; multiple matches or an incomplete scan fail closed. A durable operation claim prevents a restart or lost response from issuing a second insert when Blogger's outcome is uncertain.
 - Responses distinguish relay-capacity rejection (`failureStage=relay`) from Blogger-provider rejection (`failureStage=provider`). Only the former, when confirmed pre-provider, is eligible for Route 2 handoff. Blogger 429/quota is shared and cannot be bypassed by changing transport.
@@ -96,7 +96,7 @@ The tunnel token is mounted as a Docker secret, not passed in command-line argum
 
 Main's signed dispatch, manifest validation, candidate queue, exact Blogger ownership/post verification and authenticated acknowledgment are implemented in worker/video-ingest-vps.ts and worker/index.ts, with tests in tool/test_vps_video_ingestion.mjs. The Go worker's protocol and cleanup are tested in main_test.go.
 
-These source tests do not prove that a VPS process, private DNS name, Cloudflare Access policy or production secrets are configured. Enablement remains optional and must be checked against actual provider quotas and current service health. Do not assume a free-tier provider will remain free or available indefinitely.
+These source tests do not prove that a VPS process, private DNS name, Cloudflare Access policy or production secrets are configured. The VPS relay is required for Route 1, but production activation remains gated on private configuration, real member-owned Blogger acceptance and current service health. Route 2 remains independent of the VPS. Do not assume a free-tier provider will remain free or available indefinitely.
 
 
 ## Optional outbound ActivityPub relay (disabled by default)
