@@ -128,7 +128,7 @@ func (s *Server) handleBloggerPublishReady(w http.ResponseWriter, r *http.Reques
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(map[string]any{"ready": true, "role": "blogger-publish-relay", "mutated": false})
+	_ = json.NewEncoder(w).Encode(map[string]any{"ready": true, "role": "blogger-publish-relay", "publish_state_mutated": false})
 }
 
 func (s *Server) handleBloggerPublish(w http.ResponseWriter, r *http.Request) {
