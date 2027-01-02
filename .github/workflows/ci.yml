@@ -42,7 +42,7 @@ jobs:
           python3 -m py_compile scripts/video-e2e-staging-acceptance.py
       - name: Test video staging acceptance output contract
         run: python3 -m unittest discover -s tests -p 'test_video_staging_acceptance_outputs.py' -v
-      - name: Test InstaBox lifecycle, Blogger publishing and authenticated D1 journal ingress
+      - name: Test InstaBox lifecycle, Blogger publishing, D1 journal and storage refresh
         run: |
           python3 -m py_compile scripts/instabox-video-ingest-inspect.py scripts/instabox-video-ingest-wake.py scripts/verify-instabox-d1-journal-ingress.py scripts/instabox-storage-refresh-check.py scripts/verify-instabox-blogger-publish-ingress.py
           python3 -m unittest discover -s tests -p 'test_instabox_video_ingest_inspect.py' -v
