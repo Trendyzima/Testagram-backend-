@@ -94,6 +94,44 @@ func (s *Server) bloggerPublishHandler() http.Handler {
 	return http.HandlerFunc(s.handleBloggerPublish)
 }
 
+// bloggerPublishReadyHandler is a signed, non-publishing integration probe. It
+// verifies the dedicated publishing relay credentials, nonce store and private
+// receipt directory without contacting Blogger or creating a post. Authentication
+// consumes a one-time nonce for replay protection; no publishing receipt is written.
+func (s *Server) bloggerPublishReadyHandler() http.Handler {
+	return http.HandlerFunc(s.handleBloggerPublishReady)
+}
+
+func (s *Server) handleBloggerPublishReady(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost || r.URL.Path != "/v1/publish/readyz" ||
+		r.URL.RawQuery != "" || r.URL.EscapedPath() != "/v1/publish/readyz" {
+		http.NotFound(w, r)
+		return
+	}
+	if s.publishNonceStore == nil || strings.TrimSpace(s.cfg.BloggerPublishStateDir) == "" {
+		writeBloggerPublishJSON(w, http.StatusServiceUnavailable, bloggerPublishReceipt{PublishStatus: "failed", FailureStage: "relay", Error: "publisher not configured"})
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, 3))
+	if err != nil || string(body) != "{}" {
+		writeBloggerPublishJSON(w, http.StatusBadRequest, bloggerPublishReceipt{PublishStatus: "failed", FailureStage: "relay", Error: "invalid readiness probe"})
+		return
+	}
+	if !s.authenticateBloggerPublisher(r, body, time.Now()) {
+		writeBloggerPublishJSON(w, http.StatusUnauthorized, bloggerPublishReceipt{PublishStatus: "failed", FailureStage: "relay", Error: "unauthorized"})
+		return
+	}
+	info, err := os.Stat(s.cfg.BloggerPublishStateDir)
+	if err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
+		writeBloggerPublishJSON(w, http.StatusServiceUnavailable, bloggerPublishReceipt{PublishStatus: "failed", FailureStage: "relay", Error: "publisher state unavailable"})
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(map[string]any{"ready": true, "role": "blogger-publish-relay", "publish_state_mutated": false})
+}
+
 func (s *Server) handleBloggerPublish(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost || r.URL.Path != "/v1/publish" || r.URL.RawQuery != "" || r.URL.EscapedPath() != "/v1/publish" {
 		http.NotFound(w, r)

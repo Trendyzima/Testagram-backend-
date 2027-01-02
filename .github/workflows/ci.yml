@@ -42,11 +42,15 @@ jobs:
           python3 -m py_compile scripts/video-e2e-staging-acceptance.py
       - name: Test video staging acceptance output contract
         run: python3 -m unittest discover -s tests -p 'test_video_staging_acceptance_outputs.py' -v
-      - name: Test InstaBox read-only inspection and idle-aware wake lifecycle
+      - name: Test InstaBox lifecycle, Blogger publishing, D1 journal and storage refresh
         run: |
-          python3 -m py_compile scripts/instabox-video-ingest-inspect.py scripts/instabox-video-ingest-wake.py
+          python3 -m py_compile scripts/instabox-video-ingest-inspect.py scripts/instabox-video-ingest-wake.py scripts/verify-instabox-d1-journal-ingress.py scripts/instabox-storage-refresh-check.py scripts/verify-instabox-blogger-publish-ingress.py
           python3 -m unittest discover -s tests -p 'test_instabox_video_ingest_inspect.py' -v
           python3 -m unittest discover -s tests -p 'test_instabox_video_ingest_wake.py' -v
+          python3 -m unittest discover -s tests -p 'test_instabox_d1_journal_ingress.py' -v
+          python3 -m unittest discover -s tests -p 'test_instabox_blogger_publish_ingress.py' -v
+          python3 -m unittest discover -s tests -p 'test_instabox_storage_refresh_check.py' -v
+          python3 -m unittest discover -s tests -p 'test_instabox_storage_refresh_workflow.py' -v
       - name: Verify native identity readiness preflight contract
         run: python3 tests/test_identity_readiness_preflight.py -v
       - name: Resolve and verify Go modules

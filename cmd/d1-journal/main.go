@@ -267,6 +267,13 @@ func (s *journalStore) update(fn func(*journalState) error) error {
 	return nil
 }
 
+// compact persists TTL pruning even when the journal receives no new commands.
+ // Pending and leased commands are retained; only expired nonces and old terminal
+ // records are removed by pruneState.
+func (s *journalStore) compact() error {
+	return s.update(func(*journalState) error { return nil })
+}
+
 func pruneState(st *journalState, now time.Time) {
 	nonceCutoff := now.Unix()
 	nonces := st.Nonces[:0]
@@ -931,6 +938,26 @@ func run() error {
 	server := &http.Server{Addr: addr, Handler: handlers(store, hmacKey, accessClientID, accessClientSecret, lifecycle, snapshots), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// Compact the bounded durable journal on a timer, not only on incoming writes.
+	// This gives the VPS a predictable storage-refresh cycle while preserving all
+	// pending/in-flight commands and the seven-day terminal idempotency window.
+	go func() {
+		if err := store.compact(); err != nil {
+			log.Printf("initial D1 journal compaction failed; durable state retained")
+		}
+		ticker := time.NewTicker(15 * time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if err := store.compact(); err != nil {
+					log.Printf("D1 journal compaction failed; durable state retained")
+				}
+			}
+		}
+	}()
 	errCh := make(chan error, 1)
 	go func() { errCh <- server.ListenAndServe() }()
 	select {

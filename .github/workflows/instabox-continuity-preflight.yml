@@ -1,0 +1,43 @@
+name: InstaBox continuity wake and read-only preflight
+
+on:
+  push:
+    branches: [main, fix/blueski-continuity-ci-coverage]
+    paths:
+      - ".github/workflows/instabox-continuity-preflight.yml"
+      - "scripts/instabox-video-ingest-wake.py"
+      - "scripts/instabox-video-ingest-inspect.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: instabox-continuity-wake-preflight
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      INSTABOX_API_KEY: ${{ secrets.INSTABOX_API_KEY }}
+      INSTABOX_MACHINE_NAME: ${{ vars.INSTABOX_MACHINE_NAME || 'lucky-tiger-0935' }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Validate wake and read-only inspection helpers
+        run: |
+          python3 -m py_compile scripts/instabox-video-ingest-wake.py scripts/instabox-video-ingest-inspect.py
+      - name: Wake only a provider-confirmed idle auto-paused machine
+        run: python3 scripts/instabox-video-ingest-wake.py
+      - name: Inspect running VPS services and persistent storage without mutation
+        run: python3 scripts/instabox-video-ingest-inspect.py
+      - name: Record strict preflight boundary
+        if: always()
+        run: |
+          {
+            echo "## InstaBox continuity preflight"
+            echo "- Provider-confirmed idle auto-pause may be resumed through the existing authenticated no-op exec."
+            echo "- Follow-up inspection is read-only and reports container health, resource limits, storage metadata and relay enablement without printing secret values."
+            echo "- No images were pulled, containers restarted, Compose files changed, secrets transferred, tunnel routes changed, or production services deployed."
+            echo "- A successful preflight does not enable D1 journal fallback in Main."
+          } >> "$GITHUB_STEP_SUMMARY"

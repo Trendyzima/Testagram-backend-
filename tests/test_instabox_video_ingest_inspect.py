@@ -186,13 +186,16 @@ class BloggerPublishRelayReleaseBoundaryTests(unittest.TestCase):
     def setUp(self):
         self.workflow = (ROOT / ".github/workflows/instabox-video-ingest-wake.yml").read_text(encoding="utf-8")
 
-    def test_successful_image_publication_does_not_auto_wake_or_deploy_production_vps(self):
+    def test_image_publication_stays_non_deploying_but_verified_main_preflight_promotes_stack(self):
         release = self.workflow.split('if [[ "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then', 1)[1]
         release = release.split('if [[ "$GITHUB_EVENT_NAME" == "repository_dispatch" ]]; then', 1)[0]
-        self.assertIn("automatic production VPS deployment is disabled", release)
+        self.assertIn('if [[ "$WORKFLOW_RUN_NAME" == "InstaBox continuity wake and read-only preflight" ]]', release)
+        self.assertIn("Main-branch read-only continuity preflight passed", release)
+        self.assertIn('echo "pending=true" >> "$GITHUB_OUTPUT"', release)
+        self.assertIn('echo "force_wake=true" >> "$GITHUB_OUTPUT"', release)
+        self.assertIn('echo "source=preflight" >> "$GITHUB_OUTPUT"', release)
+        self.assertIn("image publication alone does not trigger production deployment", release)
         self.assertIn('echo "pending=false" >> "$GITHUB_OUTPUT"', release)
-        self.assertNotIn('echo "pending=true" >> "$GITHUB_OUTPUT"', release)
-        self.assertNotIn('echo "force_wake=true" >> "$GITHUB_OUTPUT"', release)
         self.assertIn("if: needs.check.outputs.pending == 'true'", self.workflow)
 
     def test_main_signed_quota_wake_and_manual_dispatch_remain_separate_authorized_paths(self):

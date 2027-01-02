@@ -3,6 +3,7 @@ name: Wake InstaBox for Blueski bounded continuity and video ingestion
 on:
   schedule:
     - cron: "*/5 * * * *"
+    - cron: "17 */6 * * *"
   workflow_dispatch:
     inputs:
       force_wake:
@@ -13,7 +14,7 @@ on:
   repository_dispatch:
     types: [blueski-vps-wake]
   workflow_run:
-    workflows: ["Publish immutable Blueski VPS continuity images"]
+    workflows: ["Publish immutable Blueski VPS continuity images", "InstaBox continuity wake and read-only preflight"]
     types: [completed]
     branches: [main]
 
@@ -45,6 +46,7 @@ jobs:
           DISPATCH_REQUESTED_AT: ${{ github.event.client_payload.requested_at }}
           DISPATCH_RESOURCE: ${{ github.event.client_payload.resource }}
           DISPATCH_SOURCE: ${{ github.event.client_payload.source }}
+          WORKFLOW_RUN_NAME: ${{ github.event.workflow_run.name }}
         run: |
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "${{ inputs.force_wake }}" == "true" ]]; then
@@ -57,12 +59,19 @@ jobs:
           echo "force_wake=false" >> "$GITHUB_OUTPUT"
           if [[ "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then
             if [[ "${{ github.event.workflow_run.conclusion }}" != "success" || "${{ github.event.workflow_run.head_branch }}" != "main" || "${{ github.event.workflow_run.event }}" != "push" || "${{ github.event.workflow_run.head_repository.full_name }}" != "$GITHUB_REPOSITORY" ]]; then
-              echo "Continuity image release did not complete successfully on main; no machine action taken."
+              echo "Continuity preflight or image release did not complete successfully on the trusted main branch; no machine action taken."
               echo "pending=false" >> "$GITHUB_OUTPUT"
-              echo "source=release" >> "$GITHUB_OUTPUT"
+              echo "source=workflow_run" >> "$GITHUB_OUTPUT"
               exit 0
             fi
-            echo "A verified main-branch continuity image release completed; automatic production VPS deployment is disabled. Use an approved workflow_dispatch to promote these immutable images."
+            if [[ "$WORKFLOW_RUN_NAME" == "InstaBox continuity wake and read-only preflight" ]]; then
+              echo "Main-branch read-only continuity preflight passed; deploy the already-built bounded continuity stack using immutable published images."
+              echo "pending=true" >> "$GITHUB_OUTPUT"
+              echo "force_wake=true" >> "$GITHUB_OUTPUT"
+              echo "source=preflight" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "A continuity image release completed; image publication alone does not trigger production deployment."
             echo "pending=false" >> "$GITHUB_OUTPUT"
             echo "source=release" >> "$GITHUB_OUTPUT"
             exit 0
@@ -135,7 +144,7 @@ jobs:
     needs: check
     if: needs.check.outputs.pending == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       INSTABOX_API_KEY: ${{ secrets.INSTABOX_API_KEY }}
       INSTABOX_MACHINE_NAME: ${{ vars.INSTABOX_MACHINE_NAME || 'lucky-tiger-0935' }}
@@ -180,9 +189,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          WORKFLOW_RUN_NAME: ${{ github.event.workflow_run.name }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_run" && ( "$WORKFLOW_RUN_NAME" == "Publish immutable Blueski VPS continuity images" || "$WORKFLOW_RUN_NAME" == "InstaBox continuity wake and read-only preflight" ) ]]; then
             source_sha="$RELEASE_HEAD_SHA"
           else
             releases_json="$(curl --fail --silent --show-error --retry 3 --max-time 15 \
@@ -202,14 +212,14 @@ jobs:
           video_digest=""
           journal_digest=""
           gateway_digest=""
-          for attempt in $(seq 1 45); do
+          for attempt in $(seq 1 90); do
             video_digest="$(docker buildx imagetools inspect "$video_tag" 2>/dev/null | awk '$1 == "Digest:" {print $2; exit}' || true)"
             journal_digest="$(docker buildx imagetools inspect "$journal_tag" 2>/dev/null | awk '$1 == "Digest:" {print $2; exit}' || true)"
             gateway_digest="$(docker buildx imagetools inspect "$gateway_tag" 2>/dev/null | awk '$1 == "Digest:" {print $2; exit}' || true)"
             if [[ "$video_digest" =~ ^sha256:[a-f0-9]{64}$ && "$journal_digest" =~ ^sha256:[a-f0-9]{64}$ && "$gateway_digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
               break
             fi
-            echo "Waiting for CI to publish all three immutable VPS images (attempt $attempt/45)."
+            echo "Waiting for CI to publish all three immutable VPS images (attempt $attempt/90)."
             sleep 10
           done
           [[ "$video_digest" =~ ^sha256:[a-f0-9]{64}$ && "$journal_digest" =~ ^sha256:[a-f0-9]{64}$ && "$gateway_digest" =~ ^sha256:[a-f0-9]{64}$ ]] || {
@@ -614,6 +624,19 @@ jobs:
               python3 -c "import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get(\"ready\") is True and d.get(\"role\")==\"metadata-ingest\" else 1)"
           '
           echo "PASS: local worker, D1 journal, gateway and outbound tunnel process are healthy. External Access policy remains enforced independently."
+      - name: Verify external Cloudflare Access and signed D1 journal ingress
+        env:
+          D1_JOURNAL_ACCESS_CLIENT_ID: ${{ secrets.D1_JOURNAL_ACCESS_CLIENT_ID }}
+          D1_JOURNAL_ACCESS_CLIENT_SECRET: ${{ secrets.D1_JOURNAL_ACCESS_CLIENT_SECRET }}
+          D1_JOURNAL_HMAC_KEY: ${{ secrets.D1_JOURNAL_HMAC_KEY }}
+        run: python3 scripts/verify-instabox-d1-journal-ingress.py
+      - name: Verify external Cloudflare Access and signed Blogger publish ingress
+        if: vars.BLOGGER_PUBLISH_RELAY_ENABLED == 'true'
+        env:
+          BLOGGER_PUBLISH_ACCESS_CLIENT_ID: ${{ secrets.BLOGGER_PUBLISH_ACCESS_CLIENT_ID }}
+          BLOGGER_PUBLISH_ACCESS_CLIENT_SECRET: ${{ secrets.BLOGGER_PUBLISH_ACCESS_CLIENT_SECRET }}
+          BLOGGER_PUBLISH_HMAC_KEY: ${{ secrets.BLOGGER_PUBLISH_HMAC_KEY }}
+        run: python3 scripts/verify-instabox-blogger-publish-ingress.py
       - name: Acknowledge the completed wake request in Main D1
         if: needs.check.outputs.source == 'queue'
         env:
@@ -664,4 +687,70 @@ jobs:
             echo "- If the isolated worker or tunnel is missing/unhealthy, it provisions only the two approved Compose services using immutable image digests and protected secret files."
             echo "- Uses dedicated Cloudflare Access service tokens for video ingest and the D1 journal; verifies protected secret files, D1 journal, gateway, worker readiness and the outbound tunnel."
             echo "- Does not stop, restart, replace, prune, or modify unrelated VPS workloads."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  storage-refresh:
+    needs: check
+    if: github.event_name == 'schedule' && github.event.schedule == '17 */6 * * *' && needs.check.outputs.pending != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      INSTABOX_API_KEY: ${{ secrets.INSTABOX_API_KEY }}
+      INSTABOX_MACHINE_NAME: ${{ vars.INSTABOX_MACHINE_NAME || 'lucky-tiger-0935' }}
+      INSTABOX_NO_TELEMETRY: "1"
+      DO_NOT_TRACK: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Verify the machine is already running and provider-ready
+        id: gate
+        run: python3 scripts/instabox-storage-refresh-check.py
+      - name: Install pinned InstaBox CLI
+        if: steps.gate.outputs.run_refresh == 'true'
+        run: |
+          set -euo pipefail
+          npm install --global instabox@0.8.924
+          instabox --version
+      - name: Reclaim only disposable host caches and old system logs
+        if: steps.gate.outputs.run_refresh == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          instabox exec "$INSTABOX_MACHINE_NAME" -- bash -lc '
+            set -euo pipefail
+            mountpoint -q /data
+            root_before="$(df -P / | awk "NR==2 {gsub(/%/, \"\", \$5); print \$5}")"
+            data_before="$(df -P /data | awk "NR==2 {gsub(/%/, \"\", \$5); print \$5}")"
+            [[ "$root_before" =~ ^[0-9]+$ && "$data_before" =~ ^[0-9]+$ ]] || { echo "Cannot measure root and /data usage; refusing cleanup."; exit 1; }
+            echo "Root filesystem usage before refresh: ${root_before}%"
+            echo "Persistent /data usage before refresh: ${data_before}%"
+            # Never prune containers, volumes, networks, named images or /data.
+            docker image prune --force --filter until=168h
+            docker builder prune --force --filter until=168h
+            if command -v journalctl >/dev/null 2>&1; then
+              journalctl --vacuum-time=7d || true
+            fi
+            # Only stale temporary files carrying this service-specific prefix.
+            find /tmp -maxdepth 1 -type f -name "blueski-*" -mmin +1440 -delete
+            root_after="$(df -P / | awk "NR==2 {gsub(/%/, \"\", \$5); print \$5}")"
+            data_after="$(df -P /data | awk "NR==2 {gsub(/%/, \"\", \$5); print \$5}")"
+            [[ "$root_after" =~ ^[0-9]+$ && "$data_after" =~ ^[0-9]+$ ]] || { echo "Cannot measure root and /data usage after refresh."; exit 1; }
+            echo "Root filesystem usage after refresh: ${root_after}%"
+            echo "Persistent /data usage after refresh: ${data_after}%"
+            docker system df
+            # Durable /data is never auto-deleted. Report critical pressure for operator monitoring.
+            if (( root_after >= 90 || data_after >= 90 )); then
+              echo "CRITICAL: root or persistent /data remains at or above 90%; durable state was preserved and no broader prune was attempted."
+              exit 2
+            fi
+          '
+      - name: Record storage refresh boundary
+        if: always()
+        run: |
+          {
+            echo "## InstaBox storage refresh"
+            echo "- Runs every six hours only when the provider already reports the VPS running and ready; it never wakes a suspended machine."
+            echo "- Reclaims only dangling Docker images, build cache older than seven days, system logs older than seven days and stale blueski-prefixed temporary files."
+            echo "- Never prunes containers, volumes, networks, active images, journal state, Blogger state, credentials or any durable /data directory."
+            echo "- Video manifests expire after four hours; D1 journal terminal records and nonces are compacted every fifteen minutes with pending commands retained."
+            echo "- Persistent disk usage at or above 90% fails visibly instead of deleting durable data."
           } >> "$GITHUB_STEP_SUMMARY"
