@@ -23,8 +23,8 @@ class StorageRefreshWorkflowTests(unittest.TestCase):
         self.assertNotIn("docker container prune", WORKFLOW)
 
     def test_durable_state_is_preserved_and_disk_pressure_fails_closed(self):
-        self.assertIn("Persistent /data is never auto-deleted", WORKFLOW)
-        self.assertIn("after >= 90", WORKFLOW)
+        self.assertIn("Durable /data is never auto-deleted", WORKFLOW)
+        self.assertIn("root_after >= 90 || data_after >= 90", WORKFLOW)
         self.assertIn("journal state, Blogger state, credentials", WORKFLOW)
         self.assertIn("Pending commands are retained", (ROOT / "cmd" / "d1-journal" / "main.go").read_text())
 
