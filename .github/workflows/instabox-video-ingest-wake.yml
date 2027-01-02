@@ -143,7 +143,7 @@ jobs:
     needs: check
     if: needs.check.outputs.pending == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       INSTABOX_API_KEY: ${{ secrets.INSTABOX_API_KEY }}
       INSTABOX_MACHINE_NAME: ${{ vars.INSTABOX_MACHINE_NAME || 'lucky-tiger-0935' }}
@@ -211,14 +211,14 @@ jobs:
           video_digest=""
           journal_digest=""
           gateway_digest=""
-          for attempt in $(seq 1 45); do
+          for attempt in $(seq 1 90); do
             video_digest="$(docker buildx imagetools inspect "$video_tag" 2>/dev/null | awk '$1 == "Digest:" {print $2; exit}' || true)"
             journal_digest="$(docker buildx imagetools inspect "$journal_tag" 2>/dev/null | awk '$1 == "Digest:" {print $2; exit}' || true)"
             gateway_digest="$(docker buildx imagetools inspect "$gateway_tag" 2>/dev/null | awk '$1 == "Digest:" {print $2; exit}' || true)"
             if [[ "$video_digest" =~ ^sha256:[a-f0-9]{64}$ && "$journal_digest" =~ ^sha256:[a-f0-9]{64}$ && "$gateway_digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
               break
             fi
-            echo "Waiting for CI to publish all three immutable VPS images (attempt $attempt/45)."
+            echo "Waiting for CI to publish all three immutable VPS images (attempt $attempt/90)."
             sleep 10
           done
           [[ "$video_digest" =~ ^sha256:[a-f0-9]{64}$ && "$journal_digest" =~ ^sha256:[a-f0-9]{64}$ && "$gateway_digest" =~ ^sha256:[a-f0-9]{64}$ ]] || {
