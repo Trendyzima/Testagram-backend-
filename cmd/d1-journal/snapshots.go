@@ -28,7 +28,7 @@ const (
 	publicSnapshotMaxEntries    = 100
 )
 
-var publicSnapshotKeyPattern = regexp.MustCompile(`^public-posts:v1:([1-9][0-9]{0,2}):(0|[1-9][0-9]{0,5})$`)
+var publicSnapshotKeyPattern = regexp.MustCompile(`^public-posts:v1:([1-9][0-9]{0,2}):([1-9][0-9]{0,5})$`)
 
 type publicSnapshotText struct {
 	Text string `json:"$t"`
