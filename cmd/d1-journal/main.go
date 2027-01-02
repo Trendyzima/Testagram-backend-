@@ -721,7 +721,7 @@ func handlers(store *journalStore, hmacKey, accessClientID, accessClientSecret s
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_recovery_evidence"})
 			return
 		}
-		restored, err := lifecycle.RestoreAfterProbes(input.Resource, time.Unix(input.WindowStart, 0).UTC(), time.Unix(input.ObservedAt, 0).UTC(), input.HealthyProbes, input.ReconciliationComplete)
+		restored, err := lifecycle.RestoreAfterProbes(input.Resource, time.Unix(input.WindowStart, 0).UTC(), time.Unix(input.ObservedAt, 0).UTC(), now, input.HealthyProbes, input.ReconciliationComplete)
 		if err != nil {
 			writeJSON(w, http.StatusConflict, map[string]string{"error": "recovery_evidence_rejected"})
 			return
