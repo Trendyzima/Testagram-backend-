@@ -1,14 +1,18 @@
-# Bounded Blogger video-feed metadata worker
+# Bounded Blogger publishing relay and video-feed metadata worker
 
-This is the only workload this repository may provide to the Blueski/Testagram platform: a small, optional Go worker that reads public Blogger Atom feed metadata for one explicitly connected member-owned blog and returns candidate post IDs and metadata to Main.
+This repository provides two narrowly scoped workloads to the Blueski/Testagram platform: (1) optional discovery of public Blogger video-feed metadata for Main to verify, and (2) the signed Route 1 hybrid Blogger publishing relay. It is not a general-purpose backend, public product API, identity authority, canonical database, or permanent media origin.
 
 ## Ownership and data flow
 
 - Main (Trendyzima/blogger-and-GitHub-) owns identity, OAuth grants, blog ownership, authorization, durable D1 state, candidate verification, public video inventory, feeds and playback policy.
 - Each member owns their Blogger blog. Blogger remains the durable publishing and media-binary origin.
-- This worker reads feed metadata only. It never downloads, stores, proxies, transcodes or re-hosts video bytes.
-- Main independently re-fetches the exact Blogger blog and post using that member's OAuth grant. A worker response is untrusted candidate metadata, never proof of ownership or publication.
-- If the worker is unavailable, Main continues to serve verified D1 feed records and direct Blogger playback; only new discovery is deferred.
+- The video-ingestion lane reads public feed metadata only. It never downloads, stores, proxies, transcodes or re-hosts video bytes; Main re-fetches and verifies every candidate.
+- The publishing lane accepts only a signed Main-originated request for an exact numeric blog ID already selected and ownership-verified by Main. The VPS cannot authenticate a member, choose a blog, change ownership, or write D1.
+- Each member publishes to their own connected Blogger blog. Blogger remains the durable post and media origin; Main remains the canonical identity, authorization, publication ledger, feed and moderation authority.
+- Route 1 is Blueski Web/Flutter -> Main/Cloudflare -> signed Instabox VPS relay -> the member's Blogger blog. Route 2 is the independent client -> Google identity/Blogger OAuth -> that same member-owned Blogger API. Route 2 does not depend on this VPS.
+- Both routes use the same operation key in Blogger `customMetaData.blueskiPublishKey` and the Main-owned publication ledger. A relay-capacity failure before provider contact may hand off to Route 2; a Blogger-provider quota response is shared by both routes; an ambiguous provider result must be reconciled and never blindly inserted again.
+- Publish access tokens and post bodies are transient request data. They are never written to the spool, durable publish-state files, logs or telemetry. The persistent publish state contains only bounded hashes and the minimal terminal Blogger receipt needed to recover the same operation after restart.
+- If this worker is unavailable, Route 2 remains independently usable, Main continues to serve verified feed records, and only Route 1/new video discovery is deferred.
 
 ## Worker API
 
@@ -16,9 +20,27 @@ This is the only workload this repository may provide to the Blueski/Testagram p
 - GET /readyz: verifies that the dedicated spool can be inspected safely and reports bounded usage only.
 - POST /v1/jobs: Cloudflare Access service-token-authenticated JSON with a stable job ID, numeric Blogger blog ID and optional ETag/Last-Modified validators.
 - DELETE /v1/jobs/{job_id}: same Access service-token authentication; deletes the manifest after Main has durably accepted candidate metadata.
+- POST /v1/publish: optional Route 1 endpoint. It is absent unless `BLOGGER_PUBLISH_RELAY_ENABLED=true` and the dedicated publishing credentials/state directory pass startup validation. It accepts the exact Main-verified blog ID, short-lived access token, stable operation key, bounded post payload and optional Main-verified source draft ID.
+- The publish endpoint requires its own Cloudflare Access service-token pair and `BLOGGER_PUBLISH_HMAC_KEY`; these must be distinct from video ingestion, D1 journal and Federation credentials. Main signs the exact method, path, timestamp, one-use nonce and request-body digest.
+- Before an insert, the relay completes a paginated Blogger duplicate scan using the shared operation key and its marker label/custom metadata. One match is reconciled; multiple matches or an incomplete scan fail closed. A durable operation claim prevents a restart or lost response from issuing a second insert when Blogger's outcome is uncertain.
+- Responses distinguish relay-capacity rejection (`failureStage=relay`) from Blogger-provider rejection (`failureStage=provider`). Only the former, when confirmed pre-provider, is eligible for Route 2 handoff. Blogger 429/quota is shared and cannot be bypassed by changing transport.
 - Main sends the dedicated Cloudflare Access client ID/secret headers plus a fresh timestamp, one-use nonce and HMAC-SHA256 signature. The signature binds the uppercase method, exact URL path, timestamp, nonce and SHA-256 digest of the exact request body using the separately scoped VIDEO_INGEST_HMAC_KEY. The worker validates the Access pair and signature, rejects stale timestamps, altered bodies and reused nonces, and rejects unknown fields, arbitrary URLs and malformed IDs.
 - Feed fetches are HTTPS-only to www.blogger.com; redirects, unbounded responses and arbitrary destinations are rejected.
 - Repeated job IDs return the same cached manifest. Main revalidates every candidate.
+
+## Route 1 — hybrid publishing configuration
+
+The relay is deliberately disabled by default. To prepare it, provision a dedicated persistent state directory and three dedicated secret files on the VPS, then configure the matching Main Worker bindings. Do not copy values from the video-ingestion, D1-journal or Federation services.
+
+- `BLOGGER_PUBLISH_RELAY_ENABLED=false` by default; set exactly `true` only after the complete private path is ready.
+- `BLOGGER_PUBLISH_STATE_DIR`: persistent bounded operation-receipt directory; Compose mounts it separately from the video metadata spool.
+- `BLOGGER_PUBLISH_ACCESS_CLIENT_ID_FILE` and `BLOGGER_PUBLISH_ACCESS_CLIENT_SECRET_FILE`: dedicated Cloudflare Access service-token files.
+- `BLOGGER_PUBLISH_HMAC_KEY_FILE`: dedicated random HMAC-SHA256 key of at least 32 bytes.
+- Compose host-path variables: `BLOGGER_PUBLISH_ACCESS_CLIENT_ID_HOST_FILE`, `BLOGGER_PUBLISH_ACCESS_CLIENT_SECRET_HOST_FILE`, `BLOGGER_PUBLISH_HMAC_KEY_HOST_FILE` and `BLOGGER_PUBLISH_STATE_HOST_DIR`.
+- Main must use the matching `BLOGGER_PUBLISH_VPS_URL`, Access client ID/secret and HMAC key. Its publish credentials must be separate from `VIDEO_INGEST_*`, `D1_JOURNAL_*` and Federation credentials.
+- The existing private `ingest.blueski.top` Access application/tunnel must route `POST /v1/publish` to the existing video-feed-ingest service and authorize the dedicated publish service token. Do not create a second public listener or a second tunnel origin.
+
+The VPS persists no access token, cookie, post body or media bytes. Its operation state is for restart-safe deduplication only; Main's D1 ledger remains canonical. Route 2 is independently implemented in the browser and Flutter clients and calls Blogger directly after Google identity verification plus the Blogger OAuth scope. Both routes retain the same operation key. Production activation still requires matching secret/configuration evidence and a controlled Blogger-account acceptance test; source code and green CI do not prove that the relay is live.
 
 ## Bounded temporary spool
 
