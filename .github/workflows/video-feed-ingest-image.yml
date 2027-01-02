@@ -61,7 +61,7 @@ jobs:
         run: go test -race ./cmd/video-feed-ingest/...
       - name: Vet Blogger relay and video-ingest package
         run: go vet ./cmd/video-feed-ingest/...
-      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-qemu-action@v4
       - name: Test GHCR digest verification without registry credentials
         run: bash scripts/test-verify-ghcr-image-digest.sh
       - uses: docker/setup-buildx-action@v4
@@ -99,7 +99,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
-      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-qemu-action@v4
       - name: Select immutable release tag
         id: release
         env:
