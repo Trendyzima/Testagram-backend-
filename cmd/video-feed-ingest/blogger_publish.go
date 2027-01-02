@@ -96,7 +96,8 @@ func (s *Server) bloggerPublishHandler() http.Handler {
 
 // bloggerPublishReadyHandler is a signed, non-publishing integration probe. It
 // verifies the dedicated publishing relay credentials, nonce store and private
-// receipt directory without contacting Blogger or creating a post.
+// receipt directory without contacting Blogger or creating a post. Authentication
+// consumes a one-time nonce for replay protection; no publishing receipt is written.
 func (s *Server) bloggerPublishReadyHandler() http.Handler {
 	return http.HandlerFunc(s.handleBloggerPublishReady)
 }
