@@ -691,6 +691,88 @@ func handlers(store *journalStore, hmacKey, accessClientID, accessClientSecret s
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"scope": "public-posts", "key": record.Key, "created_at": record.CreatedAt, "expires_at": record.ExpiresAt, "payload": record.Payload})
 	})
+	mux.HandleFunc("/v1/continuity/status", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method_not_allowed"})
+			return
+		}
+		if lifecycle == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "continuity_lifecycle_not_configured"})
+			return
+		}
+		body, err := readBody(r)
+		if err != nil {
+			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "body_too_large"})
+			return
+		}
+		now := time.Now().UTC()
+		if err := authorizeRequest(r, body, hmacKey, accessClientID, accessClientSecret, store, now); err != nil {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+			return
+		}
+		var input struct { Resource string `json:"resource"` }
+		if err := decodeStrict(body, &input); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_continuity_status_request"})
+			return
+		}
+		assessment, err := lifecycle.Status(input.Resource)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_continuity_resource"})
+			return
+		}
+		commands := store.snapshot().Commands
+		pending, leased := 0, 0
+		for _, command := range commands {
+			switch command.Status {
+			case "pending":
+				pending++
+			case "leased":
+				leased++
+			}
+		}
+		observedAt := int64(0)
+		if !assessment.ObservedAt.IsZero() { observedAt = assessment.ObservedAt.Unix() }
+		writeJSON(w, http.StatusOK, map[string]any{"resource": input.Resource, "state": assessment.State, "reason": assessment.Reason, "observed_at": observedAt, "pending_commands": pending, "leased_commands": leased})
+	})
+	mux.HandleFunc("/v1/continuity/recovery", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method_not_allowed"})
+			return
+		}
+		if lifecycle == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "continuity_lifecycle_not_configured"})
+			return
+		}
+		body, err := readBody(r)
+		if err != nil {
+			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "body_too_large"})
+			return
+		}
+		now := time.Now().UTC()
+		if err := authorizeRequest(r, body, hmacKey, accessClientID, accessClientSecret, store, now); err != nil {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+			return
+		}
+		var input struct {
+			Resource string `json:"resource"`
+			WindowStart int64 `json:"window_start"`
+			ObservedAt int64 `json:"observed_at"`
+			HealthyProbes int `json:"healthy_probes"`
+			ReconciliationComplete bool `json:"reconciliation_complete"`
+		}
+		if err := decodeStrict(body, &input); err != nil || input.WindowStart <= 0 || input.ObservedAt <= 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_recovery_evidence"})
+			return
+		}
+		restored, err := lifecycle.RestoreAfterProbes(input.Resource, time.Unix(input.WindowStart, 0).UTC(), time.Unix(input.ObservedAt, 0).UTC(), now, input.HealthyProbes, input.ReconciliationComplete)
+		if err != nil {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "recovery_evidence_rejected"})
+			return
+		}
+		state := "unchanged"
+		if restored { state = string(quota.QuotaPrimary) }
+		writeJSON(w, http.StatusAccepted, map[string]any{"resource": input.Resource, "state": state, "restored": restored})
+	})
 	mux.HandleFunc("/v1/continuity/quota-signal", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method_not_allowed"})

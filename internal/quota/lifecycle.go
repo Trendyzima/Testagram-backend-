@@ -99,3 +99,84 @@ func (c *LifecycleController) Restore(resource string, evidence QuotaEvidence, p
 	if err := c.Store.Save(doc); err != nil { return false, err }
 	return true, nil
 }
+
+
+// RestoreAfterProbes returns one D1 resource to primary only after the UTC
+// daily window has advanced, Main has completed journal reconciliation, and
+// three independent primary probes have succeeded. Probe evidence proves
+// availability, not quota consumption, so it deliberately does not fabricate
+// usage counters or claim authoritative usage telemetry.
+func (c *LifecycleController) RestoreAfterProbes(resource string, windowStart, observedAt, now time.Time, healthyProbes int, reconciliationComplete bool) (bool, error) {
+	if c == nil || c.Store == nil || c.Policy.Validate() != nil {
+		return false, errors.New("continuity lifecycle controller is not configured")
+	}
+	if !validD1Resource(resource) || healthyProbes != 3 || !reconciliationComplete || windowStart.IsZero() || observedAt.IsZero() {
+		return false, errors.New("D1 recovery requires three probes and completed reconciliation")
+	}
+	if now.IsZero() { return false, errors.New("D1 recovery observation time is required") }
+	now = now.UTC()
+	windowStart = windowStart.UTC()
+	observedAt = observedAt.UTC()
+	expectedWindowStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	if !windowStart.Equal(expectedWindowStart) || windowStart.After(now) ||
+		observedAt.Before(windowStart) || observedAt.After(now.Add(time.Minute)) ||
+		now.Sub(observedAt) > c.Policy.MaxSampleAge {
+		return false, errors.New("D1 recovery probe evidence is stale or outside the current UTC daily window")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	doc, err := c.Store.Load()
+	if err != nil { return false, err }
+	key := resource + "/" + string(QuotaWindowDaily)
+	previous := doc.Assessments[key]
+	priorEvidence := doc.Evidence[key]
+	if previous.State != QuotaTakeover && previous.State != QuotaRecovering {
+		return false, nil
+	}
+	if priorEvidence.WindowStart.IsZero() || !windowStart.After(priorEvidence.WindowStart) {
+		return false, nil
+	}
+	evidence := QuotaEvidence{
+		Resource: resource, Window: QuotaWindowDaily,
+		ObservedAt: observedAt, WindowStart: windowStart,
+		ResetAt: windowStart.Add(24 * time.Hour),
+		Source: "main.d1-recovery-probes", Exact: true,
+		AuthoritativeForLimit: false, HardLimitSignal: false,
+	}
+	assessment := QuotaAssessment{
+		State: QuotaPrimary, Reason: "new UTC daily window, three successful primary D1 probes and completed journal reconciliation",
+		Resource: resource, Window: QuotaWindowDaily, ObservedAt: observedAt,
+	}
+	doc.Evidence[key], doc.Assessments[key] = evidence, assessment
+	doc.Transitions = append(doc.Transitions, QuotaTransition{
+		ID: key + "/" + observedAt.Format(time.RFC3339Nano),
+		Resource: resource, Window: QuotaWindowDaily, From: previous.State,
+		To: QuotaPrimary, Reason: assessment.Reason, OccurredAt: observedAt,
+	})
+	if len(doc.Transitions) > quotaStateMaxTransitions {
+		doc.Transitions = append([]QuotaTransition(nil), doc.Transitions[len(doc.Transitions)-quotaStateMaxTransitions:]...)
+	}
+	if err := c.Store.Save(doc); err != nil { return false, err }
+	return true, nil
+}
+
+
+// Status returns the persisted resource-specific continuity assessment.
+func (c *LifecycleController) Status(resource string) (QuotaAssessment, error) {
+	if c == nil || c.Store == nil || c.Policy.Validate() != nil {
+		return QuotaAssessment{}, errors.New("continuity lifecycle controller is not configured")
+	}
+	if !validD1Resource(resource) {
+		return QuotaAssessment{}, errors.New("unsupported D1 continuity resource")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	doc, err := c.Store.Load()
+	if err != nil { return QuotaAssessment{}, err }
+	key := resource + "/" + string(QuotaWindowDaily)
+	assessment, ok := doc.Assessments[key]
+	if !ok {
+		return QuotaAssessment{State: QuotaUnknown, Resource: resource, Window: QuotaWindowDaily, Reason: "no quota evidence recorded"}, nil
+	}
+	return assessment, nil
+}

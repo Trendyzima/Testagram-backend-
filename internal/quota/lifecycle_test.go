@@ -53,3 +53,30 @@ func TestLifecycleRestoreRequiresAuthoritativeNewWindowProbesAndReplay(t *testin
 	if got := doc.Assessments["d1.rows_written/daily"].State; got != QuotaPrimary { t.Fatalf("restored state=%s", got) }
 	if got := doc.Assessments["d1.rows_read/daily"].State; got != "" { t.Fatalf("unrelated read resource changed: %s", got) }
 }
+
+
+func TestLifecycleProbeFailbackRequiresNewUTCWindowThreeProbesAndCompletedReplay(t *testing.T) {
+	controller, now := lifecycleFixture(t)
+	oldWindow := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	if err := controller.Activate("d1.rows_read", QuotaWindowDaily, "worker.error_classifier", now); err != nil { t.Fatal(err) }
+	if restored, err := controller.RestoreAfterProbes("d1.rows_read", oldWindow, now, now, 3, true); err != nil || restored {
+		t.Fatalf("same-window recovery accepted: restored=%v err=%v", restored, err)
+	}
+	recoveryNow := now.Add(24*time.Hour + 5*time.Minute)
+	newWindow := time.Date(recoveryNow.Year(), recoveryNow.Month(), recoveryNow.Day(), 0, 0, 0, 0, time.UTC)
+	if restored, err := controller.RestoreAfterProbes("d1.rows_read", newWindow, recoveryNow, recoveryNow, 2, true); err == nil || restored {
+		t.Fatalf("insufficient probes accepted: restored=%v err=%v", restored, err)
+	}
+	if restored, err := controller.RestoreAfterProbes("d1.rows_read", newWindow, newWindow.Add(-time.Second), recoveryNow, 3, true); err == nil || restored {
+		t.Fatalf("pre-reset probe evidence accepted: restored=%v err=%v", restored, err)
+	}
+	if restored, err := controller.RestoreAfterProbes("d1.rows_read", newWindow, recoveryNow, recoveryNow, 3, false); err == nil || restored {
+		t.Fatalf("incomplete replay accepted: restored=%v err=%v", restored, err)
+	}
+	restored, err := controller.RestoreAfterProbes("d1.rows_read", newWindow, recoveryNow, recoveryNow, 3, true)
+	if err != nil || !restored { t.Fatalf("verified probe failback rejected: restored=%v err=%v", restored, err) }
+	doc, err := controller.Store.Load()
+	if err != nil { t.Fatal(err) }
+	if got := doc.Assessments["d1.rows_read/daily"].State; got != QuotaPrimary { t.Fatalf("restored state=%s", got) }
+	if got := doc.Evidence["d1.rows_read/daily"].AuthoritativeForLimit; got { t.Fatal("availability probes must not be misrepresented as authoritative usage telemetry") }
+}

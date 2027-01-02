@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Trendyzima/Testagram-backend-/internal/quota"
 )
 
 const testAccessClientID = "testagram-access-client"
@@ -612,5 +614,38 @@ func TestSafeListenAddress(t *testing.T) {
 				t.Fatalf("safeListenAddress(%q, %v) = %v, want %v", tc.address, tc.allowPrivateNetwork, got, tc.want)
 			}
 		})
+	}
+}
+
+
+func TestContinuityStatusAndRecoveryRoutesAreAccessAndHMACProtected(t *testing.T) {
+	store, err := openJournal(filepath.Join(t.TempDir(), "state.json"))
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+	quotaStore := &quota.QuotaStateStore{Path: filepath.Join(t.TempDir(), "quota.json")}
+	controller := &quota.LifecycleController{Store: quotaStore, Policy: quota.QuotaPolicy{WarningFraction: .70, CriticalFraction: .90, MaxSampleAge: 20*time.Minute}}
+	now := time.Now().UTC()
+	if err := controller.Activate("d1.rows_read", quota.QuotaWindowDaily, "worker.d1-error-classifier", now); err != nil { t.Fatal(err) }
+	h := handlers(store, testJournalHMACKey, testAccessClientID, testAccessClientSecret, controller)
+	statusBody := []byte("{\"resource\":\"d1.rows_read\"}")
+	req := accessRequest(t, http.MethodPost, "/v1/continuity/status", statusBody, "nonce_status_123456", now)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "\"state\":\"takeover\"") {
+		t.Fatalf("status response=%d %s", rec.Code, rec.Body.String())
+	}
+	windowStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).Unix()
+	recoveryBody := []byte("{\"resource\":\"d1.rows_read\",\"window_start\":" + strconv.FormatInt(windowStart, 10) + ",\"observed_at\":" + strconv.FormatInt(now.Unix(), 10) + ",\"healthy_probes\":3,\"reconciliation_complete\":true}")
+	req = accessRequest(t, http.MethodPost, "/v1/continuity/recovery", recoveryBody, "nonce_recovery_1234", now)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusAccepted || !strings.Contains(rec.Body.String(), "\"restored\":false") {
+		t.Fatalf("same-window recovery must remain in takeover: %d %s", rec.Code, rec.Body.String())
+	}
+	unauthorized := httptest.NewRequest(http.MethodPost, "/v1/continuity/status", bytes.NewReader(statusBody))
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, unauthorized)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unsigned status request accepted: %d", rec.Code)
 	}
 }
