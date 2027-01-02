@@ -158,3 +158,24 @@ func (c *LifecycleController) RestoreAfterProbes(resource string, windowStart, o
 	if err := c.Store.Save(doc); err != nil { return false, err }
 	return true, nil
 }
+
+
+// Status returns the persisted resource-specific continuity assessment.
+func (c *LifecycleController) Status(resource string) (QuotaAssessment, error) {
+	if c == nil || c.Store == nil || c.Policy.Validate() != nil {
+		return QuotaAssessment{}, errors.New("continuity lifecycle controller is not configured")
+	}
+	if !validD1Resource(resource) {
+		return QuotaAssessment{}, errors.New("unsupported D1 continuity resource")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	doc, err := c.Store.Load()
+	if err != nil { return QuotaAssessment{}, err }
+	key := resource + "/" + string(QuotaWindowDaily)
+	assessment, ok := doc.Assessments[key]
+	if !ok {
+		return QuotaAssessment{State: QuotaUnknown, Resource: resource, Window: QuotaWindowDaily, Reason: "no quota evidence recorded"}, nil
+	}
+	return assessment, nil
+}
