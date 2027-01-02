@@ -711,7 +711,7 @@ jobs:
           instabox exec "$INSTABOX_MACHINE_NAME" -- bash -lc '
             set -euo pipefail
             mountpoint -q /data
-            before="$(df -P /data | awk "NR==2 {gsub(/%/, \"\", \\$5); print \\$5}")"
+            before="$(df -P /data | awk "NR==2 {gsub(/%/, \"\", \$5); print \$5}")"
             [[ "$before" =~ ^[0-9]+$ ]] || { echo "Cannot measure /data usage; refusing cleanup."; exit 1; }
             echo "Persistent /data usage before refresh: ${before}%"
             # Never prune containers, volumes, networks, named images or /data.
@@ -722,7 +722,7 @@ jobs:
             fi
             # Only stale temporary files carrying this service's explicit prefix.
             find /tmp -maxdepth 1 -type f -name "blueski-*" -mmin +1440 -delete
-            after="$(df -P /data | awk "NR==2 {gsub(/%/, \"\", \\$5); print \\$5}")"
+            after="$(df -P /data | awk "NR==2 {gsub(/%/, \"\", \$5); print \$5}")"
             [[ "$after" =~ ^[0-9]+$ ]] || { echo "Cannot measure /data usage after refresh."; exit 1; }
             echo "Persistent /data usage after refresh: ${after}%"
             docker system df
