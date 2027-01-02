@@ -29,7 +29,7 @@ class Response:
         return False
 
     def read(self, _limit=4096):
-        return b'{"ready":true,"mutated":false,"role":"blogger-publish-relay"}'
+        return b'{"ready":true,"publish_state_mutated":false,"role":"blogger-publish-relay"}'
 
 
 class BloggerPublishIngressTests(unittest.TestCase):
