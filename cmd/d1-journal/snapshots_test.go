@@ -162,3 +162,18 @@ func TestPublicSnapshotEndpointsRequireAccessAuthenticatedRequests(t *testing.T)
 		t.Fatalf("unsigned get status=%d", rec.Code)
 	}
 }
+
+
+func TestPublicSnapshotStoreAcceptsZeroBasedFirstPageKey(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	store, err := openPublicSnapshotStore(filepath.Join(t.TempDir(), "snapshots.json"))
+	if err != nil { t.Fatal(err) }
+	input := snapshotPutInput("public-posts:v1:20:0", now)
+	if err := store.put(input, now); err != nil {
+		t.Fatalf("zero-based first page snapshot rejected: %v", err)
+	}
+	got, found, err := store.get(publicSnapshotGetInput{Scope: "public-posts", Key: input.Key}, now.Add(time.Second))
+	if err != nil || !found || string(got.Payload) != string(input.Payload) {
+		t.Fatalf("zero-based first page snapshot unavailable: found=%v err=%v", found, err)
+	}
+}
