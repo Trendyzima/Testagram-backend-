@@ -57,17 +57,23 @@ func TestLifecycleRestoreRequiresAuthoritativeNewWindowProbesAndReplay(t *testin
 
 func TestLifecycleProbeFailbackRequiresNewUTCWindowThreeProbesAndCompletedReplay(t *testing.T) {
 	controller, now := lifecycleFixture(t)
-	windowStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	oldWindow := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 	if err := controller.Activate("d1.rows_read", QuotaWindowDaily, "worker.error_classifier", now); err != nil { t.Fatal(err) }
-	if restored, err := controller.RestoreAfterProbes("d1.rows_read", windowStart, now, 3, true); err != nil || restored {
+	if restored, err := controller.RestoreAfterProbes("d1.rows_read", oldWindow, now, now, 3, true); err != nil || restored {
 		t.Fatalf("same-window recovery accepted: restored=%v err=%v", restored, err)
 	}
-	if restored, err := controller.RestoreAfterProbes("d1.rows_read", windowStart, now, 2, true); err == nil || restored {
+	recoveryNow := now.Add(24*time.Hour + 5*time.Minute)
+	newWindow := time.Date(recoveryNow.Year(), recoveryNow.Month(), recoveryNow.Day(), 0, 0, 0, 0, time.UTC)
+	if restored, err := controller.RestoreAfterProbes("d1.rows_read", newWindow, recoveryNow, recoveryNow, 2, true); err == nil || restored {
 		t.Fatalf("insufficient probes accepted: restored=%v err=%v", restored, err)
 	}
-	if restored, err := controller.RestoreAfterProbes("d1.rows_read", windowStart, now, 3, false); err == nil || restored {
+	if restored, err := controller.RestoreAfterProbes("d1.rows_read", newWindow, recoveryNow, recoveryNow, 3, false); err == nil || restored {
 		t.Fatalf("incomplete replay accepted: restored=%v err=%v", restored, err)
 	}
-	// The real next-window success is exercised by the UTC-boundary policy test;
-	// this test proves no caller can restore the active exhausted window.
+	restored, err := controller.RestoreAfterProbes("d1.rows_read", newWindow, recoveryNow, recoveryNow, 3, true)
+	if err != nil || !restored { t.Fatalf("verified probe failback rejected: restored=%v err=%v", restored, err) }
+	doc, err := controller.Store.Load()
+	if err != nil { t.Fatal(err) }
+	if got := doc.Assessments["d1.rows_read/daily"].State; got != QuotaPrimary { t.Fatalf("restored state=%s", got) }
+	if got := doc.Evidence["d1.rows_read/daily"].AuthoritativeForLimit; got { t.Fatal("availability probes must not be misrepresented as authoritative usage telemetry") }
 }
