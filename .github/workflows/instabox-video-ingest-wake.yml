@@ -630,6 +630,12 @@ jobs:
           D1_JOURNAL_ACCESS_CLIENT_SECRET: ${{ secrets.D1_JOURNAL_ACCESS_CLIENT_SECRET }}
           D1_JOURNAL_HMAC_KEY: ${{ secrets.D1_JOURNAL_HMAC_KEY }}
         run: python3 scripts/verify-instabox-d1-journal-ingress.py
+      - name: Verify external Cloudflare Access and signed Blogger publish ingress
+        env:
+          BLOGGER_PUBLISH_ACCESS_CLIENT_ID: ${{ secrets.BLOGGER_PUBLISH_ACCESS_CLIENT_ID }}
+          BLOGGER_PUBLISH_ACCESS_CLIENT_SECRET: ${{ secrets.BLOGGER_PUBLISH_ACCESS_CLIENT_SECRET }}
+          BLOGGER_PUBLISH_HMAC_KEY: ${{ secrets.BLOGGER_PUBLISH_HMAC_KEY }}
+        run: python3 scripts/verify-instabox-blogger-publish-ingress.py
       - name: Acknowledge the completed wake request in Main D1
         if: needs.check.outputs.source == 'queue'
         env:
