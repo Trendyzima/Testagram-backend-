@@ -67,6 +67,9 @@ func TestLifecycleProbeFailbackRequiresNewUTCWindowThreeProbesAndCompletedReplay
 	if restored, err := controller.RestoreAfterProbes("d1.rows_read", newWindow, recoveryNow, recoveryNow, 2, true); err == nil || restored {
 		t.Fatalf("insufficient probes accepted: restored=%v err=%v", restored, err)
 	}
+	if restored, err := controller.RestoreAfterProbes("d1.rows_read", newWindow, newWindow.Add(-time.Second), recoveryNow, 3, true); err == nil || restored {
+		t.Fatalf("pre-reset probe evidence accepted: restored=%v err=%v", restored, err)
+	}
 	if restored, err := controller.RestoreAfterProbes("d1.rows_read", newWindow, recoveryNow, recoveryNow, 3, false); err == nil || restored {
 		t.Fatalf("incomplete replay accepted: restored=%v err=%v", restored, err)
 	}
