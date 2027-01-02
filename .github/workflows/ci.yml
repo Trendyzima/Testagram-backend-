@@ -44,10 +44,11 @@ jobs:
         run: python3 -m unittest discover -s tests -p 'test_video_staging_acceptance_outputs.py' -v
       - name: Test InstaBox lifecycle and authenticated D1 journal ingress
         run: |
-          python3 -m py_compile scripts/instabox-video-ingest-inspect.py scripts/instabox-video-ingest-wake.py scripts/verify-instabox-d1-journal-ingress.py scripts/instabox-storage-refresh-check.py
+          python3 -m py_compile scripts/instabox-video-ingest-inspect.py scripts/instabox-video-ingest-wake.py scripts/verify-instabox-d1-journal-ingress.py scripts/instabox-storage-refresh-check.py scripts/verify-instabox-blogger-publish-ingress.py
           python3 -m unittest discover -s tests -p 'test_instabox_video_ingest_inspect.py' -v
           python3 -m unittest discover -s tests -p 'test_instabox_video_ingest_wake.py' -v
           python3 -m unittest discover -s tests -p 'test_instabox_d1_journal_ingress.py' -v
+          python3 -m unittest discover -s tests -p 'test_instabox_blogger_publish_ingress.py' -v
           python3 -m unittest discover -s tests -p 'test_instabox_storage_refresh_check.py' -v
           python3 -m unittest discover -s tests -p 'test_instabox_storage_refresh_workflow.py' -v
       - name: Verify native identity readiness preflight contract
