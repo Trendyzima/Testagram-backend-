@@ -119,7 +119,8 @@ func (c *LifecycleController) RestoreAfterProbes(resource string, windowStart, o
 	observedAt = observedAt.UTC()
 	expectedWindowStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 	if !windowStart.Equal(expectedWindowStart) || windowStart.After(now) ||
-		observedAt.After(now.Add(time.Minute)) || now.Sub(observedAt) > c.Policy.MaxSampleAge {
+		observedAt.Before(windowStart) || observedAt.After(now.Add(time.Minute)) ||
+		now.Sub(observedAt) > c.Policy.MaxSampleAge {
 		return false, errors.New("D1 recovery probe evidence is stale or outside the current UTC daily window")
 	}
 	c.mu.Lock()
