@@ -2,7 +2,7 @@ name: InstaBox continuity wake and read-only preflight
 
 on:
   push:
-    branches: [fix/blueski-continuity-ci-coverage]
+    branches: [main, fix/blueski-continuity-ci-coverage]
     paths:
       - ".github/workflows/instabox-continuity-preflight.yml"
       - "scripts/instabox-video-ingest-wake.py"
