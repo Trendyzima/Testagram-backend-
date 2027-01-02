@@ -49,6 +49,7 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_instabox_video_ingest_wake.py' -v
           python3 -m unittest discover -s tests -p 'test_instabox_d1_journal_ingress.py' -v
           python3 -m unittest discover -s tests -p 'test_instabox_storage_refresh_check.py' -v
+          python3 -m unittest discover -s tests -p 'test_instabox_storage_refresh_workflow.py' -v
       - name: Verify native identity readiness preflight contract
         run: python3 tests/test_identity_readiness_preflight.py -v
       - name: Resolve and verify Go modules
