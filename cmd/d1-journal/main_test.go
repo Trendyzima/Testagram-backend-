@@ -490,6 +490,37 @@ func TestBloggerGrantCommandPersistsAndRedactsEncryptedTokenAfterAck(t *testing.
 	}
 }
 
+
+func TestPruneStateRetainsPendingAndRecentTerminalCommands(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0).UTC()
+	old := now.Add(-commandRetention - time.Hour).Unix()
+	recent := now.Add(-time.Hour).Unix()
+	state := journalState{
+		Version: 1,
+		Commands: []commandRecord{
+			{commandInput: commandInput{CommandID: "pending_old_123456", CreatedAt: old, ExpiresAt: now.Add(time.Hour).Unix()}, Status: "pending", UpdatedAt: old},
+			{commandInput: commandInput{CommandID: "leased_old_123456", CreatedAt: old, ExpiresAt: now.Add(time.Hour).Unix()}, Status: "leased", UpdatedAt: old},
+			{commandInput: commandInput{CommandID: "applied_old_123456", CreatedAt: old, ExpiresAt: now.Add(time.Hour).Unix()}, Status: "applied", UpdatedAt: old},
+			{commandInput: commandInput{CommandID: "rejected_old_123456", CreatedAt: old, ExpiresAt: now.Add(time.Hour).Unix()}, Status: "rejected", UpdatedAt: old},
+			{commandInput: commandInput{CommandID: "applied_new_123456", CreatedAt: recent, ExpiresAt: now.Add(time.Hour).Unix()}, Status: "applied", UpdatedAt: recent},
+		},
+		Nonces: []nonceRecord{
+			{Value: "nonce_live_123456", ExpiresAt: now.Add(time.Minute).Unix()},
+			{Value: "nonce_expired_123456", ExpiresAt: now.Add(-time.Minute).Unix()},
+		},
+	}
+	pruneState(&state, now)
+	if len(state.Commands) != 3 {
+		t.Fatalf("expected pending, leased and recent terminal records to remain; got %d", len(state.Commands))
+	}
+	if state.Commands[0].Status != "pending" || state.Commands[1].Status != "leased" || state.Commands[2].CommandID != "applied_new_123456" {
+		t.Fatalf("unexpected retained command state: %#v", state.Commands)
+	}
+	if len(state.Nonces) != 1 || state.Nonces[0].Value != "nonce_live_123456" {
+		t.Fatalf("expired nonce was not pruned safely: %#v", state.Nonces)
+	}
+}
+
 func TestBloggerGrantCommandDigestMatchesWorkerJSON(t *testing.T) {
 	now := time.Unix(1798700000, 0).UTC()
 	in := testBloggerGrantInput(now)
