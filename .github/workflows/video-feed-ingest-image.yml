@@ -53,6 +53,14 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Run race-enabled Blogger relay and video-ingest tests
+        run: go test -race ./cmd/video-feed-ingest/...
+      - name: Vet Blogger relay and video-ingest package
+        run: go vet ./cmd/video-feed-ingest/...
       - uses: docker/setup-qemu-action@v3
       - name: Test GHCR digest verification without registry credentials
         run: bash scripts/test-verify-ghcr-image-digest.sh
