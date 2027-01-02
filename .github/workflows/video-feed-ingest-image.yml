@@ -6,6 +6,7 @@ on:
     paths:
       - 'cmd/video-feed-ingest/**'
       - 'cmd/d1-journal/**'
+      - 'cmd/quota-observer/**'
       - 'cmd/continuity-gateway/**'
       - 'internal/federationrelay/**'
       - 'internal/quota/**'
@@ -22,6 +23,7 @@ on:
     paths:
       - 'cmd/video-feed-ingest/**'
       - 'cmd/d1-journal/**'
+      - 'cmd/quota-observer/**'
       - 'cmd/continuity-gateway/**'
       - 'internal/federationrelay/**'
       - 'internal/quota/**'
@@ -57,10 +59,10 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Run race-enabled Blogger relay and video-ingest tests
-        run: go test -race ./cmd/video-feed-ingest/...
-      - name: Vet Blogger relay and video-ingest package
-        run: go vet ./cmd/video-feed-ingest/...
+      - name: Run race-enabled video, journal, quota and gateway tests
+        run: go test -race ./cmd/video-feed-ingest/... ./cmd/d1-journal/... ./cmd/quota-observer/... ./cmd/continuity-gateway/... ./internal/quota/...
+      - name: Vet all VPS continuity services
+        run: go vet ./cmd/video-feed-ingest/... ./cmd/d1-journal/... ./cmd/quota-observer/... ./cmd/continuity-gateway/... ./internal/quota/...
       - uses: docker/setup-qemu-action@v3
       - name: Test GHCR digest verification without registry credentials
         run: bash scripts/test-verify-ghcr-image-digest.sh
@@ -88,6 +90,15 @@ jobs:
         with:
           context: .
           file: cmd/continuity-gateway/Dockerfile
+          push: false
+          platforms: linux/amd64,linux/arm64
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Build independent quota observer image without publishing
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: cmd/quota-observer/Dockerfile
           push: false
           platforms: linux/amd64,linux/arm64
           cache-from: type=gha
@@ -167,16 +178,33 @@ jobs:
           sbom: true
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Build and publish independent quota observer
+        id: quota
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: cmd/quota-observer/Dockerfile
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: |
+            ghcr.io/trendyzima/blueski-quota-observer:${{ steps.release.outputs.tag }}
+            ghcr.io/trendyzima/blueski-quota-observer:sha-${{ github.sha }}
+          provenance: true
+          sbom: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
       - name: Verify all commit-specific image tags resolve to published digests
         env:
           VIDEO_DIGEST: ${{ steps.video.outputs.digest }}
           JOURNAL_DIGEST: ${{ steps.journal.outputs.digest }}
           GATEWAY_DIGEST: ${{ steps.gateway.outputs.digest }}
+          QUOTA_DIGEST: ${{ steps.quota.outputs.digest }}
         run: |
           set -euo pipefail
           bash scripts/verify-ghcr-image-digest.sh "ghcr.io/trendyzima/testagram-video-feed-ingest:sha-${GITHUB_SHA}" "$VIDEO_DIGEST"
           bash scripts/verify-ghcr-image-digest.sh "ghcr.io/trendyzima/blueski-d1-journal:sha-${GITHUB_SHA}" "$JOURNAL_DIGEST"
           bash scripts/verify-ghcr-image-digest.sh "ghcr.io/trendyzima/blueski-continuity-gateway:sha-${GITHUB_SHA}" "$GATEWAY_DIGEST"
+          bash scripts/verify-ghcr-image-digest.sh "ghcr.io/trendyzima/blueski-quota-observer:sha-${GITHUB_SHA}" "$QUOTA_DIGEST"
       - name: Report immutable image references
         env:
           VIDEO_DIGEST: ${{ steps.video.outputs.digest }}
@@ -184,8 +212,9 @@ jobs:
           GATEWAY_DIGEST: ${{ steps.gateway.outputs.digest }}
         run: |
           set -euo pipefail
-          for digest in "$VIDEO_DIGEST" "$JOURNAL_DIGEST" "$GATEWAY_DIGEST"; do
+          QUOTA_DIGEST="${{ steps.quota.outputs.digest }}"
+          for digest in "$VIDEO_DIGEST" "$JOURNAL_DIGEST" "$GATEWAY_DIGEST" "$QUOTA_DIGEST"; do
             [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
           done
-          echo "Published three immutable, multi-architecture Blueski VPS images."
+          echo "Published four immutable, multi-architecture Blueski VPS continuity images, including the independent quota observer."
           echo "The wake workflow resolves and pins these commit-specific digests; mutable tags are never deployed."
