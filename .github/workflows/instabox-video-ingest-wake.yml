@@ -191,7 +191,7 @@ jobs:
           WORKFLOW_RUN_NAME: ${{ github.event.workflow_run.name }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == "workflow_run" && "$WORKFLOW_RUN_NAME" == "Publish immutable Blueski VPS continuity images" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_run" && ( "$WORKFLOW_RUN_NAME" == "Publish immutable Blueski VPS continuity images" || "$WORKFLOW_RUN_NAME" == "InstaBox continuity wake and read-only preflight" ) ]]; then
             source_sha="$RELEASE_HEAD_SHA"
           else
             releases_json="$(curl --fail --silent --show-error --retry 3 --max-time 15 \
