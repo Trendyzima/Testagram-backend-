@@ -720,7 +720,19 @@ func handlers(store *journalStore, hmacKey, accessClientID, accessClientSecret s
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_continuity_resource"})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"resource": input.Resource, "state": assessment.State, "reason": assessment.Reason, "observed_at": assessment.ObservedAt.Unix()})
+		commands := store.snapshot().Commands
+		pending, leased := 0, 0
+		for _, command := range commands {
+			switch command.Status {
+			case "pending":
+				pending++
+			case "leased":
+				leased++
+			}
+		}
+		observedAt := int64(0)
+		if !assessment.ObservedAt.IsZero() { observedAt = assessment.ObservedAt.Unix() }
+		writeJSON(w, http.StatusOK, map[string]any{"resource": input.Resource, "state": assessment.State, "reason": assessment.Reason, "observed_at": observedAt, "pending_commands": pending, "leased_commands": leased})
 	})
 	mux.HandleFunc("/v1/continuity/recovery", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
