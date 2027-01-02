@@ -871,6 +871,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	if s.cfg.BloggerPublishRelayEnabled {
 		mux.Handle("/v1/publish", s.bloggerPublishHandler())
+		mux.Handle("/v1/publish/readyz", s.bloggerPublishReadyHandler())
 	}
 	mux.HandleFunc("/v1/jobs", s.handleJob)
 	mux.HandleFunc("/v1/jobs/", s.handleJobDelete)
