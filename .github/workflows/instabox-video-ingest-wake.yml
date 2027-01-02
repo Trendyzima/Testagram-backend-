@@ -13,7 +13,7 @@ on:
   repository_dispatch:
     types: [blueski-vps-wake]
   workflow_run:
-    workflows: ["Publish immutable Blueski VPS continuity images"]
+    workflows: ["Publish immutable Blueski VPS continuity images", "InstaBox continuity wake and read-only preflight"]
     types: [completed]
     branches: [main]
 
@@ -45,6 +45,7 @@ jobs:
           DISPATCH_REQUESTED_AT: ${{ github.event.client_payload.requested_at }}
           DISPATCH_RESOURCE: ${{ github.event.client_payload.resource }}
           DISPATCH_SOURCE: ${{ github.event.client_payload.source }}
+          WORKFLOW_RUN_NAME: ${{ github.event.workflow_run.name }}
         run: |
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "${{ inputs.force_wake }}" == "true" ]]; then
@@ -57,12 +58,19 @@ jobs:
           echo "force_wake=false" >> "$GITHUB_OUTPUT"
           if [[ "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then
             if [[ "${{ github.event.workflow_run.conclusion }}" != "success" || "${{ github.event.workflow_run.head_branch }}" != "main" || "${{ github.event.workflow_run.event }}" != "push" || "${{ github.event.workflow_run.head_repository.full_name }}" != "$GITHUB_REPOSITORY" ]]; then
-              echo "Continuity image release did not complete successfully on main; no machine action taken."
+              echo "Continuity preflight or image release did not complete successfully on the trusted main branch; no machine action taken."
               echo "pending=false" >> "$GITHUB_OUTPUT"
-              echo "source=release" >> "$GITHUB_OUTPUT"
+              echo "source=workflow_run" >> "$GITHUB_OUTPUT"
               exit 0
             fi
-            echo "A verified main-branch continuity image release completed; automatic production VPS deployment is disabled. Use an approved workflow_dispatch to promote these immutable images."
+            if [[ "$WORKFLOW_RUN_NAME" == "InstaBox continuity wake and read-only preflight" ]]; then
+              echo "Main-branch read-only continuity preflight passed; deploy the already-built bounded continuity stack using immutable published images."
+              echo "pending=true" >> "$GITHUB_OUTPUT"
+              echo "force_wake=true" >> "$GITHUB_OUTPUT"
+              echo "source=preflight" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "A continuity image release completed; image publication alone does not trigger production deployment."
             echo "pending=false" >> "$GITHUB_OUTPUT"
             echo "source=release" >> "$GITHUB_OUTPUT"
             exit 0
@@ -180,9 +188,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          WORKFLOW_RUN_NAME: ${{ github.event.workflow_run.name }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_run" && "$WORKFLOW_RUN_NAME" == "Publish immutable Blueski VPS continuity images" ]]; then
             source_sha="$RELEASE_HEAD_SHA"
           else
             releases_json="$(curl --fail --silent --show-error --retry 3 --max-time 15 \
