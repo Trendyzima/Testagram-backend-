@@ -16,6 +16,7 @@ class StorageRefreshWorkflowTests(unittest.TestCase):
 
     def test_cleanup_is_limited_to_disposable_caches_and_old_logs(self):
         self.assertIn("docker image prune --force", WORKFLOW)
+        self.assertIn("docker image prune --force --filter until=168h", WORKFLOW)
         self.assertIn("docker builder prune --force --filter until=168h", WORKFLOW)
         self.assertIn("journalctl --vacuum-time=7d", WORKFLOW)
         self.assertNotIn("docker system prune", WORKFLOW)
