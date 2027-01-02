@@ -27,6 +27,7 @@ class StorageRefreshWorkflowTests(unittest.TestCase):
         self.assertIn("Durable /data is never auto-deleted", WORKFLOW)
         self.assertIn("root_after >= 90 || data_after >= 90", WORKFLOW)
         self.assertIn("journal state, Blogger state, credentials", WORKFLOW)
+        self.assertIn("if: vars.BLOGGER_PUBLISH_RELAY_ENABLED == 'true'", WORKFLOW)
         self.assertIn("pending/in-flight commands", (ROOT / "cmd" / "d1-journal" / "main.go").read_text())
 
 
