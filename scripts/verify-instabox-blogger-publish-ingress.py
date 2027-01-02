@@ -56,7 +56,7 @@ def verify() -> None:
         result = json.loads(payload)
     except Exception:
         raise RuntimeError("Blogger publish readiness probe returned non-JSON response") from None
-    if not isinstance(result, dict) or result.get("ready") is not True or result.get("mutated") is not False or result.get("role") != "blogger-publish-relay":
+    if not isinstance(result, dict) or result.get("ready") is not True or result.get("publish_state_mutated") is not False or result.get("role") != "blogger-publish-relay":
         raise RuntimeError("Blogger publish readiness response did not confirm the safe relay")
     print("PASS: Cloudflare Access, Tunnel, VPS gateway and signed Blogger publishing relay are reachable; no Blogger post or durable receipt was created.")
 
