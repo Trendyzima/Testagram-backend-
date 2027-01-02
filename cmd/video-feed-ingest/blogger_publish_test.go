@@ -86,7 +86,7 @@ func providerPost(input bloggerPublishRequest) map[string]any {
 	}
 }
 
-func TestBloggerPublishReadinessRequiresSignedProbeAndDoesNotMutateState(t *testing.T) {
+func TestBloggerPublishReadinessRequiresSignedProbeAndDoesNotMutatePublishingState(t *testing.T) {
 	stateDir := filepath.Join(t.TempDir(), "publish-state")
 	s := newPublishTestServer(t, stateDir, nil)
 	body := []byte("{}")
