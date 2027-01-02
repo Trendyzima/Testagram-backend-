@@ -217,5 +217,40 @@ class BloggerPublishRelayReleaseBoundaryTests(unittest.TestCase):
 
 
 
+
+    def test_federation_relay_access_files_are_mapped_only_when_relay_is_enabled(self):
+        env_template = self.workflow.split('cat > "$env_file" <<EOF', 1)[1].split("\n          EOF", 1)[0]
+        self.assertNotIn("FEDERATION_RELAY_HMAC_KEY_HOST_FILE=", env_template)
+        self.assertNotIn("FEDERATION_RELAY_ACCESS_CLIENT_ID_HOST_FILE=", env_template)
+        self.assertNotIn("FEDERATION_RELAY_ACCESS_CLIENT_SECRET_HOST_FILE=", env_template)
+
+        federation_env = self.workflow.split('cat > "$env_file" <<EOF', 1)[1].split(
+            'if [[ "$BLOGGER_PUBLISH_RELAY_ENABLED" == "true" ]]; then', 1
+        )[0]
+        self.assertIn('if [[ "$FEDERATION_RELAY_ENABLED" == "true" ]]; then', federation_env)
+        enabled_block = federation_env.split(
+            'if [[ "$FEDERATION_RELAY_ENABLED" == "true" ]]; then', 1
+        )[1].split("\n          fi", 1)[0]
+        for value in (
+            "FEDERATION_RELAY_HMAC_KEY_HOST_FILE=/data/blueski-video-ingest/federation_relay_hmac_key",
+            "FEDERATION_RELAY_ACCESS_CLIENT_ID_HOST_FILE=/data/blueski-video-ingest/federation_relay_access_client_id",
+            "FEDERATION_RELAY_ACCESS_CLIENT_SECRET_HOST_FILE=/data/blueski-video-ingest/federation_relay_access_client_secret",
+        ):
+            self.assertIn(value, enabled_block)
+
+        compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+        placeholder = ROOT / "deploy" / "secrets" / "relay-disabled-placeholder"
+        self.assertTrue(placeholder.is_file(), "disabled relay secrets need an existing Compose placeholder")
+        self.assertEqual(placeholder.read_bytes(), b"", "disabled relay placeholder must not contain a credential")
+        for name in (
+            "FEDERATION_RELAY_HMAC_KEY_HOST_FILE",
+            "FEDERATION_RELAY_ACCESS_CLIENT_ID_HOST_FILE",
+            "FEDERATION_RELAY_ACCESS_CLIENT_SECRET_HOST_FILE",
+        ):
+            self.assertIn(
+                f"file: ${{{name}:-./deploy/secrets/relay-disabled-placeholder}}",
+                compose,
+            )
+
 if __name__ == "__main__":
     unittest.main()
