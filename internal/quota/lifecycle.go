@@ -106,14 +106,15 @@ func (c *LifecycleController) Restore(resource string, evidence QuotaEvidence, p
 // three independent primary probes have succeeded. Probe evidence proves
 // availability, not quota consumption, so it deliberately does not fabricate
 // usage counters or claim authoritative usage telemetry.
-func (c *LifecycleController) RestoreAfterProbes(resource string, windowStart, observedAt time.Time, healthyProbes int, reconciliationComplete bool) (bool, error) {
+func (c *LifecycleController) RestoreAfterProbes(resource string, windowStart, observedAt, now time.Time, healthyProbes int, reconciliationComplete bool) (bool, error) {
 	if c == nil || c.Store == nil || c.Policy.Validate() != nil {
 		return false, errors.New("continuity lifecycle controller is not configured")
 	}
 	if !validD1Resource(resource) || healthyProbes != 3 || !reconciliationComplete || windowStart.IsZero() || observedAt.IsZero() {
 		return false, errors.New("D1 recovery requires three probes and completed reconciliation")
 	}
-	now := time.Now().UTC()
+	if now.IsZero() { return false, errors.New("D1 recovery observation time is required") }
+	now = now.UTC()
 	windowStart = windowStart.UTC()
 	observedAt = observedAt.UTC()
 	expectedWindowStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
