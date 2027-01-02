@@ -3,6 +3,7 @@ name: Wake InstaBox for Blueski bounded continuity and video ingestion
 on:
   schedule:
     - cron: "*/5 * * * *"
+    - cron: "17 */6 * * *"
   workflow_dispatch:
     inputs:
       force_wake:
@@ -679,4 +680,66 @@ jobs:
             echo "- If the isolated worker or tunnel is missing/unhealthy, it provisions only the two approved Compose services using immutable image digests and protected secret files."
             echo "- Uses dedicated Cloudflare Access service tokens for video ingest and the D1 journal; verifies protected secret files, D1 journal, gateway, worker readiness and the outbound tunnel."
             echo "- Does not stop, restart, replace, prune, or modify unrelated VPS workloads."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  storage-refresh:
+    needs: check
+    if: github.event_name == 'schedule' && github.event.schedule == '17 */6 * * *' && needs.check.outputs.pending != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      INSTABOX_API_KEY: ${{ secrets.INSTABOX_API_KEY }}
+      INSTABOX_MACHINE_NAME: ${{ vars.INSTABOX_MACHINE_NAME || 'lucky-tiger-0935' }}
+      INSTABOX_NO_TELEMETRY: "1"
+      DO_NOT_TRACK: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Verify the machine is already running and provider-ready
+        id: gate
+        run: python3 scripts/instabox-storage-refresh-check.py
+      - name: Install pinned InstaBox CLI
+        if: steps.gate.outputs.run_refresh == 'true'
+        run: |
+          set -euo pipefail
+          npm install --global instabox@0.8.924
+          instabox --version
+      - name: Reclaim only disposable host caches and old system logs
+        if: steps.gate.outputs.run_refresh == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          instabox exec "$INSTABOX_MACHINE_NAME" -- bash -lc '
+            set -euo pipefail
+            mountpoint -q /data
+            before="$(df -P /data | awk "NR==2 {gsub(/%/, \"\", \\$5); print \\$5}")"
+            [[ "$before" =~ ^[0-9]+$ ]] || { echo "Cannot measure /data usage; refusing cleanup."; exit 1; }
+            echo "Persistent /data usage before refresh: ${before}%"
+            # Never prune containers, volumes, networks, named images or /data.
+            docker image prune --force
+            docker builder prune --force --filter until=168h
+            if command -v journalctl >/dev/null 2>&1; then
+              journalctl --vacuum-time=7d || true
+            fi
+            # Only stale temporary files carrying this service's explicit prefix.
+            find /tmp -maxdepth 1 -type f -name "blueski-*" -mmin +1440 -delete
+            after="$(df -P /data | awk "NR==2 {gsub(/%/, \"\", \\$5); print \\$5}")"
+            [[ "$after" =~ ^[0-9]+$ ]] || { echo "Cannot measure /data usage after refresh."; exit 1; }
+            echo "Persistent /data usage after refresh: ${after}%"
+            docker system df
+            # Durable /data is never auto-deleted. Report critical pressure for operator monitoring.
+            if (( after >= 90 )); then
+              echo "CRITICAL: persistent /data remains at or above 90%; durable state was preserved and no broader prune was attempted."
+              exit 2
+            fi
+          '
+      - name: Record storage refresh boundary
+        if: always()
+        run: |
+          {
+            echo "## InstaBox storage refresh"
+            echo "- Runs every six hours only when the provider already reports the VPS running and ready; it never wakes a suspended machine."
+            echo "- Reclaims only dangling Docker images, build cache older than seven days, system logs older than seven days and stale blueski-prefixed temporary files."
+            echo "- Never prunes containers, volumes, networks, active images, journal state, Blogger state, credentials or any durable /data directory."
+            echo "- Video manifests expire after four hours; D1 journal terminal records and nonces are compacted every fifteen minutes with pending commands retained."
+            echo "- Persistent disk usage at or above 90% fails visibly instead of deleting durable data."
           } >> "$GITHUB_STEP_SUMMARY"
