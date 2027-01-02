@@ -723,7 +723,7 @@ jobs:
             echo "Root filesystem usage before refresh: ${root_before}%"
             echo "Persistent /data usage before refresh: ${data_before}%"
             # Never prune containers, volumes, networks, named images or /data.
-            docker image prune --force
+            docker image prune --force --filter until=168h
             docker builder prune --force --filter until=168h
             if command -v journalctl >/dev/null 2>&1; then
               journalctl --vacuum-time=7d || true
