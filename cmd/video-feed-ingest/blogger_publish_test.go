@@ -86,6 +86,50 @@ func providerPost(input bloggerPublishRequest) map[string]any {
 	}
 }
 
+func TestBloggerPublishReadinessRequiresSignedProbeAndDoesNotMutateState(t *testing.T) {
+	stateDir := filepath.Join(t.TempDir(), "publish-state")
+	s := newPublishTestServer(t, stateDir, nil)
+	body := []byte("{}")
+	timestamp := strconv.FormatInt(time.Now().Unix(), 10)
+	nonce := "publish-ready-nonce-123456789"
+	r := httptest.NewRequest(http.MethodPost, "/v1/publish/readyz", bytes.NewReader(body))
+	r.Header.Set("CF-Access-Client-Id", s.cfg.BloggerPublishAccessClientID)
+	r.Header.Set("CF-Access-Client-Secret", s.cfg.BloggerPublishAccessClientSecret)
+	r.Header.Set("X-Testagram-Timestamp", timestamp)
+	r.Header.Set("X-Testagram-Nonce", nonce)
+	r.Header.Set("X-Testagram-Signature", videoIngestRequestSignature(s.cfg.BloggerPublishHMACSecret, r.Method, r.URL.Path, timestamp, nonce, body))
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatalf("signed readiness probe returned %d: %s", w.Code, w.Body.String())
+	}
+	var result map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result["ready"] != true || result["mutated"] != false || result["role"] != "blogger-publish-relay" {
+		t.Fatalf("unexpected readiness response: %#v", result)
+	}
+	entries, err := os.ReadDir(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "auth-nonces" {
+		t.Fatalf("readiness probe unexpectedly changed publish receipt state: %#v", entries)
+	}
+}
+
+func TestBloggerPublishReadinessRejectsUnsignedProbe(t *testing.T) {
+	stateDir := filepath.Join(t.TempDir(), "publish-state")
+	s := newPublishTestServer(t, stateDir, nil)
+	r := httptest.NewRequest(http.MethodPost, "/v1/publish/readyz", strings.NewReader("{}"))
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, r)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("unsigned readiness probe returned %d, want 401", w.Code)
+	}
+}
+
 func TestBloggerPublishStartupRemovesLegacyPersistedPayloadFields(t *testing.T) {
 	stateDir := t.TempDir()
 	statePath := filepath.Join(stateDir, strings.Repeat("a", 64)+".json")
